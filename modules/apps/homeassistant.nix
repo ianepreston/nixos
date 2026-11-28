@@ -123,7 +123,7 @@
         build-system = [ hapy.setuptools ];
         dependencies = with hapy; [
           aiohttp
-          paho-mqtt
+          aiomqtt
         ];
         pythonImportsCheck = [ "blueair_api" ];
         doCheck = false;
