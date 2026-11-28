@@ -280,5 +280,18 @@ tasks:
         set -euo pipefail
         secrets_dir="$(git rev-parse --show-toplevel)/../nix-secrets"
         bash scripts/sops-config-apply.sh "$secrets_dir"
+        # updatekeys re-wraps rather than restoring the committed bytes, so a
+        # granted-then-revoked file stays dirty though nothing changed. Put
+        # back a file only when it matches HEAD outside sops.age and its
+        # recipients equal HEAD's: a real uncommitted edit differs in its
+        # ENC values or mac and is left alone.
+        cd "$secrets_dir"
+        same() { [ "$(yq "$2" "$1")" = "$(git show "HEAD:$1" | yq "$2")" ]; }
+        git diff --name-only -- sops/ | while IFS= read -r f; do
+          if same "$f" 'del(.sops.age)' && same "$f" '[.sops.age[].recipient] | sort'; then
+            git restore -- "$f"
+            echo -e "\x1B[32m[+] $f: only re-wrapped, restored to HEAD\x1B[0m"
+          fi
+        done
         echo -e "\x1B[32m[+] VM grants revoked. Remaining nix-secrets changes:\x1B[0m"
         git -C "$secrets_dir" status --short
