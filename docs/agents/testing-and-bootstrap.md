@@ -115,15 +115,15 @@ with an SSH host key (and matching age identity) preserved across
 
 - `task vm:up` — boot on the installer ISO (rebuilds `latest.iso` only if
   absent or `FORCE_ISO=true`).
-- `task vm:sops-authorize TARGET=<host>` — one-time per real-host secret set:
-  adds the VM's age key to `<host>.yaml` and to every other sops file the VM's
-  flake host (`HOST`, default `tests-server`) reads, in
-  `../nix-secrets/.sops.yaml`. The edit stays uncommitted, and `vm:install`
-  builds it with the default `LOCAL_SECRETS=true`, so nothing needs
-  publishing. `git restore` in `../nix-secrets` revokes it. To keep it, commit
-  it on a `nix-secrets` branch and pin that branch with
-  `task secrets:publish MSG="authorize VM"`
-  ([secrets.md](secrets.md#workflow-for-a-change-that-needs-new-or-updated-secrets)).
+- `task vm:sops-authorize [HOST=<flake-host>]` — per session: regenerates
+  `../nix-secrets/.sops.yaml` with the VM's age key (`tests-vm`) added to
+  every sops file `HOST` (default `tests-server`) reads, and rekeys those
+  files. The edit stays uncommitted, and `vm:install` builds it with the
+  default `LOCAL_SECRETS=true`. No test VM is a committed recipient (#510),
+  so never publish it: the `sops-policy` flake check fails on a committed VM
+  grant.
+- `task vm:sops-revoke` — regenerates to the committed policy and rekeys,
+  taking every VM grant out. `recovery:test:full` runs it on exit.
 - `task vm:install HOST=<flake-host>` — `bootstrap:reinstall` against the VM
   reusing the persistent key. HOST must be on the allow-list (`tests-server`,
   `tests-desktop`); real hosts' disk layouts won't boot under quickemu.
@@ -139,7 +139,7 @@ To add a VM-compatible flake host, add it to the `case` allow-list in
 `LOCAL_SECRETS=true|false` (default `true`). True builds with
 `--override-input nix-secrets path:../nix-secrets`, picking up uncommitted
 edits in the sibling checkout; false uses `flake.lock`. Use false only to test
-against published secrets. These tasks and `vm:sops-authorize` use
+against published secrets. These tasks, `vm:sops-authorize` and `vm:sops-revoke` use
 `../nix-secrets` beside the checkout they run from (bootstrap also rsyncs it to
 the target), not `SECRETS_DIR`, so run them from the primary checkout with an
 up-to-date sibling.

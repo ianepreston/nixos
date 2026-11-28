@@ -8,15 +8,18 @@
 #
 # Single VM at a time, fixed port 22322, state under ~/vms/nixos-vm/.
 # The SSH host key under ~/vms/nixos-vm/ssh_host_ed25519_key is the
-# persistent identity — derives a stable age key that you authorize once
-# (per real-host secret set) via `vm:sops-authorize TARGET=<host>`.
-# Authorization is sticky — never removed.
+# persistent identity — derives a stable age key (`tests-vm`). It is never a
+# committed sops recipient (#510): `vm:sops-authorize HOST=<flake-host>`
+# grants it, as an uncommitted edit, every file that host reads, and
+# `vm:sops-revoke` takes the grant out again.
 #
 # Typical usage:
 #
 #   task vm:up
+#   task vm:sops-authorize HOST=tests-server   # uncommitted grant
 #   task vm:install HOST=tests-server          # (re)install end-to-end
 #   ... iterate / poke ...
+#   task vm:sops-revoke
 #   task vm:down
 #
 # Override input resolution:
@@ -233,12 +236,18 @@ tasks:
         vars: { HOST: '{{.HOST}}', LOCAL_SECRETS: '{{.LOCAL_SECRETS}}' }
 
   sops-authorize:
-    desc: Authorize the VM age key to read TARGET's secrets + every other sops file HOST reads (uncommitted edit in ../nix-secrets)
-    requires:
-      vars: [TARGET]
+    desc: Grant the VM age key every sops file HOST reads, for one session (uncommitted edit in ../nix-secrets; undo with vm:sops-revoke)
+    summary: |
+      Regenerates ../nix-secrets/.sops.yaml with the VM's key (`tests-vm`)
+      added to every file HOST's evaluated config reads, and rekeys those
+      files. No test VM is a committed recipient (#510): the edit stays
+      uncommitted, vm:install / bootstrap:install build it with
+      LOCAL_SECRETS=true, and `task vm:sops-revoke` takes it out again.
+      Never publish it: the `sops-policy` flake check fails on a committed
+      VM grant.
     vars:
-      # The flake host the VM runs as; its config decides which non-host
-      # files the VM key must be able to read.
+      # The flake host the VM runs as; its config decides what the VM key
+      # may read. tests-server reads hpp-1.yaml (its hostSpec sopsFile).
       HOST: '{{.HOST | default "tests-server"}}'
     cmds:
       - |
@@ -249,81 +258,27 @@ tasks:
           echo -e "\x1B[31m[!] $pub not found — run \`task vm:up\` first to generate the host key\x1B[0m"
           exit 1
         fi
-
+        host={{.HOST | shellQuote}}
+        case $host in
+          tests-server | tests-desktop) ;;
+          *) echo -e "\x1B[31m[!] HOST must be tests-server or tests-desktop, not '$host'\x1B[0m"; exit 1 ;;
+        esac
         age_key=$(ssh-to-age < "$pub")
         secrets_dir="$(git rev-parse --show-toplevel)/../nix-secrets"
-        sops_yaml="$secrets_dir/.sops.yaml"
+        bash scripts/sops-config-apply.sh "$secrets_dir" --grant-vm "$host" --vm-key "$age_key"
+        echo -e "\x1B[33m[~] nix-secrets now has an uncommitted VM grant for $host. Do not publish it; \`task vm:sops-revoke\` removes it.\x1B[0m"
 
-        if [ ! -f "$sops_yaml" ]; then
-          echo -e "\x1B[31m[!] $sops_yaml not found\x1B[0m"
-          exit 1
-        fi
-
-        # The TARGET creation_rule must already exist — we only add the
-        # VM anchor to its age list, never create the rule from scratch.
-        if ! grep -q "^  - path_regex: {{.TARGET}}\\\\\\.yaml\\\$" "$sops_yaml"; then
-          echo -e "\x1B[31m[!] No creation_rule for {{.TARGET}}.yaml in $sops_yaml\x1B[0m"
-          echo "    Create it manually first, then re-run."
-          exit 1
-        fi
-
-        # Helper: extract the lines of a single creation_rule block by
-        # path_regex name (excluding the next "  - path_regex:" header).
-        block_for() {
-          awk -v name="$1" '
-            $0 ~ "^  - path_regex: " name "\\\\\\.yaml\\$" { in_block=1; next }
-            in_block && /^  - path_regex:/ { exit }
-            in_block { print }
-          ' "$sops_yaml"
-        }
-
-        anchor="tests-vm"
-        needs_updatekeys=0
-
-        # 1. keys.hosts anchor
-        if grep -q "&${anchor} " "$sops_yaml"; then
-          echo -e "\x1B[33m[~] &${anchor} already in keys.hosts — leaving as-is\x1B[0m"
-        else
-          echo -e "\x1B[32m[+] Adding &${anchor} anchor under keys.hosts\x1B[0m"
-          sed -i "/^creation_rules:/i\\    - \&${anchor} $age_key" "$sops_yaml"
-          needs_updatekeys=1
-        fi
-
-        # 2. *anchor in TARGET.yaml's age list
-        if block_for {{.TARGET}} | grep -q "\*${anchor}"; then
-          echo -e "\x1B[33m[~] *${anchor} already in {{.TARGET}}.yaml age list\x1B[0m"
-        else
-          echo -e "\x1B[32m[+] Adding *${anchor} to {{.TARGET}}.yaml age list (after *{{.TARGET}})\x1B[0m"
-          sed -i "/^  - path_regex: {{.TARGET}}\\\\\\.yaml\\\$/,/^  - path_regex:/{/- \\*{{.TARGET}}\$/a\\          - *${anchor}
-          }" "$sops_yaml"
-          needs_updatekeys=1
-        fi
-
-        # 3. *anchor in every other file the VM's flake host reads. Before
-        # #506 that was always shared.yaml; now it is whatever narrow files
-        # (common, llm, server-shared, ...) HOST's evaluated config names,
-        # so the grant follows the config rather than a hardcoded list.
-        # Both helpers are shared with bootstrap:secrets.
-        # Eval on its own line so a failure stops here; only grep -v's
-        # "nothing left" exit is tolerated.
-        reads=$(scripts/sops-host-files.sh "{{.HOST}}" "$secrets_dir")
-        listed=$(grep -vx "{{.TARGET}}.yaml" <<<"$reads" || true)
-        others=()
-        while IFS= read -r f; do
-          if [ -n "$f" ]; then others+=( "$f" ); fi
-        done <<<"$listed"
-        rekey=( "sops/{{.TARGET}}.yaml" )
-        if [ ${#others[@]} -gt 0 ]; then
-          granted=$(scripts/sops-grant.sh "$sops_yaml" "$anchor" "${others[@]}")
-          while IFS= read -r f; do
-            if [ -n "$f" ]; then rekey+=( "sops/$f" ); needs_updatekeys=1; fi
-          done <<<"$granted"
-        fi
-
-        if [ "$needs_updatekeys" = "1" ]; then
-          echo -e "\x1B[32m[+] Running sops updatekeys on ${rekey[*]}\x1B[0m"
-          ( cd "$secrets_dir" && sops updatekeys --yes "${rekey[@]}" )
-          echo -e "\x1B[33m[~] nix-secrets has uncommitted envelope changes (vm:install builds them with LOCAL_SECRETS=true). \`git restore\` to revoke, or to make sticky: switch to a nix-secrets branch, then \`task secrets:publish MSG=\"authorize VM\"\`\x1B[0m"
-        else
-          echo -e "\x1B[32m[+] VM key already authorized for {{.TARGET}} and every file {{.HOST}} reads — no changes\x1B[0m"
-        fi
+  sops-revoke:
+    desc: Remove every VM grant from ../nix-secrets by regenerating .sops.yaml to the committed policy and rekeying
+    summary: |
+      Undoes vm:sops-authorize. recovery:test:full runs it on exit, pass or
+      fail. Rekeying drops the VM from each file's envelope, so the next
+      read of those files no longer works with the VM key. It does not
+      rotate anything the VM already decrypted.
+    cmds:
+      - |
+        set -euo pipefail
+        secrets_dir="$(git rev-parse --show-toplevel)/../nix-secrets"
+        bash scripts/sops-config-apply.sh "$secrets_dir"
+        echo -e "\x1B[32m[+] VM grants revoked. Remaining nix-secrets changes:\x1B[0m"
+        git -C "$secrets_dir" status --short

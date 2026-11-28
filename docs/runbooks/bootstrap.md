@@ -65,12 +65,18 @@ task bootstrap:rebuild  HOST=newhostname DEST=192.168.1.50  # build + identity-c
 `bootstrap:new` handles secrets automatically via `bootstrap:secrets`, which:
 
 1. Derives the host's age key from its SSH host key
-2. Adds the key to `nix-secrets/.sops.yaml` (host anchor + creation rules)
+2. Records the key and regenerates `nix-secrets/.sops.yaml`
+   (`task secrets:sops-config`). The host becomes a recipient of exactly the
+   files its evaluated config reads, `newhostname.yaml` included, and every
+   file whose recipients changed is rekeyed. Never edit `.sops.yaml` by hand:
+   CI's `sops-policy` check fails when it differs from the generated file.
 3. Creates `nix-secrets/sops/newhostname.yaml` with a generated SSH key
-4. Grants the host every cross-host sops file its config reads, and rekeys them
-5. Commits nix-secrets (locally — not pushed)
-6. Prints the host's machine pubkey — **add it to GitHub as a deploy key** for
+4. Commits nix-secrets (locally — not pushed)
+5. Prints the host's machine pubkey — **add it to GitHub as a deploy key** for
    the private `nix-secrets` input, or `nixos-upgrade` can't fetch it
+
+Publish that commit with `task secrets:publish` before opening the NixOS PR,
+so the lock pins a nix-secrets revision that the `sops-policy` check accepts.
 
 That machine key is deliberately not committed to
 `modules/profiles/_ssh-keys/`: everything in that directory is an authorized
@@ -109,28 +115,30 @@ Two VM-compatible flake hosts exist for local testing:
 
 The `task vm:*` namespace drives a single quickemu VM at a time under
 `~/vms/nixos-vm/`, with a persistent SSH host key (and matching age identity)
-preserved across teardowns. Authorize the VM key onto the secrets it needs once
-via `task vm:sops-authorize TARGET=<host>` (uncommitted edit in
-`../nix-secrets`, built by `vm:install` with `LOCAL_SECRETS=true`; to make it
-sticky, switch `../nix-secrets` to a branch and run
-`task secrets:publish MSG="authorize VM"`, or `git restore` to revoke).
+preserved across teardowns. The VM key is never a committed sops recipient
+(#510). Grant it the files its flake host reads for one session with
+`task vm:sops-authorize HOST=<flake-host>`. That is an uncommitted edit in
+`../nix-secrets`, which `vm:install` builds with `LOCAL_SECRETS=true`. Remove it
+with `task vm:sops-revoke` when done. Do not publish the grant: the
+`sops-policy` flake check fails on it.
 
 ```bash
 # Bring up the VM (builds latest.iso if absent; FORCE_ISO=true to rebuild)
 task vm:up
 
-# One-time per real-host secret set: authorize the VM age key
-task vm:sops-authorize TARGET=hpp-1
+# Grant the VM age key what tests-server reads (uncommitted, this session only)
+task vm:sops-authorize HOST=tests-server
 
 # Install — pre-builds with ../nix-secrets by default (LOCAL_SECRETS=true)
 task vm:install HOST=tests-server
 
 # ... iterate, poke ...
 
-# Tear down (kills quickemu, deletes qcow2, preserves SSH host key)
+# Revoke the grant, then tear down (kills quickemu, deletes qcow2, preserves SSH host key)
+task vm:sops-revoke
 task vm:down
 
-# Or do all of the above as a single fresh-sandbox run:
+# Or, with the grant in place, rebuild a fresh sandbox in one run:
 task vm:reset HOST=tests-server
 ```
 
