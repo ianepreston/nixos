@@ -197,23 +197,10 @@ tasks:
         echo "  $host_age_key"
         echo "========================================================"
         echo ""
-        echo "Update nix-secrets/.sops.yaml with the following:"
+        echo "nix-secrets/.sops.yaml is generated; do not edit it. To grant this key"
+        echo "every sops file {{.HOST}}'s config reads (and nothing else), run:"
         echo ""
-        echo "  Under keys.hosts:"
-        echo "    - &{{.HOST}} $host_age_key"
-        echo ""
-        echo "  Under creation_rules, add *{{.HOST}} to common.yaml's age list, plus each"
-        echo "  per-consumer file it reads (nix-secrets README, Recipient policy;"
-        echo "  'task secrets:matrix' reports any that are missing)."
-        echo ""
-        echo "  Add a new creation rule for {{.HOST}}:"
-        echo "    - path_regex: {{.HOST}}\\.yaml\$"
-        echo "      key_groups:"
-        echo "        - age:"
-        echo "            - *escrow"
-        echo "            - *yk1"
-        echo "            - *yk2"
-        echo "            - *{{.HOST}}"
+        echo "  task bootstrap:secrets HOST={{.HOST}} DEST={{.DEST}}"
 
   hwconfig:
     desc: Extract hardware-configuration.nix from the target and save it locally
@@ -255,26 +242,12 @@ tasks:
         echo "  $host_age_key"
         echo "========================================================"
         echo ""
-        echo "Update nix-secrets/.sops.yaml with the following:"
+        echo "nix-secrets/.sops.yaml is generated; do not edit it. To record this key"
+        echo "and grant it every sops file {{.HOST}}'s config reads, run:"
         echo ""
-        echo "  Under keys.hosts:"
-        echo "    - &{{.HOST}} $host_age_key"
+        echo "  task bootstrap:secrets HOST={{.HOST}} DEST={{.DEST}}"
         echo ""
-        echo "  Under creation_rules, add *{{.HOST}} to common.yaml's age list, plus each"
-        echo "  per-consumer file it reads (nix-secrets README, Recipient policy;"
-        echo "  'task secrets:matrix' reports any that are missing)."
-        echo ""
-        echo "  Add a new creation rule for {{.HOST}}:"
-        echo "    - path_regex: {{.HOST}}\\.yaml\$"
-        echo "      key_groups:"
-        echo "        - age:"
-        echo "            - *escrow"
-        echo "            - *yk1"
-        echo "            - *yk2"
-        echo "            - *{{.HOST}}"
-        echo ""
-        echo "Then: cd ../nix-secrets && sops updatekeys sops/*.yaml"
-        echo "Then: task secrets:publish MSG='add {{.HOST}} keys'  (back in this repo; commits, pushes the branch, pins it)"
+        echo "Then: task secrets:publish MSG='add {{.HOST}} keys'  (commits, pushes the branch, pins it)"
 
   secrets:
     desc: Add host age key to nix-secrets, create host secrets file, and commit
@@ -287,7 +260,6 @@ tasks:
         set -euo pipefail
         git_root=$(git rev-parse --show-toplevel)
         secrets_dir="$git_root/../nix-secrets"
-        sops_yaml="$secrets_dir/.sops.yaml"
         host="{{.HOST}}"
 
         # Derive age key from the live host
@@ -301,44 +273,22 @@ tasks:
         fi
         echo "  Age key: $host_age_key"
 
-        # Update .sops.yaml
-        if grep -q "&${host} " "$sops_yaml"; then
-          echo -e "\x1B[33m[~] $host already in .sops.yaml — updating key\x1B[0m"
-          sed -i "s|&${host} age1.*|\&${host} $host_age_key|" "$sops_yaml"
-        else
-          echo -e "\x1B[32m[+] Adding $host to .sops.yaml\x1B[0m"
-          # Add host key anchor under keys.hosts (before creation_rules)
-          sed -i "/^creation_rules:/i\\    - \&${host} $host_age_key" "$sops_yaml"
-          # Add *host to every shared file the host's evaluated config reads
-          # (common.yaml for its password hash, tailnet.yaml, llm.yaml,
-          # server-shared.yaml, ...). sops-install-secrets is all-or-nothing,
-          # so a file missing here fails every secret on first boot. The
-          # same helpers drive vm:sops-authorize, and `task secrets:matrix`
-          # checks the result (#506). The eval runs on its own line so a
-          # failure stops here.
-          reads=$(cd "$git_root" && scripts/sops-host-files.sh "$host" "$secrets_dir")
-          shared=()
-          while IFS= read -r f; do
-            if [ -n "$f" ] && [ "$f" != "${host}.yaml" ]; then shared+=( "$f" ); fi
-          done <<<"$reads"
-          if [ ${#shared[@]} -gt 0 ]; then
-            "$git_root/scripts/sops-grant.sh" "$sops_yaml" "$host" "${shared[@]}" >/dev/null
-          fi
-          # Append creation rule for host.yaml
-          printf '  - path_regex: %s\\.yaml$\n    key_groups:\n      - age:\n          - *escrow\n          - *yk1\n          - *yk2\n          - *%s\n' "$host" "$host" >> "$sops_yaml"
-        fi
+        # Record the key and regenerate .sops.yaml (scripts/sops-config.py,
+        # #508): the host becomes a recipient of exactly the files its
+        # evaluated config reads, <host>.yaml included, and nothing else.
+        # The same pass rekeys every existing file whose envelope no
+        # longer matches. On a reinstall the host key is new, so that is
+        # every file listing the host, <host>.yaml first among them:
+        # sops-install-secrets is all-or-nothing, so one missed file fails
+        # every secret on the next boot.
+        echo -e "\x1B[32m[+] Recording &${host} and regenerating .sops.yaml\x1B[0m"
+        bash "$git_root/scripts/sops-config-apply.sh" "$secrets_dir" --set-host "${host}=${host_age_key}"
 
-        # Create host secrets file with a generated SSH key, or rekey
-        # an existing one. The rekey branch covers the reinstall case:
-        # a fresh install regenerates the host's SSH host key (hence a
-        # new age key), but sops/<host>.yaml still carries the *old*
-        # host age key in its envelope. Without updatekeys here,
-        # sops-install-secrets fails to decrypt <host>.yaml on the
-        # next rebuild even though .sops.yaml was updated above.
+        # Create the host secrets file with a generated SSH key. Its rule
+        # exists now, so sops encrypts it for exactly that rule.
         host_secrets="$secrets_dir/sops/${host}.yaml"
         if [ -f "$host_secrets" ]; then
-          echo -e "\x1B[33m[~] $host_secrets already exists — rekeying envelope to current .sops.yaml\x1B[0m"
-          ( cd "$secrets_dir" && sops updatekeys --yes "sops/${host}.yaml" )
+          echo -e "\x1B[33m[~] $host_secrets already exists — kept, rekeyed above if its recipients changed\x1B[0m"
         else
           echo -e "\x1B[32m[+] Creating $host_secrets with generated SSH key\x1B[0m"
           temp=$(mktemp -d)
@@ -346,7 +296,7 @@ tasks:
           ssh-keygen -t ed25519 -f "$temp/id_ed25519" -C "${host}" -N "" -q
           printf 'ssh:\n    ed25519: |\n' > "$host_secrets"
           sed 's/^/        /' "$temp/id_ed25519" >> "$host_secrets"
-          sops --config "$sops_yaml" --encrypt --in-place "$host_secrets"
+          sops --config "$secrets_dir/.sops.yaml" --encrypt --in-place "$host_secrets"
 
           # The public half deliberately does NOT land in
           # modules/profiles/_ssh-keys/. base.nix authorizes every key
@@ -364,36 +314,8 @@ tasks:
           echo "      ssh ipreston@${host} 'sudo ssh-keygen -y -f /run/secrets/ssh/ed25519'"
         fi
 
-        # Re-encrypt every other file whose creation_rule lists *host. A
-        # reinstall regenerates the host key, so each of them still wraps
-        # the old one until updatekeys runs; since #506 that includes
-        # common.yaml (the password hash), tailnet.yaml and llm.yaml, not
-        # just a single shared file.
-        echo -e "\x1B[32m[+] Rekeying the other files that list *${host}\x1B[0m"
-        cd "$secrets_dir"
-        # No mapfile: task's built-in shell interpreter lacks it. awk runs
-        # on its own so a failure stops here; only grep -v's "nothing left"
-        # exit is tolerated. Trailing `# comments` on an entry are ignored.
-        rules=$(awk -v pat="- *${host}" '
-          /^  - path_regex: / { f = $3; gsub(/\\/, "", f); sub(/\$$/, "", f); next }
-          { line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]*#.*$/, "", line) }
-          line == pat && f != "" { print f }
-        ' "$sops_yaml")
-        listed=$(sort -u <<<"$rules" | grep -vx "${host}.yaml" || true)
-        existing=()
-        while IFS= read -r f; do
-          if [ -z "$f" ]; then continue; fi
-          if [ -f "sops/$f" ]; then
-            existing+=( "sops/$f" )
-          else
-            echo -e "\x1B[33m[~] $f lists *${host} but has no sops file yet — nothing to rekey\x1B[0m"
-          fi
-        done <<<"$listed"
-        if [ ${#existing[@]} -gt 0 ]; then
-          sops updatekeys --yes "${existing[@]}"
-        fi
-
         # Commit
+        cd "$secrets_dir"
         echo -e "\x1B[32m[+] Committing nix-secrets changes\x1B[0m"
         git add -A
         git diff --cached --quiet && echo -e "\x1B[33m[~] No changes to commit\x1B[0m" \

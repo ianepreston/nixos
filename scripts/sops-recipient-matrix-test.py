@@ -84,6 +84,19 @@ class MatrixTest(unittest.TestCase):
         )[1]
         self.assertEqual([], problems)
 
+    def test_vm_reads_are_on_demand_but_extra_vm_access_still_fails(self):
+        # #510: the VM key is granted only by vm:sops-authorize, so a read
+        # it cannot decrypt is expected; access beyond its reads is not.
+        files = {"x.yaml": {"age1op"}, "z.yaml": {"age1op", "age1vm"}}
+        vm = ident("age1vm", ["tests-server"], "vm-key") | {"on_demand": True}
+        rows, problems = matrix.evaluate(
+            files, {"tests-server": {"x.yaml"}}, {"tests-vm": vm}, OPS, {}
+        )
+        self.assertEqual(["tests-vm over-granted z.yaml"], problems)
+        self.assertIn(
+            ("tests-vm", "x.yaml", True, False, "on demand (vm:sops-authorize)"), rows
+        )
+
     def test_parse_anchors_splits_users_from_hosts(self):
         text = "keys:\n  users:\n    - &yk1 age1op\n  hosts:\n    - &a age1a\ncreation_rules:\n  - x\n"
         self.assertEqual(

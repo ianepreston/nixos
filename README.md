@@ -201,10 +201,14 @@ input and managed with [sops-nix](https://github.com/Mic92/sops-nix).
 - Secrets are YAML files in the `nix-secrets` repo: `sops/<hostname>.yaml`,
   plus per-consumer files (`common.yaml`, `tailnet.yaml`, `llm.yaml`,
   `server-shared.yaml`, ...) each encrypted to exactly the hosts that read
-  them. `task secrets:matrix` checks that. Its assertion logic has synthetic
-  unit tests, run by CI and `task check` as the `sops-recipient-matrix` flake
-  check (`nix build .#checks.<system>.sops-recipient-matrix`); they read no
-  secrets and contact no host.
+  them. nix-secrets' `.sops.yaml` is generated from each host's evaluated
+  config (`task secrets:sops-config`, `scripts/sops-config.py`), never edited
+  by hand. The `sops-policy` flake check fails CI when the locked file or
+  any envelope drifts from that policy. `task secrets:matrix` also checks the
+  recipients against each host's live SSH key. Both scripts' logic has
+  synthetic unit tests (`sops-config`, `sops-recipient-matrix` checks) that
+  read no secrets and contact no host. Test VMs are never committed
+  recipients; `task vm:sops-authorize` grants one for a session.
 - Age encryption keys are bootstrapped from host SSH keys
   (`/etc/ssh/ssh_host_ed25519_key`)
 - Home-manager secrets use `~/.config/sops/age/host.txt`, which activation
@@ -264,6 +268,7 @@ via Task's `includes:`, so `task --list` shows the full prefixed surface
 | `task secrets:view:<host>`                       | Decrypt and print a host's sops yaml                                             |
 | `task llm:models [HOST=x]`                       | List cached GGUFs against the configured set (default HOST=terra; local on Darwin) |
 | `task llm:models:prune [HOST=x] [APPLY=true]`    | Remove unconfigured cached GGUFs; dry run unless `APPLY=true`                    |
+| `task secrets:sops-config [CHECK=true]`          | Regenerate nix-secrets' `.sops.yaml` from what each host reads, rekey what changed |
 | `task secrets:rekey`                             | Re-encrypt every `sops/*.yaml` against current `.sops.yaml`                      |
 
 

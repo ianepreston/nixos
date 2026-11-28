@@ -23,7 +23,7 @@ explicitly, e.g. `task secrets:oidc APP=foo SECRETS_DIR=~/src/nix-secrets-foo`.
 
 | Task                                              | Needs                                                                                                                       |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `oidc`, `dbpw`, `secret`, `view`, `edit`, `rekey` | a checkout plus the operator identity (below); writes land in that checkout, uncommitted                                    |
+| `oidc`, `dbpw`, `secret`, `view`, `edit`, `rekey`, `sops-config` | a checkout plus the operator identity (below); writes land in that checkout, uncommitted. `sops-config CHECK=true` needs no identity |
 | `matrix`                                          | a checkout. It inspects that checkout's recipients, not the lock: to audit what is deployed, check out the locked rev first |
 | `publish`                                         | a checkout with HEAD on a branch, push access to `origin`, and network for `nix flake update`                              |
 | `pin-main`                                        | no checkout, except with `EXPECT=` (fetches `main` into `SECRETS_DIR`)                                                      |
@@ -36,7 +36,8 @@ explicitly, e.g. `task secrets:oidc APP=foo SECRETS_DIR=~/src/nix-secrets-foo`.
 | `task secrets:dbpw APP=<app>`                           | `<app>.db_password` (hex 16)                                         | `myPostgresApp` with TCP + password (not peer auth)                    |
 | `task secrets:secret APP=<app> KEY=<key> [LEN=<bytes>]` | `<app>.<key>` (hex)                                                  | app-specific tokens: session keys, signing secrets, API keys           |
 | `task secrets:edit:<host>` / `secrets:view:<host>`      | —                                                                    | pasted-in, non-random values                                           |
-| `task secrets:rekey`                                    | —                                                                    | after changing the key registry in `.sops.yaml`                        |
+| `task secrets:sops-config [CHECK=true]`                 | `.sops.yaml`, plus `updatekeys` on each file whose recipients changed | after a change adds or drops a host's read of a sops file              |
+| `task secrets:rekey`                                    | —                                                                    | after changing the operator registry (`keys.users`) in `.sops.yaml`    |
 | `task secrets:publish [MSG="..."]`                      | a `nix-secrets` commit; `flake.nix` + `flake.lock` here              | commit, push the checkout's branch, pin the input to that exact commit |
 | `task secrets:pin-main [EXPECT=<commit>]`               | `flake.nix` + `flake.lock` here                                      | restore the canonical `?ref=main` input before the NixOS PR            |
 
@@ -88,6 +89,24 @@ only `nix-secrets` and checks the lock entry the same way. With
 and leaves the branch pin in place if it does not. A squash or rebase merge gives the commit a new
 hash and fails that check, so compare the trees by hand.
 
+## `.sops.yaml` is generated
+
+`scripts/sops-config.py` (#508) writes nix-secrets' `.sops.yaml`. Each
+creation rule lists the operators plus every host whose evaluated NixOS or
+home-manager config reads that file (`scripts/_sops-matrix/consumers.nix`).
+No other grant list exists, so a module that starts reading a file is what
+makes its hosts recipients. Only `keys.users`, the operator registry, is
+edited by hand. Host anchors come from `bootstrap:secrets` (`--set-host`),
+and the drill VM is granted only for one session by `vm:sops-authorize`.
+
+When a change makes a host read a sops file it did not read before, or stop
+reading one, run `task secrets:sops-config` against the paired nix-secrets
+branch, then `task secrets:publish`. The `sops-policy` flake check (run by CI
+and `task check` on x86_64-linux) runs the generator in check mode against the
+locked input. It fails when `.sops.yaml` differs from the generated text or a
+file's envelope is wrapped for other recipients than its rule's. Run
+`task secrets:matrix` too, to compare against the hosts' live SSH keys.
+
 ## Workflow for a change that needs new or updated secrets
 
 1. Start a dedicated branch from current `main`, ideally in its own worktree:
@@ -135,7 +154,7 @@ Use it only where a published pin cannot work:
 
 - first-time bootstrap (`task bootstrap:*` defaults to it), including runs
   before remote input credentials are provisioned;
-- disposable VMs (`task vm:install`, after `vm:sops-authorize`);
+- disposable VMs (`task vm:install`, after `vm:sops-authorize`; never publish that grant);
 - recovery drills that need unpublished sops recipient changes.
 
 In this mode a checkout *behind* the locked revision breaks every secret on

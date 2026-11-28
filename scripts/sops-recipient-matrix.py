@@ -39,11 +39,7 @@ VM_HOSTS = {"tests-server", "tests-desktop"}
 # (file, anchor) and names the issue that removes it. "*" matches any.
 # Keep this short: an entry here is a hole someone has decided to live
 # with for now, not a way to make the check pass.
-EXCEPTIONS = {
-    # The `tests-server` anchor matches no key the drill VM boots with
-    # (that is `tests-vm`); it is left from an earlier VM.
-    ("*", "tests-server"): "#510 stale drill anchor",
-}
+EXCEPTIONS = {}
 
 ANCHOR_RE = re.compile(r"^\s*-\s*&([A-Za-z0-9_-]+)\s+(age1[0-9a-z]+)\s*$")
 
@@ -148,6 +144,10 @@ def evaluate(files, consumers, identities, operators, anchors):
             want, has = file in wants, ident["key"] in files[file]
             if want == has:
                 status = "ok"
+            elif want and ident.get("on_demand"):
+                # The drill VM is never a committed recipient (#510);
+                # vm:sops-authorize grants its reads for one session.
+                status = "on demand (vm:sops-authorize)"
             elif want:
                 status = "CANNOT DECRYPT"
             else:
@@ -199,12 +199,14 @@ def build_identities(hosts, anchors, vm_pubkey, offline):
                 "key": vm_key,
                 "hosts": vm_members,
                 "source": "vm-key",
+                "on_demand": True,
             }
         elif "tests-vm" in anchors:
             identities["tests-vm"] = {
                 "key": anchors["tests-vm"],
                 "hosts": vm_members,
                 "source": "anchor",
+                "on_demand": True,
             }
         else:
             print(
