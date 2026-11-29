@@ -113,12 +113,12 @@
       # this moves in lockstep with the component below, not independently.
       blueair-api = hapy.buildPythonPackage {
         pname = "blueair-api";
-        version = "2.0.0";
+        version = "2.1.0";
         pyproject = true;
         src = pkgsUnstable.fetchPypi {
           pname = "blueair_api";
-          version = "2.0.0";
-          hash = "sha256-6BZDAxxq080WrmJaxk01BtH2nzYkSOT2LLC+HIRESs8=";
+          version = "2.1.0";
+          hash = "sha256-+mThC0jBldP1gHzG5FJOFy+5Rgz8JamzVvRny5rTZb4=";
         };
         build-system = [ hapy.setuptools ];
         dependencies = with hapy; [
@@ -185,7 +185,7 @@
           owner = "dahlb";
           repo = "ha_blueair";
           rev = "2bc1056238534580e5bfcbd2eb4d3b19b5e33af3";
-          hash = "sha256-5UIOPO19DX1yXiLNo3ApC5NFmkhoYelKY3HBP2MED3k=";
+          hash = "sha256-Q054uWOISInUVYX2hIlh1zicvbzg3G5eOqGFgRRWDyg=";
         };
         dependencies = [ blueair-api ];
       };
