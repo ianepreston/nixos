@@ -51,7 +51,6 @@
       "description": "Home Assistant custom-component bumps are kept grouped and manual. CI reconciles the exact requirements of their locally packaged Python libraries and every source hash; an unsupported manifest shape fails for review.",
       "matchDepNames": [
         "greghesp/ha-bambulab",
-        "suaveolent/ha-hoymiles-wifi",
         "dahlb/ha_blueair"
       ],
       "groupName": "home-assistant custom components",

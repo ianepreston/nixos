@@ -106,12 +106,14 @@ per-package overlay — stable freezes it for a year while HA ships monthly.
 - Native only ships python deps for *declared* components, so adding a device
   is a config change: add it to `services.home-assistant.extraComponents`, or
   package a HACS-only integration as a `customComponents` entry via
-  `buildHomeAssistantComponent` (bambu_lab, hoymiles_wifi, ha_blueair).
+  `buildHomeAssistantComponent` (bambu_lab, hoymiles_modbus_tcp, ha_blueair).
   Otherwise the UI config flow fails "Invalid handler specified".
 - Custom-component versions are renovate-tracked (custom managers in
   `renovate.json`, automerge off); CI regenerates their hashes (see
   [fetch-hashes.md](fetch-hashes.md)). Their unpackaged python libs are pinned
-  to each manifest's `requirements` and bumped by hand in lockstep.
+  to each manifest's `requirements` and bumped by hand in lockstep. An
+  upstream with no tags or releases is pinned by commit `rev` and bumped by
+  hand (see the [Home Assistant runbook](../runbooks/home-assistant.md)).
 - OIDC creds reach HA via `!secret` from a sops-rendered `secrets.yaml`.
   UI-authored automations/scripts/scenes are `!include` files seeded by
   `preStart`.
