@@ -4,7 +4,7 @@
 # Native macOS Spaces for workspaces (ctrl+number, ctrl+arrows).
 # Hammerspoon handles window tiling (hyper+hjk) and alt+tab switching.
 _: {
-  flake.modules.darwin.desktop = _: {
+  flake.modules.darwin.desktop = { config, lib, ... }: {
     system.defaults = {
       NSGlobalDomain = {
         # Fast key repeat — essential for comfortable hjkl navigation
@@ -133,9 +133,21 @@ _: {
 
     };
 
-    # Apply symbolic hotkey changes immediately
-    system.activationScripts.postActivation.text = ''
-      /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
-    '';
+    # Apply symbolic hotkey changes immediately. activateSettings re-reads the
+    # global preferences of whichever user runs it, and darwin-rebuild
+    # activates as root: run bare, it reloads root's prefs (where e.g.
+    # com.apple.swipescrolldirection is absent) and macOS applies its defaults
+    # live, flipping the user's scrolling to natural while the stored pref
+    # stays off (#1097). So run it as the primary user in their GUI session,
+    # wrapped the way nix-darwin wraps its own user defaults writes
+    # (modules/system/defaults-write.nix). postActivation runs after the
+    # defaults writes, so the new values are in place when it fires.
+    system.activationScripts.postActivation.text =
+      let
+        user = lib.escapeShellArg config.system.primaryUser;
+      in
+      ''
+        launchctl asuser "$(id -u -- ${user})" sudo --user=${user} -- /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+      '';
   };
 }
