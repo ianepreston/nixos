@@ -46,7 +46,7 @@ shipped the UI config flow fails
 
 2. **HACS-only integration** (no core module) — package it as a
    `customComponents` entry with `buildHomeAssistantComponent` (the `auth_oidc`
-   / `bambu_lab` / `hoymiles_wifi` / `ha_blueair` pattern in the module). Any
+   / `bambu_lab` / `hoymiles_modbus_tcp` / `ha_blueair` pattern in the module). Any
    python lib nixpkgs lacks gets its own `buildPythonPackage`, pinned to the
    version the component's `manifest.json` `requirements` demands — the
    `manifestRequirementsCheckHook` fails the build otherwise.
@@ -61,6 +61,11 @@ a human is the paired python lib: if the new manifest pins a different version,
 bump the `buildPythonPackage` in the same PR. The libs themselves are
 deliberately _not_ Renovate-tracked — they must move in lockstep with the
 component, and the build fails loudly until they do.
+
+A component whose upstream publishes no tags or releases (`hoymiles_modbus_tcp`)
+is pinned to a commit `rev` with a nixpkgs-style `<manifest version>-unstable-<date>`
+`version` and has no Renovate marker: neither datasource has anything to follow.
+Bump it by hand (new `rev` and date, then `task hashes`).
 
 ## Config: declarative vs. stateful
 

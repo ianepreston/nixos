@@ -54,10 +54,9 @@ fi
   exit 2
 }
 
-# owner/repo | integration domain | local Nix binding | manifest project | source kind | PyPI pname
+# owner/repo | integration domain | local Nix binding | manifest project | PyPI pname
 mappings=(
-  "suaveolent/ha-hoymiles-wifi|hoymiles_wifi|hoymiles-wifi|hoymiles-wifi|github|-"
-  "dahlb/ha_blueair|ha_blueair|blueair-api|blueair-api|pypi|blueair_api"
+  "dahlb/ha_blueair|ha_blueair|blueair-api|blueair-api|blueair_api"
 )
 
 tmpdir=$(mktemp -d)
@@ -118,8 +117,8 @@ manifest_version() {
 
 # Emit local package version, source version, and source hash.
 local_package_values() {
-  local binding=$1 source_kind=$2 pypi_pname=$3
-  awk -v binding="$binding" -v source_kind="$source_kind" -v pypi_pname="$pypi_pname" '
+  local binding=$1 pypi_pname=$2
+  awk -v binding="$binding" -v pypi_pname="$pypi_pname" '
     function qval(line) {
       if (match(line, /"[^"]*"/)) return substr(line, RSTART + 1, RLENGTH - 2)
       return ""
@@ -132,14 +131,9 @@ local_package_values() {
       package_version = qval($0)
       next
     }
-    package_seen && !source_done && source_kind == "pypi" && /fetchPypi[[:space:]]*\{/ { source_seen = 1; next }
-    package_seen && !source_done && source_kind == "github" && /fetchFromGitHub[[:space:]]*\{/ { source_seen = 1; next }
-    source_seen && source_kind == "pypi" && /^[[:space:]]*pname[[:space:]]*=/ && qval($0) == pypi_pname {
+    package_seen && !source_done && /fetchPypi[[:space:]]*\{/ { source_seen = 1; next }
+    source_seen && /^[[:space:]]*pname[[:space:]]*=/ && qval($0) == pypi_pname {
       pname_seen = 1
-      next
-    }
-    source_seen && source_kind == "github" && /^[[:space:]]*tag[[:space:]]*=/ {
-      source_version = qval($0)
       next
     }
     pname_seen && !source_version && /^[[:space:]]*version[[:space:]]*=/ {
@@ -175,9 +169,9 @@ pypi_hash() {
 }
 
 rewrite_package() {
-  local binding=$1 source_kind=$2 pypi_pname=$3 version=$4 hash=$5 rewritten
+  local binding=$1 pypi_pname=$2 version=$3 hash=$4 rewritten
   rewritten=$(new_tmp)
-  awk -v binding="$binding" -v source_kind="$source_kind" -v pypi_pname="$pypi_pname" -v version="$version" -v hash="$hash" '
+  awk -v binding="$binding" -v pypi_pname="$pypi_pname" -v version="$version" -v hash="$hash" '
     function set_value(name, value, indentation) {
       match($0, /^[[:space:]]*/)
       indentation = substr($0, 1, RLENGTH)
@@ -190,24 +184,15 @@ rewrite_package() {
       set_value("version", version)
       package_version = 1
     }
-    package_seen && !source_done && source_kind == "pypi" && /fetchPypi[[:space:]]*\{/ { source_seen = 1 }
-    package_seen && !source_done && source_kind == "github" && /fetchFromGitHub[[:space:]]*\{/ { source_seen = 1 }
-    source_seen && source_kind == "pypi" && /^[[:space:]]*pname[[:space:]]*=/ && $0 ~ "\"" pypi_pname "\"" {
+    package_seen && !source_done && /fetchPypi[[:space:]]*\{/ { source_seen = 1 }
+    source_seen && /^[[:space:]]*pname[[:space:]]*=/ && $0 ~ "\"" pypi_pname "\"" {
       pname_seen = 1
     }
     pname_seen && !source_version && /^[[:space:]]*version[[:space:]]*=/ {
       set_value("version", version)
       source_version = 1
     }
-    source_seen && source_kind == "github" && /^[[:space:]]*tag[[:space:]]*=/ {
-      set_value("tag", "v" version)
-      source_version = 1
-    }
-    source_seen && source_kind == "github" && /^[[:space:]]*hash[[:space:]]*=/ {
-      source_seen = 0
-      source_done = 1
-    }
-    pname_seen && source_kind == "pypi" && /^[[:space:]]*hash[[:space:]]*=/ {
+    pname_seen && /^[[:space:]]*hash[[:space:]]*=/ {
       set_value("hash", hash)
       pname_seen = 0
       source_seen = 0
@@ -220,7 +205,7 @@ rewrite_package() {
 
 stale=0
 for mapping in "${mappings[@]}"; do
-  IFS='|' read -r owner_repo domain binding manifest_project source_kind pypi_project <<<"$mapping"
+  IFS='|' read -r owner_repo domain binding manifest_project pypi_project <<<"$mapping"
   owner=${owner_repo%%/*}
   repo=${owner_repo#*/}
   ref=$(component_ref "$owner" "$repo")
@@ -232,34 +217,27 @@ for mapping in "${mappings[@]}"; do
   manifest=$(component_manifest "$owner" "$repo" "$ref" "$domain")
   required_version=$(manifest_version "$manifest" "$manifest_project")
   IFS=$'\t' read -r package_version source_version recorded_hash < <(
-    local_package_values "$binding" "$source_kind" "$pypi_project"
+    local_package_values "$binding" "$pypi_project"
   )
   [[ -n ${package_version:-} && -n ${source_version:-} && -n ${recorded_hash:-} ]] || {
     echo "reconcile-ha-component-requirements: incomplete local $binding package" >&2
     exit 1
   }
-  if [[ $source_kind == github ]]; then
-    source_version=${source_version#v}
-  fi
   [[ $package_version == "$source_version" ]] || {
     echo "reconcile-ha-component-requirements: local $binding versions disagree" >&2
     exit 1
   }
   [[ $package_version == "$required_version" ]] && continue
 
-  if [[ $source_kind == pypi ]]; then
-    replacement_hash=$(pypi_hash "$pypi_project" "$required_version")
-    [[ $replacement_hash =~ ^sha256-[A-Za-z0-9+/=]+$ ]] || {
-      echo "reconcile-ha-component-requirements: invalid PyPI hash for $pypi_project $required_version" >&2
-      exit 1
-    }
-  else
-    replacement_hash=$recorded_hash
-  fi
+  replacement_hash=$(pypi_hash "$pypi_project" "$required_version")
+  [[ $replacement_hash =~ ^sha256-[A-Za-z0-9+/=]+$ ]] || {
+    echo "reconcile-ha-component-requirements: invalid PyPI hash for $pypi_project $required_version" >&2
+    exit 1
+  }
   stale=1
   printf 'RECONCILE  %s: %s -> %s\n' "$binding" "$package_version" "$required_version" >&2
   if ! $check_only; then
-    rewrite_package "$binding" "$source_kind" "$pypi_project" "$required_version" "$replacement_hash"
+    rewrite_package "$binding" "$pypi_project" "$required_version" "$replacement_hash"
   fi
 done
 

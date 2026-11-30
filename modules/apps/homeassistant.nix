@@ -88,26 +88,7 @@
       # renovate-hashes.yml runs reconcile-ha-component-requirements.sh, which
       # reads its manifest's exact requirement and updates this source pin plus
       # hash. An added, missing, or non-exact requirement fails CI for review.
-      hoymiles-wifi = hapy.buildPythonPackage {
-        pname = "hoymiles-wifi";
-        version = "0.7.4";
-        pyproject = true;
-        src = pkgsUnstable.fetchFromGitHub {
-          owner = "suaveolent";
-          repo = "hoymiles-wifi";
-          tag = "v0.7.4";
-          hash = "sha256-M/Emj/3qnENvq0R0hxtjy5RxbG1ecekRDpPF0XJrxiU=";
-        };
-        build-system = [ hapy.setuptools ];
-        dependencies = with hapy; [
-          protobuf
-          crcmod
-          cryptography
-        ];
-        pythonImportsCheck = [ "hoymiles_wifi" ];
-        doCheck = false;
-      };
-
+      #
       # Pinned to whatever ha_blueair's manifest.json requires — the version
       # is an `==` constraint there and manifestCheckPhase enforces it, so
       # this moves in lockstep with the component below, not independently.
@@ -151,21 +132,31 @@
         dependencies = [ hapy.beautifulsoup4 ];
       };
 
-      # Hoymiles solar DTU (HACS suaveolent/ha-hoymiles-wifi). Polls the DTU-Pro
-      # directly over the local network via the hoymiles-wifi lib — no cloud, no
-      # flashing.
-      hoymiles_wifi = pkgsUnstable.buildHomeAssistantComponent {
-        owner = "suaveolent";
-        domain = "hoymiles_wifi";
-        # renovate: datasource=github-releases depName=suaveolent/ha-hoymiles-wifi
-        version = "0.6.2";
+      # Hoymiles DTU-Pro-S solar gateway (HACS wil-lem/ha-hoymiles-modbus-tcp).
+      # Polls the DTU over Modbus TCP, port 502 — what the wired DTU serves.
+      # The protobuf API on TCP 10081 (used by the earlier hoymiles_wifi
+      # component) is reportedly Wi-Fi-only and is closed on this unit (#1147).
+      # Its manifest requirements (Pymodbus, PyYAML) are unpinned and both come
+      # from the HA python set, so nothing is packaged locally for it.
+      #
+      # Upstream publishes no tags or releases, so this is pinned to a commit
+      # with a nixpkgs-style unstable version and is not Renovate-tracked —
+      # neither github-releases nor github-tags has anything to follow. Bump by
+      # hand: new `rev` + `version` date, then `task hashes`.
+      hoymiles_modbus_tcp = pkgsUnstable.buildHomeAssistantComponent {
+        owner = "wil-lem";
+        domain = "hoymiles_modbus_tcp";
+        version = "0.1.1-unstable-2026-05-09";
         src = pkgsUnstable.fetchFromGitHub {
-          owner = "suaveolent";
-          repo = "ha-hoymiles-wifi";
-          tag = "v0.6.2";
-          hash = "sha256-kjHrOUL87ITK3XvX1/vhDlXl0yoK5GrHh6KiBHfJetM=";
+          owner = "wil-lem";
+          repo = "ha-hoymiles-modbus-tcp";
+          rev = "969bc907c91537f063a26b29e555cc188ea9adac";
+          hash = "sha256-gUTe2QzD3oCzHsAXPqZJXX2bbIv/ITSVXtVld7EvglE=";
         };
-        dependencies = [ hoymiles-wifi ];
+        dependencies = with hapy; [
+          pymodbus
+          pyyaml
+        ];
       };
 
       # Blueair Blue Pure 211i (HACS dahlb/ha_blueair). Domain is `ha_blueair`.
@@ -338,7 +329,7 @@
         customComponents = [
           pkgsUnstable.home-assistant-custom-components.auth_oidc
           bambu_lab
-          hoymiles_wifi
+          hoymiles_modbus_tcp
           ha_blueair
         ];
 
