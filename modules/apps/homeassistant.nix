@@ -171,11 +171,11 @@
         # sync. The hash is regenerated in CI
         # (scripts/regen-fetch-hashes.sh, #625).
         # renovate: datasource=github-tags depName=dahlb/ha_blueair
-        version = "1.65.3";
+        version = "1.66.0";
         src = pkgsUnstable.fetchFromGitHub {
           owner = "dahlb";
           repo = "ha_blueair";
-          rev = "7fb90807f396616ab4b48a55f6431a8a9b10003b";
+          rev = "38aaa695bf7bc94c3bf36d03d4f5b2ffafcbf273";
           hash = "sha256-1ZF4dlcrdRNDUYTgdCPHiTuOdIRHU9Y7BYpK/gvbuXY=";
         };
         dependencies = [ blueair-api ];
