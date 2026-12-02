@@ -22,10 +22,6 @@
   flake.modules.nixos.preservation-server = _: {
     imports = [ inputs.preservation.nixosModules.default ];
 
-    # Preservation requires systemd-in-initrd to schedule its bind
-    # mounts before sysinit.target.
-    boot.initrd.systemd.enable = true;
-
     services.openssh.hostKeys = [
       {
         path = "/etc/ssh/ssh_host_ed25519_key";
@@ -47,7 +43,7 @@
           # nixos uid/gid allocation db; without this, dynamic users
           # reshuffle on every boot.
           #
-          # inInitrd = true: with boot.initrd.systemd.enable, users are
+          # inInitrd = true: with the systemd initrd, users are
           # created by initrd-nixos-activation, before any stage-2 mount.
           # Mounted in stage 2, the map arrives after allocation has
           # already run from scratch against an empty /var/lib/nixos,
@@ -158,8 +154,8 @@
           #
           # inInitrd = true on both: sops derives its age key from the
           # ed25519 host key, and the `setupSecretsForUsers` activation
-          # snippet runs in the initrd (because boot.initrd.systemd.enable
-          # is on). Without the bind-mount firing in initrd, sops sees
+          # snippet runs in the initrd (systemd initrd, the only kind since
+          # nixpkgs 26.11). Without the bind-mount firing in initrd, sops sees
           # no usable key, fails to decrypt `passwords/<user>`, and the
           # account boots with shadow set to `!` — console login and
           # `passwd` then reject every input.

@@ -33,10 +33,6 @@
           systemd-boot.enable = true;
           efi.canTouchEfiVariables = true;
         };
-        # Required by preservation; also a prerequisite for the
-        # rollback-root initrd service defined in _vm-disks.nix.
-        boot.initrd.systemd.enable = true;
-
         networking = {
           networkmanager.enable = true;
         };

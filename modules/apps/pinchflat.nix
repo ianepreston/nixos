@@ -1,7 +1,7 @@
 # Pinchflat - yt-dlp channel/playlist subscription manager
-# Native services.pinchflat from nixpkgs (Phoenix/Elixir app backed by
-# SQLite). User/group overridden to the shared server-${env}:servers
-# user so writes against /mnt/content/youtube land with the UID/GID
+# Native services.pinchflat from nixpkgs, running the Pinchflat-NGX fork
+# (Phoenix/Elixir app backed by SQLite). User/group overridden to the
+# shared server-${env}:servers user so writes against /mnt/content/youtube land with the UID/GID
 # the NAS expects — pinchflat drops Jellyfin-friendly NFOs alongside
 # the media, and Jellyfin reads them via the same NFS share.
 # auth/caddy/homepage wiring is generated from
@@ -18,6 +18,7 @@ _: {
     {
       config,
       hostSpec,
+      pkgs,
       ...
     }:
     let
@@ -57,6 +58,14 @@ _: {
 
       services.pinchflat = {
         enable = true;
+        # nixpkgs 26.11 marks upstream pinchflat (2025.9.26) insecure for
+        # CVEs in its dependencies and points at this maintained fork. It
+        # packages identically (bin/pinchflat + bin/migrate) and defaults to
+        # the same SQLite file under /var/lib/pinchflat/db, so the module,
+        # recovery and quiesce wiring below are unchanged. Its migrate step
+        # moves that DB forward on first start: rolling back means restoring
+        # the pre-switch backup, not just switching the package back.
+        package = pkgs.pinchflat-ngx;
         inherit port;
         # NFS UID alignment: pinchflat writes media + NFOs to the
         # Synology share at /mnt/content/youtube. user/group creation

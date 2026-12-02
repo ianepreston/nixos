@@ -33,9 +33,12 @@ with a NixOS module — the right call when the app will never be in nixpkgs
   it (same as `authentik-nix`). Expect a second closure.
 - **Source builds** on every bump, possibly a fat closure (sparkyfitness ships
   a 765 MB `node_modules`).
-- **No renovate tracking** (`renovate.json` disables nix). Bump by hand: move
-  the pinned ref (`github:owner/repo/v1.7.1`) *and* run
-  `nix flake update <input>` — evaluation reads `flake.lock`, not the URL.
+- **No renovate tracking by default** (`renovate.json` disables nix). Bump by
+  hand: move the pinned ref (`github:owner/repo/v1.7.1`) *and* run
+  `nix flake update <input>` — evaluation reads `flake.lock`, not the URL. To
+  track a release-tagged input, add a `custom.regex` manager for its URL
+  (SparkyFitness has one); `renovate-hashes.yml` re-locks any input whose URL
+  a Renovate branch changes.
 - **Upstream may not test the nix path.** Tolerable because failure is a loud
   build error; if a release breaks it twice running, take the container.
 

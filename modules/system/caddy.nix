@@ -266,7 +266,7 @@ _: {
               "github.com/caddy-dns/cloudflare@v0.2.4"
             ];
             # regen-hash: nixosConfigurations.hpp-1.config.services.caddy.package.src
-            hash = "sha256-tubXIDCJnO2mvdnPlZclwDhNGaeeYLSt7lnni3+pXDo=";
+            hash = "sha256-rpvV/CHi6aqTqJbMtoSDuOUIENkhOdXwbOiXtOkJEmw=";
           };
           globalConfig = ''
             acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}

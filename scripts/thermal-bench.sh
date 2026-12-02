@@ -237,7 +237,7 @@ discover_hwmon() {
   fi
   local k have_fan=0
   for k in "${HW_KINDS[@]}"; do [[ $k == fan ]] && have_fan=1; done
-  if ((!have_fan)); then
+  if ((! have_fan)); then
     ABSENT+=("fan_rpm: no hwmon fan*_input on this host")
   fi
 }
@@ -421,7 +421,7 @@ sample() {
 
 read_counters() {
   # -> JSON array, one object per GPU, values in µs.
-  if ((!GPU_COUNT)); then
+  if ((! GPU_COUNT)); then
     echo '[]'
     return
   fi
@@ -750,14 +750,14 @@ main() {
       gpu)
         if [[ $gpu_load == none ]]; then
           reason="--gpu-load none"
-        elif ((!GPU_COUNT)); then reason="no NVIDIA GPU"; fi
+        elif ((! GPU_COUNT)); then reason="no NVIDIA GPU"; fi
         ;;
       combined)
         if [[ $cpu_load == none ]]; then
           reason="--cpu-load none"
         elif [[ $gpu_load == none ]]; then
           reason="--gpu-load none"
-        elif ((!GPU_COUNT)); then reason="no NVIDIA GPU"; fi
+        elif ((! GPU_COUNT)); then reason="no NVIDIA GPU"; fi
         ;;
       *) die "unknown phase: $p (idle, cpu, gpu, combined)" ;;
     esac
