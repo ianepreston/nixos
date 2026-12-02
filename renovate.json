@@ -72,10 +72,10 @@
       "automerge": false
     },
     {
-      "description": "Group Nix release-channel bumps and keep them manual. The git-refs datasource never sets releaseTimestamp (a ref listing carries only name and commit), so under the default 'timestamp-required' plus the top-level internalChecksFilter 'strict' a new channel would sit in Pending Status Checks forever (#1158), the same freeze the docker rule above describes. 'timestamp-optional' lets an unmeasurable age through: the 7-day cooldown cannot be measured for a branch name anyway, and automerge stays off, so a human still decides when to move channels.",
+      "description": "Group Nix release-channel bumps and keep them manual. The git-refs datasource never sets releaseTimestamp (a ref listing carries only name and commit), so under the default 'timestamp-required' plus the top-level internalChecksFilter 'strict' a new channel would sit in Pending Status Checks forever (#1158), the same freeze the docker rule above describes. 'timestamp-optional' lets an unmeasurable age through: the 7-day cooldown cannot be measured for a branch name anyway, and automerge stays off, so a human still decides when to move channels. The renovate-hashes workflow re-locks each changed channel on the branch (scripts/lock-changed-flake-inputs.sh). nix-darwin is not listed because it moves inside the nixpkgs-darwin match.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["git-refs"],
-      "matchDepNames": ["nixpkgs", "nixpkgs-darwin", "nixpkgs-stable", "nix-darwin", "home-manager", "stylix"],
+      "matchDepNames": ["nixpkgs", "nixpkgs-darwin", "nixpkgs-stable", "home-manager", "stylix"],
       "groupName": "nix release channels",
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false
@@ -181,10 +181,10 @@
     },
     {
       "customType": "regex",
-      "description": "Update the nixpkgs Darwin release channel in flake.nix",
+      "description": "Update the nixpkgs Darwin release channel in flake.nix, and nix-darwin with it. nix-darwin asserts that its release matches the nixpkgs it follows (nixpkgs-darwin), so tracking the two separately proposed nix-darwin-26.11 while nixpkgs-26.11-darwin did not exist yet (#1161). The match spans from the nixpkgs-darwin url line to the nix-darwin url line kept just below it, and autoReplaceGlobalMatch (default true) rewrites the one captured version in both: nix-darwin moves only once the nixpkgs-darwin branch exists, in the same commit. The comment lines between them must not contain a version number, or it would be rewritten too.",
       "managerFilePatterns": ["/^flake\\.nix$/"],
       "matchStrings": [
-        "nixpkgs-darwin\\.url\\s*=\\s*\"github:NixOS/nixpkgs/nixpkgs-(?<currentValue>\\d{2}\\.(?:05|11))-darwin\""
+        "nixpkgs-darwin\\.url\\s*=\\s*\"github:NixOS/nixpkgs/nixpkgs-(?<currentValue>\\d{2}\\.(?:05|11))-darwin\";(?:[^\\n]*\\n){1,5}?\\s*nix-darwin\\.url\\s*=\\s*\"github:nix-darwin/nix-darwin/nix-darwin-\\d{2}\\.(?:05|11)\""
       ],
       "depNameTemplate": "nixpkgs-darwin",
       "packageNameTemplate": "https://github.com/NixOS/nixpkgs",
@@ -203,19 +203,6 @@
       "packageNameTemplate": "https://github.com/NixOS/nixpkgs",
       "datasourceTemplate": "git-refs",
       "extractVersionTemplate": "^nixos-(?<version>\\d{2}\\.(?:05|11))$",
-      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "Update the nix-darwin release channel in flake.nix",
-      "managerFilePatterns": ["/^flake\\.nix$/"],
-      "matchStrings": [
-        "nix-darwin\\.url\\s*=\\s*\"github:nix-darwin/nix-darwin/nix-darwin-(?<currentValue>\\d{2}\\.(?:05|11))\""
-      ],
-      "depNameTemplate": "nix-darwin",
-      "packageNameTemplate": "https://github.com/nix-darwin/nix-darwin",
-      "datasourceTemplate": "git-refs",
-      "extractVersionTemplate": "^nix-darwin-(?<version>\\d{2}\\.(?:05|11))$",
       "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)$"
     },
     {
