@@ -72,7 +72,7 @@
       "automerge": false
     },
     {
-      "description": "Group Nix release-channel bumps and keep them manual. The git-refs datasource never sets releaseTimestamp (a ref listing carries only name and commit), so under the default 'timestamp-required' plus the top-level internalChecksFilter 'strict' a new channel would sit in Pending Status Checks forever (#1158), the same freeze the docker rule above describes. 'timestamp-optional' lets an unmeasurable age through: the 7-day cooldown cannot be measured for a branch name anyway, and automerge stays off, so a human still decides when to move channels. The renovate-hashes workflow re-locks each changed channel on the branch (scripts/lock-changed-flake-inputs.sh). nix-darwin is not listed because it moves inside the nixpkgs-darwin match.",
+      "description": "Group Nix release-channel bumps and keep them manual. The git-refs datasource never sets releaseTimestamp (a ref listing carries only name and commit), so under the default 'timestamp-required' plus the top-level internalChecksFilter 'strict' a new channel would sit in Pending Status Checks forever (#1158), the same freeze the docker rule above describes. 'timestamp-optional' lets an unmeasurable age through: the 7-day cooldown cannot be measured for a branch name anyway, and automerge stays off, so a human still decides when to move channels. The renovate-hashes workflow re-locks each changed channel on the branch (`nix flake lock`, which leaves an already-matching lock alone). nix-darwin is not listed because it moves inside the nixpkgs-darwin match.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["git-refs"],
       "matchDepNames": ["nixpkgs", "nixpkgs-darwin", "nixpkgs-stable", "home-manager", "stylix"],
