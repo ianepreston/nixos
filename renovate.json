@@ -84,10 +84,10 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Update Docker image tags in Nix files (image = \"repo:tag\")",
+      "description": "Update unpinned Docker image tags in Nix files (image = \"repo:tag\"; digest-pinned images belong to the digest manager below)",
       "managerFilePatterns": ["/\\.nix$/"],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*image\\s*=\\s*\"[^\"]+:(?<currentValue>[^\"@]+)\""
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*image\\s*=\\s*\"[^\"@]+:(?<currentValue>[^\"@]+)\""
       ]
     },
     {
