@@ -29,7 +29,6 @@
             {
               system.stateVersion = "25.11";
               boot.loader.grub.enable = false;
-              boot.initrd.systemd.enable = true;
               fileSystems."/" = {
                 device = "none";
                 fsType = "tmpfs";

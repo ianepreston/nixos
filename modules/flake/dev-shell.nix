@@ -20,7 +20,7 @@ _: {
         # picks prek up, and drop any stale local override a previous
         # `pre-commit` install left behind.
         shellHook =
-          if pkgs.stdenv.isDarwin then
+          if pkgs.stdenv.hostPlatform.isDarwin then
             ''
               if ${pkgs.git}/bin/git rev-parse --git-dir >/dev/null 2>&1; then
                 ${pkgs.git}/bin/git config --local --unset-all core.hooksPath 2>/dev/null || true

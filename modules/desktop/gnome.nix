@@ -37,7 +37,6 @@
         gnome-calendar
         gnome-maps
         gnome-music
-        gnome-photos
         gnome-tour
         hitori
         iagno

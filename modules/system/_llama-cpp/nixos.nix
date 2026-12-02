@@ -8,6 +8,16 @@
 let
   cfg = config.myLlamaCpp;
   rendered = import ./render.nix { inherit lib cfg; };
+  # Section names are the model names, and the keys are llama-server
+  # arguments with their leading dashes stripped — `c` and `ctk` are the
+  # short forms of `--ctx-size` and `--cache-type-k`.
+  #
+  # `hf-repo` repeats the section name on purpose. When the model is
+  # already cached the two entries merge and it is a no-op; when it is
+  # not, it is the only thing that tells the router where to fetch the
+  # weights from, and without it a freshly-provisioned host serves an
+  # empty model list.
+  preset = pkgs.writeText "llama-models.ini" (lib.generators.toINI { } rendered.modelsPreset);
 
   # The radar consumes this compact contract instead of `models`, which
   # is an implementation surface for llama-server. The mechanical fields
@@ -198,40 +208,13 @@ in
     services.llama-cpp = {
       enable = true;
       package = pkgsCuda.llama-cpp;
-      host = cfg.listenAddress;
-      inherit (cfg) port;
-
-      # Rendered by the upstream module through `lib.generators.toINI`
-      # into a store file passed as `--models-preset`. Section names
-      # are the model names, and the keys are llama-server arguments
-      # with their leading dashes stripped — `c` and `ctk` are the
-      # short forms of `--ctx-size` and `--cache-type-k`.
-      #
-      # `hf-repo` repeats the section name on purpose. When the model
-      # is already cached the two entries merge and it is a no-op; when
-      # it is not, it is the only thing that tells the router where to
-      # fetch the weights from, and without it a freshly-provisioned
-      # host serves an empty model list.
-      inherit (rendered) modelsPreset;
-
-      # The common renderer pins one resident model and idle sleep (README.md).
-      extraFlags =
-        rendered.routerFlags
-        ++ [
-          # Turns on each *child's* /metrics endpoint (#553). The router
-          # itself has no metrics of its own — its `/metrics` is a proxy
-          # that routes by `?model=` — so the flag is only useful for
-          # what it does on the way down: llama.cpp merges the router's
-          # argv into every child's preset, and `--metrics` is not one of
-          # the reserved options it strips, so each child comes up with
-          # `endpoint_metrics` on. Verified at b9190 by rendering the
-          # child argv out of `/v1/models`.
-          #
-          # Costs nothing when unscraped: the endpoint stays behind
-          # `--api-key` and the counters are already maintained.
-          "--metrics"
-        ]
-        ++ cfg.extraFlags;
+      # Only host and port go through upstream's `settings`, so its other
+      # consumers (openFirewall's port) agree with the real listener. The
+      # argv itself is ExecStart below.
+      settings = {
+        host = cfg.listenAddress;
+        inherit (cfg) port;
+      };
     };
 
     systemd.services.llama-cpp = {
@@ -244,6 +227,44 @@ in
       requires = [ "sops-install-secrets.service" ];
 
       serviceConfig = {
+        # nixpkgs 26.11 replaced `extraFlags` and `modelsPreset` with a
+        # freeform `settings` attrset rendered in sorted key order. That
+        # cannot carry `myLlamaCpp.extraFlags`: raw argv tokens that must
+        # come last so they override the flags built here. So this module
+        # keeps owning the command line, the same argv the 26.05 module
+        # rendered, and upstream contributes only the hardening around it.
+        ExecStart = lib.mkForce (
+          lib.escapeShellArgs (
+            [
+              (lib.getExe' config.services.llama-cpp.package "llama-server")
+              "--host"
+              cfg.listenAddress
+              "--port"
+              (toString cfg.port)
+              "--models-preset"
+              "${preset}"
+            ]
+            # The common renderer pins one resident model and idle sleep
+            # (README.md).
+            ++ rendered.routerFlags
+            ++ [
+              # Turns on each *child's* /metrics endpoint (#553). The router
+              # itself has no metrics of its own — its `/metrics` is a proxy
+              # that routes by `?model=` — so the flag is only useful for
+              # what it does on the way down: llama.cpp merges the router's
+              # argv into every child's preset, and `--metrics` is not one of
+              # the reserved options it strips, so each child comes up with
+              # `endpoint_metrics` on. Verified at b9190 by rendering the
+              # child argv out of `/v1/models`.
+              #
+              # Costs nothing when unscraped: the endpoint stays behind
+              # `--api-key` and the counters are already maintained.
+              "--metrics"
+            ]
+            ++ cfg.extraFlags
+          )
+        );
+
         EnvironmentFile = [ config.sops.templates."llama-cpp.env".path ];
 
         # Keep the downloaded GGUF in the state directory. Upstream

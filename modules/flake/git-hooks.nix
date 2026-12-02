@@ -60,14 +60,18 @@
         # All three run non-mutating: the CI `lint` job builds this derivation
         # in a sandbox copy of the tree, so a hook that rewrote files would
         # report "files were modified" instead of a clear diagnostic, and would
-        # be a footgun locally too. `ruff check` (default rules, no --fix),
-        # `ruff format --check`, and check-ast (a syntax-only AST parse that
-        # writes no __pycache__) leave the checkout untouched and need no
-        # network or app dependencies.
+        # be a footgun locally too. `ruff check` (no --fix), `ruff format
+        # --check`, and check-ast (a syntax-only AST parse that writes no
+        # __pycache__) leave the checkout untouched and need no network or app
+        # dependencies.
+        #
+        # `--select` pins ruff's pre-0.17 default rule set. Ruff 0.17 (nixpkgs
+        # 26.11) widened its defaults and flagged 131 findings in unchanged
+        # files; adopting the wider set is its own change, not a channel bump's.
         check-python.enable = true; # check-ast: syntax parse, no bytecode
         ruff = {
           enable = true;
-          entry = lib.mkForce "${pkgs.ruff}/bin/ruff check";
+          entry = lib.mkForce "${pkgs.ruff}/bin/ruff check --select E4,E7,E9,F";
         };
         ruff-format = {
           enable = true;

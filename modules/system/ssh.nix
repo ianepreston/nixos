@@ -11,7 +11,7 @@
         settings.PasswordAuthentication = false;
       };
 
-      programs.ssh = lib.optionalAttrs pkgs.stdenv.isLinux {
+      programs.ssh = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         startAgent = true;
         enableAskPassword = true;
 

@@ -1,37 +1,26 @@
 # Wealthfolio - personal investment and net-worth tracker (#835).
 #
-# Native `services.wealthfolio` arrives only in nixos-unstable, so this imports
-# the upstream module while leaving the rest of the hosts on the tracked stable
-# channel. The service uses DynamicUser; its StateDirectory's real storage is
-# therefore /var/lib/private/wealthfolio, not the public symlink under /var/lib.
+# Uses the native `services.wealthfolio` module (in nixpkgs since 26.11). The
+# service uses DynamicUser; its StateDirectory's real storage is therefore
+# /var/lib/private/wealthfolio, not the public symlink under /var/lib.
 #
 # Wealthfolio's own password login stays off because Caddy's Authentik
 # forward-auth is the sole login boundary and the listener is loopback-only.
 # `secret_key` still protects encrypted broker credentials/API keys at rest and
 # signs the app's JWTs, so losing it makes those encrypted values unrecoverable.
-{ inputs, ... }:
-{
+_: {
   flake.modules.nixos.wealthfolio =
     {
       config,
       hostSpec,
-      pkgs,
       ...
     }:
     let
       port = 8093;
       stateDir = "/var/lib/private/wealthfolio";
       wealthfolioHost = "wealthfolio.${hostSpec.serverDomain}";
-      pkgsUnstable = import inputs.nixpkgs-unstable {
-        inherit (pkgs.stdenv.hostPlatform) system;
-        inherit (pkgs) config;
-      };
     in
     {
-      # Stable has only the Tauri desktop package. Its server module and
-      # server package appeared after the stable branch.
-      imports = [ "${inputs.nixpkgs-unstable}/nixos/modules/services/web-apps/wealthfolio.nix" ];
-
       myObservability.monitoredSystemdUnits = [ "wealthfolio" ];
 
       myAuthentik.forwardAuthApps.wealthfolio = {
@@ -52,7 +41,6 @@
 
       services.wealthfolio = {
         enable = true;
-        package = pkgsUnstable.wealthfolio-server;
         inherit port;
         secretKeyFile = config.sops.secrets."wealthfolio/secret_key".path;
         authRequired = false;
