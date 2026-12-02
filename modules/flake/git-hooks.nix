@@ -66,8 +66,8 @@
         # dependencies.
         #
         # `--select` pins ruff's pre-0.17 default rule set. Ruff 0.17 (nixpkgs
-        # 26.11) widened its defaults and flagged 131 findings in unchanged
-        # files; adopting the wider set is its own change, not a channel bump's.
+        # 26.11) widened its defaults and flagged 201 findings in unchanged
+        # files; adopting the wider set is its own change (#1164).
         check-python.enable = true; # check-ast: syntax parse, no bytecode
         ruff = {
           enable = true;
