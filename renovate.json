@@ -38,7 +38,7 @@
       "addLabels": ["digest"]
     },
     {
-      "description": "Container registries other than Docker Hub (ghcr.io, lscr.io) don't expose a per-tag publish time, so Renovate leaves releaseTimestamp unset for those images. Renovate's default minimumReleaseAgeBehaviour is 'timestamp-required', which treats an unknown age as 'not yet aged' — combined with the top-level internalChecksFilter 'strict' that withholds those updates forever rather than for 7 days, silently freezing every ghcr.io/lscr.io image (this is what stalled bookorbit at 2.3.0 for a month). Scope 'timestamp-optional' to the docker datasource so a missing timestamp means 'can't measure, let it through' instead of 'block indefinitely'. Images whose age IS known (Docker Hub) still serve the full 7-day cooldown, and non-docker datasources keep the strict default.",
+      "description": "Container registries other than Docker Hub (ghcr.io, lscr.io) don't expose a per-tag publish time, so Renovate leaves releaseTimestamp unset for those images. Renovate's default minimumReleaseAgeBehaviour is 'timestamp-required', which treats an unknown age as 'not yet aged' — combined with the top-level internalChecksFilter 'strict' that withholds those updates forever rather than for 7 days, silently freezing every ghcr.io/lscr.io image (this is what stalled bookorbit at 2.3.0 for a month). Scope 'timestamp-optional' to the docker datasource so a missing timestamp means 'can't measure, let it through' instead of 'block indefinitely'. Images whose age IS known (Docker Hub) still serve the full 7-day cooldown. Other datasources keep the strict default, except the git-refs Nix release channels, which get the same override in their own rule below.",
       "matchDatasources": ["docker"],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
@@ -72,11 +72,12 @@
       "automerge": false
     },
     {
-      "description": "Group Nix release-channel bumps and keep them manual.",
+      "description": "Group Nix release-channel bumps and keep them manual. The git-refs datasource never sets releaseTimestamp (a ref listing carries only name and commit), so under the default 'timestamp-required' plus the top-level internalChecksFilter 'strict' a new channel would sit in Pending Status Checks forever (#1158), the same freeze the docker rule above describes. 'timestamp-optional' lets an unmeasurable age through: the 7-day cooldown cannot be measured for a branch name anyway, and automerge stays off, so a human still decides when to move channels.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["git-refs"],
       "matchDepNames": ["nixpkgs", "nixpkgs-darwin", "nixpkgs-stable", "nix-darwin", "home-manager", "stylix"],
       "groupName": "nix release channels",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false
     }
   ],
