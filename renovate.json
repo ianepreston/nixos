@@ -43,6 +43,12 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
+      "description": "linuxserver's mylar3 repository carries stray bare tags from 2021 that docker versioning reads as the same three-part scheme as the real 0.x releases and ranks far above them: 23 nightlies shaped YYYY.MM.DD (2021.10.01 .. 2021.12.13) and 5.9.5 (a mistag of 0.5.9.5). Without this every lookup proposes a 'major' update to one of them (#1156). Deny exactly those shapes rather than allowing only 0.x, so a real 1.0 still surfaces.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["ghcr.io/linuxserver/mylar3"],
+      "allowedVersions": "!/^(5\\.9\\.5|20\\d{2}\\.\\d{2}\\.\\d{2})$/"
+    },
+    {
       "description": "The pkgs.caddy.withPlugins hash is regenerated in CI now (.github/workflows/renovate-hashes.yml), but caddy is the ingress every host's apps sit behind, so plugin bumps still get a human look before merge.",
       "matchPackageNames": ["/caddy/"],
       "automerge": false

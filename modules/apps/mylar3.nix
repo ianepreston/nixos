@@ -230,7 +230,9 @@ _: {
       };
 
       virtualisation.oci-containers.containers.mylar3 = {
-        # renovate: datasource=docker depName=lscr.io/linuxserver/mylar3
+        # lscr.io is a pull alias for ghcr.io/linuxserver/* and serves no tag
+        # list, so Renovate looks the image up on ghcr.io (#1156).
+        # renovate: datasource=docker depName=ghcr.io/linuxserver/mylar3
         image = "lscr.io/linuxserver/mylar3:0.11.0";
         volumes = [
           "/var/lib/containers/mylar3:/config"
