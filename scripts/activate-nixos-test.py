@@ -11,13 +11,13 @@ usage: activate-nixos-test.py REPO_ROOT
 
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 REPO = (
     Path(sys.argv.pop(1)).resolve()
@@ -359,6 +359,7 @@ class Harness(unittest.TestCase):
     def run_helper(self, *args, helper=None, **env):
         return subprocess.run(
             ["bash", str(helper or self.helper), *args],
+            check=False,
             env={**self.env, **{k: str(v) for k, v in env.items()}},
             capture_output=True,
             text=True,
@@ -370,6 +371,7 @@ class Harness(unittest.TestCase):
     def run_target_script(self, closure, host="hpp-1", action="switch"):
         return subprocess.run(
             ["bash", str(self.target_script), host, str(closure), action, "0" * 32],
+            check=False,
             env=self.env,
             capture_output=True,
             text=True,
@@ -638,7 +640,7 @@ class TransportPreflight(Harness):
         self.assertIn("preflight: passed for hpp-1", r.stderr)
 
     # Nix's fresh-connection `started` handshake (#1041): see NIX_SSH_MODEL.
-    HANDSHAKE = {
+    HANDSHAKE = {  # noqa: RUF012 - shared test fixture is not mutated
         "permitlocalcommand": "yes",
         "localcommand": "echo started",
         "batchmode": "yes",
@@ -674,7 +676,7 @@ class TransportPreflight(Harness):
         self.assertEqual(uri, "ssh://ipreston@hpp-1")
         self.assert_store_handshake(settings)
         self.assertEqual(settings["controlmaster"], "false")
-        store = [x for x in self.lines("nix") if x[1].startswith("store ")][0]
+        store = [x for x in self.lines("nix") if x[1].startswith("store ")][0]  # noqa: RUF015 - preserve the existing empty-result exception
         self.assertNotIn("PermitLocalCommand", store[2])
         self.assertNotIn("LocalCommand", store[2])
         # plain ssh probes still forbid any local command
@@ -746,10 +748,10 @@ class TransportPreflight(Harness):
 
     def test_handshake_failure_after_auth_markers_keeps_the_auth_message(self):
         for message, reason in (
-            ("sign_and_send_pubkey: signing failed: agent refused operation\n"
-             "error: failed to start SSH connection to 'hpp-1'", "SSH signing failed"),
-            ("ipreston@hpp-1: Permission denied (publickey).\n"
-             "error: failed to start SSH connection to 'hpp-1'", "SSH authentication denied"),
+            (("sign_and_send_pubkey: signing failed: agent refused operation\n"
+             "error: failed to start SSH connection to 'hpp-1'"), "SSH signing failed"),
+            (("ipreston@hpp-1: Permission denied (publickey).\n"
+             "error: failed to start SSH connection to 'hpp-1'"), "SSH authentication denied"),
             ("error: failed to start SSH master connection to 'hpp-1'",
              "Nix's SSH session did not complete its start handshake"),
         ):  # fmt: skip
@@ -814,7 +816,7 @@ class TransportPreflight(Harness):
         ("handshake", "error: failed to start SSH connection to 'hpp-1'", 1),
         ("failed", "", 1),
     )
-    SSH_MESSAGES = {
+    SSH_MESSAGES = {  # noqa: RUF012 - shared test fixture is not mutated
         "hostkey": "Host key verification failed",
         "signing": "SSH signing failed",
         "denied": "SSH authentication denied in BatchMode",
@@ -857,7 +859,7 @@ class TransportPreflight(Harness):
 
     # Every code the remote build-environment script can emit, with the
     # fixed local text it must produce (a prefix is enough).
-    CODE_MESSAGES = {
+    CODE_MESSAGES = {  # noqa: RUF012 - shared test fixture is not mutated
         "tool-timeout": "required tool 'timeout' is missing",
         "tool-nix": "required tool 'nix' is missing",
         "tool-jq": "required tool 'jq' is missing",
@@ -990,8 +992,8 @@ class TransportPreflight(Harness):
     def test_reviewed_masking_reproductions(self):
         for args, endpoint, _ in self.REMOTE_PATHS:
             for text, status, winner in (
-                ("preflight-error: builder-failed\n"
-                 f"{endpoint}: Permission denied (publickey).", 255, "denied"),
+                (("preflight-error: builder-failed\n"
+                 f"{endpoint}: Permission denied (publickey)."), 255, "denied"),
                 ("preflight-error: builder-failed", 124, "timeout"),
                 ("preflight-error: builder-failed\npreflight-error: builder-hostkey",
                  1, "builder-hostkey"),
@@ -1011,13 +1013,13 @@ class TransportPreflight(Harness):
             ("ipreston@hpp-1: Permission denied (publickey).", "denied"),
             ("Permission denied (publickey,keyboard-interactive).", "denied"),
             ("Permission denied, please try again.", "denied"),
-            ("Received disconnect from 192.0.2.9 port 22:2: Too many "
-             "authentication failures", "denied"),
-            ("bash: line 1: /nix/var/nix/profiles/default/bin/nix-daemon: "
-             "Permission denied", "failed"),
+            (("Received disconnect from 192.0.2.9 port 22:2: Too many "
+             "authentication failures"), "denied"),
+            (("bash: line 1: /nix/var/nix/profiles/default/bin/nix-daemon: "
+             "Permission denied"), "failed"),
             ("error: cannot open '/nix/var/nix/db': Permission denied", "failed"),
-            ("error: protocol mismatch, got 'ipreston@hpp-1: Permission denied "
-             "(publickey).'", "protocol"),
+            (("error: protocol mismatch, got 'ipreston@hpp-1: Permission denied "
+             "(publickey).'"), "protocol"),
             ("error: protocol mismatch, got 'Permission denied'", "protocol"),
         ):  # fmt: skip
             with self.subTest(text=text):
@@ -1038,10 +1040,10 @@ class TransportPreflight(Harness):
             ("ssh: connect to host hpp-1 port 22: Host is down", "unreachable"),
             ("ssh: Could not resolve hostname hpp-1: Name or service not known",
              "unreachable"),
-            ("ssh: Could not resolve hostname hpp-1: Temporary failure in name "
-             "resolution", "unreachable"),
-            ("ssh: Could not resolve hostname hpp-1: nodename nor servname "
-             "provided, or not known", "unreachable"),
+            (("ssh: Could not resolve hostname hpp-1: Temporary failure in name "
+             "resolution"), "unreachable"),
+            (("ssh: Could not resolve hostname hpp-1: nodename nor servname "
+             "provided, or not known"), "unreachable"),
             ('ssh: Could not resolve host "hpp-1"', "unreachable"),
             ("kex_exchange_identification: read: Connection reset by peer", "dropped"),
             ("kex_exchange_identification: Connection closed by remote host", "dropped"),
@@ -1078,15 +1080,23 @@ class TransportPreflight(Harness):
     def test_forged_remote_values_never_reach_local_output(self):
         rev = "c0ffee" * 6 + "dead"
         old_style = (
-            "preflight-error: builder forged-builder@forgedhost: probe failed "
-            "(exit 217). Verify the SSH connection from an operator terminal.",
-            "preflight-error: builder forged-builder: Host key verification failed. "
-            "Verify the host key out of band and update the SSH trust entry.",
-            f"preflight-error: stale local nix-secrets (clean): HEAD {rev} differs "
-            f"from locked {'deadbeef' * 5}. Check out the locked revision or omit "
-            "--local-secrets.",
-            "preflight-error: required tool 'forgedhost' is missing. Install it on "
-            "the machine running this probe.",
+            (
+                "preflight-error: builder forged-builder@forgedhost: probe failed "
+                "(exit 217). Verify the SSH connection from an operator terminal."
+            ),
+            (
+                "preflight-error: builder forged-builder: Host key verification failed. "
+                "Verify the host key out of band and update the SSH trust entry."
+            ),
+            (
+                f"preflight-error: stale local nix-secrets (clean): HEAD {rev} differs "
+                f"from locked {'deadbeef' * 5}. Check out the locked revision or omit "
+                "--local-secrets."
+            ),
+            (
+                "preflight-error: required tool 'forgedhost' is missing. Install it on "
+                "the machine running this probe."
+            ),
         )
         for args, endpoint in (
             (("--remote-flake", "src/nixos", "--local-secrets"), "ipreston@hpp-1"),
@@ -1592,6 +1602,7 @@ class RemoteActivation(Harness):
                     "0" * 32,
                     *extra,
                 ],
+                check=False,
                 env=self.env,
                 capture_output=True,
                 text=True,
@@ -1657,7 +1668,7 @@ class RemoteActivation(Harness):
     # reuse it depends on the Nix version and max-connections), with only
     # ControlMaster=no (never become a master) ahead of caller options, and
     # never ControlPath=none, which would defeat reuse of the existing socket.
-    COPY_FORCED = ["-oControlMaster=no"]
+    COPY_FORCED = ["-oControlMaster=no"]  # noqa: RUF012 - shared test fixture is not mutated
 
     def test_single_host_copy_uses_ssh_store_and_never_disables_controlpath(self):
         r = self.run_helper("--host", "hpp-1", "--dest", "hpp-1")
@@ -1729,7 +1740,7 @@ class RemoteActivation(Harness):
             "2222",
             "--target-ssh-opt=-oForwardAgent=yes",
         )
-        cp = [x for x in self.lines("nix") if x[1].startswith("copy")][0]
+        cp = [x for x in self.lines("nix") if x[1].startswith("copy")][0]  # noqa: RUF015 - preserve the existing empty-result exception
         self.assertIn("-p 2222", cp[2])
         self.assertIn("-oForwardAgent=yes", cp[2])
         self.assertIn("--to ssh://ipreston@10.0.0.5", cp[1])
@@ -1888,7 +1899,7 @@ class BuildHost(Harness):
         )
         self.assertIn(
             "ipreston@hpp-1 sudo bash -s -- hpp-1 " + str(self.closure) + " switch ",
-            [d for d in ssh_dests if "bash -s" in d][0],
+            [d for d in ssh_dests if "bash -s" in d][0],  # noqa: RUF015 - preserve the existing empty-result exception
         )
 
     def test_build_host_closure_name_is_checked_before_target_copy(self):
@@ -1900,7 +1911,7 @@ class BuildHost(Harness):
         )
         self.assertFalse(self.activated())
 
-    FORCED = [
+    FORCED = [  # noqa: RUF012 - shared test fixture is not mutated
         "-oControlMaster=no", "-oControlPath=none",
         "-oProxyJump=none", "-oProxyCommand=none",
     ]  # fmt: skip
@@ -2123,6 +2134,7 @@ class TaskRouting(Harness):
             self.skipTest("go-task not available")
         return subprocess.run(
             [task, "--silent", *argv],
+            check=False,
             cwd=self.repo,
             env={**self.env, **{k: str(v) for k, v in env.items()}},
             capture_output=True,
@@ -2251,6 +2263,7 @@ class TaskRouting(Harness):
                 calls.unlink(missing_ok=True)
                 r = subprocess.run(
                     [bash, str(script), "--check", str(target)],
+                    check=False,
                     env={**env, **extra},
                     cwd=self.tmp,
                     capture_output=True,
@@ -2470,6 +2483,7 @@ class HostileGitEnvironment(unittest.TestCase):
             r = subprocess.run(
                 [sys.executable, __file__, str(REPO), "LocalSecrets", "Harness",
                  "BuildHost.test_split_host_copies_still_use_ssh_ng_with_isolation"],
+                check=False,
                 env=env, capture_output=True, text=True, timeout=300,
             )  # fmt: skip
             self.assertEqual(r.returncode, 0, r.stderr[-3000:])

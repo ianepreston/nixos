@@ -181,7 +181,7 @@ class ClaudeWrapperTest(Fixture):
 
 
 class CanonicalMetadataTest(Fixture):
-    VALID = {
+    VALID = {  # noqa: RUF012 - shared test fixture is not mutated
         "multiline double-quoted": 'description: "Does a\n  thing: really."\n',
         "multiline single-quoted": "description: 'It''s\n  multiline'\n",
         "quoted with comment": 'description: "Does a thing."  # note\n',
@@ -365,7 +365,7 @@ class PathSafetyTest(Fixture):
 
 
 class NameRuleTest(Fixture):
-    SAME = {
+    SAME = {  # noqa: RUF012 - shared test fixture is not mutated
         "plain comment": "name: {n} # note",
         "double-quoted comment": 'name: "{n}" # note',
         "single-quoted comment": "name: '{n}'  # note",
@@ -375,7 +375,7 @@ class NameRuleTest(Fixture):
         "literal strip": "name: |-\n  {n}",
         "quoted hash kept": 'name: "{n}"',
     }
-    DIFFERENT = {
+    DIFFERENT = {  # noqa: RUF012 - shared test fixture is not mutated
         "hash without space": ("name: {n}#x", "{n}#x"),
         "different with comment": ("name: other # {n}", "other"),
         "quoted hash inside": ('name: "{n} # x"', "{n} # x"),
@@ -482,7 +482,10 @@ class GitTrackedTest(Fixture):
 class MainTest(Fixture):
     def run_script(self):
         return subprocess.run(
-            [sys.executable, SCRIPT, self.root], capture_output=True, text=True
+            [sys.executable, SCRIPT, self.root],
+            check=False,
+            capture_output=True,
+            text=True,
         )
 
     def test_exit_status(self):

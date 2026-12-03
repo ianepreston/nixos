@@ -8,14 +8,13 @@ SSH runs its input locally; no command connects to a host or restores app data.
 
 import argparse
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import tempfile
 import time
 import unittest
-
+from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("taskfile", type=Path)
@@ -100,7 +99,9 @@ esac
         """
         # Clears a previous subtest's failed state; errors on a unit that
         # was never loaded.
-        subprocess.run([args.systemd, "reset-failed", unit], capture_output=True)
+        subprocess.run(
+            [args.systemd, "reset-failed", unit], check=False, capture_output=True
+        )
         self.real_systemctl("start", unit)
         for _ in range(100):
             main = self.real_systemctl("show", unit, "--property=MainPID", "--value")
@@ -136,6 +137,7 @@ esac
                 "DB=recovery_test",
                 "SWAPS=/recovery-test/staged:/recovery-test/live:root",
             ],
+            check=False,
             env=dict(self.env, **environment),
             capture_output=True,
             text=True,

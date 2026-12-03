@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location(
     "llm_eval", Path(__file__).with_name("llm-eval.py")

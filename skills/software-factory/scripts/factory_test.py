@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Behavioral checks using disposable repositories; no network or host access."""
 
-from concurrent.futures import ThreadPoolExecutor
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 CLI = Path(__file__).with_name("factory.py")
 
@@ -35,6 +34,7 @@ class FactoryTests(unittest.TestCase):
                 owner,
                 *args,
             ],
+            check=False,
             capture_output=True,
             text=True,
         )
@@ -121,6 +121,7 @@ class FactoryTests(unittest.TestCase):
                     "--issue",
                     str(issue),
                 ],
+                check=False,
                 capture_output=True,
             ).returncode
 

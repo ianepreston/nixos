@@ -14,10 +14,11 @@
 # fills boundary holes. A bmesh pass then removes tiny disconnected junk
 # shells and splits apart the >2-face "pinch" edges that the operator pass
 # cannot resolve, after which the exposed holes are re-filled.
-import bpy
-import bmesh
-import sys
 import os
+import sys
+
+import bmesh
+import bpy
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 inp, outp = argv[0], argv[1]

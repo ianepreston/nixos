@@ -10,12 +10,12 @@ usage: secrets-publish-test.py [REPO_ROOT]
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 REPO = (
     Path(sys.argv.pop(1)).resolve()
@@ -199,6 +199,7 @@ class Fixture:
     def remote_ref(self, name):
         r = subprocess.run(
             ["git", "--git-dir", str(self.remote), "rev-parse", "--verify", "-q", name],
+            check=False,
             env=self.env,
             capture_output=True,
             text=True,
@@ -228,6 +229,7 @@ class Fixture:
         env = dict(self.env, **(extra_env or {}))
         return subprocess.run(
             [BASH, str(PUBLISH), *args, "--nixos-dir", str(self.nixos)],
+            check=False,
             cwd=self.root,
             env=env,
             capture_output=True,
@@ -764,8 +766,9 @@ class PublishTest(unittest.TestCase):
                 "        db_password: hunter2\n        db_password: ",
             ),
             "sops/top.yaml": "token: hunter2\n" + ENCRYPTED.replace("hpp-1:", "token:"),
-            "sops/x.json": '{"a": "hunter2", "a": "%s", "sops": {"mac": "%s"}}'
-            % (enc("eA=="), enc("bQ==")),
+            "sops/x.json": '{{"a": "hunter2", "a": "{!s}", "sops": {{"mac": "{!s}"}}}}'.format(
+                enc("eA=="), enc("bQ==")
+            ),
         }
         for path, text in docs.items():
             with self.subTest(path=path):
@@ -879,6 +882,7 @@ class PublishTest(unittest.TestCase):
         f.change_secret(cwd=wt, n=7)
         r = subprocess.run(
             ["task", "secrets:publish", f"SECRETS_DIR={wt}", "MSG=it's a test"],
+            check=False,
             cwd=f.nixos,
             env=f.env,
             capture_output=True,
@@ -951,6 +955,7 @@ class TaskQuotingTest(unittest.TestCase):
     def task(self, *argv, env=None):
         return subprocess.run(
             ["task", *argv],
+            check=False,
             cwd=self.nixos,
             env=dict(self.env, **(env or {})),
             capture_output=True,

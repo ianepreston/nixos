@@ -29,8 +29,10 @@ def fetch(cfg: dict, bearer: str, url: str) -> dict:
         [
             "ssh",
             cfg["ssh"],
-            f"curl -sS -H 'Host: {cfg['host_hdr']}' "
-            f"-H 'Authorization: Bearer {bearer}' '{url}'",
+            (
+                f"curl -sS -H 'Host: {cfg['host_hdr']}' "
+                f"-H 'Authorization: Bearer {bearer}' '{url}'"
+            ),
         ],
         capture_output=True,
         text=True,

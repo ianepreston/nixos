@@ -65,13 +65,12 @@
         # __pycache__) leave the checkout untouched and need no network or app
         # dependencies.
         #
-        # `--select` pins ruff's pre-0.17 default rule set. Ruff 0.17 (nixpkgs
-        # 26.11) widened its defaults and flagged 201 findings in unchanged
-        # files; adopting the wider set is its own change (#1164).
+        # ruff.toml pins the 0.17 defaults for the hook, editors and manual
+        # checks alike, so future default changes are adopted deliberately.
         check-python.enable = true; # check-ast: syntax parse, no bytecode
         ruff = {
           enable = true;
-          entry = lib.mkForce "${pkgs.ruff}/bin/ruff check --select E4,E7,E9,F";
+          entry = lib.mkForce "${pkgs.ruff}/bin/ruff check";
         };
         ruff-format = {
           enable = true;

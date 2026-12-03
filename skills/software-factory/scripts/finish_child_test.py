@@ -9,13 +9,12 @@ network, real GitHub account or host is involved.
 import importlib.util
 import json
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
 
 CLI = Path(__file__).with_name("finish_child.py")
 BRANCH = "docs/1-example"
@@ -158,6 +157,7 @@ class FinishChildTests(unittest.TestCase):
     def remote(self):
         process = subprocess.run(
             ["git", "--git-dir", str(self.bare), "rev-parse", f"refs/heads/{BRANCH}"],
+            check=False,
             capture_output=True,
             text=True,
         )
@@ -215,7 +215,9 @@ class FinishChildTests(unittest.TestCase):
         ]
         if pr:
             argv += ["--title", "docs: example", "--body-file", str(self.body)]
-        process = subprocess.run(argv, capture_output=True, text=True, env=self.env)
+        process = subprocess.run(
+            argv, check=False, capture_output=True, text=True, env=self.env
+        )
         self.assertEqual(process.returncode == 0, ok, process.stderr + process.stdout)
         return json.loads(process.stdout) if ok else process.stderr
 
@@ -329,6 +331,7 @@ class FinishChildTests(unittest.TestCase):
                 str(self.body),
                 *argv,
             ],
+            check=False,
             capture_output=True,
             text=True,
             env=self.env,
@@ -339,7 +342,7 @@ class FinishChildTests(unittest.TestCase):
         (self.wt / "skills/a/b.md").unlink()
         self.write("skills/c.md", "flat\n")
         process = subprocess.run(
-            process.args, capture_output=True, text=True, env=self.env
+            process.args, check=False, capture_output=True, text=True, env=self.env
         )
         self.assertEqual(process.returncode, 0, process.stderr)
 
@@ -388,6 +391,7 @@ class FinishChildTests(unittest.TestCase):
         self.commit("docs: conflicting")
         process = subprocess.run(
             ["git", "-C", str(self.wt), "stash", "pop"],
+            check=False,
             capture_output=True,
             text=True,
             env=self.env,
@@ -527,6 +531,7 @@ class FinishChildTests(unittest.TestCase):
         self.write("skills/a.md", "changed\n")
         process = subprocess.run(
             [*self.cli_args(), "--account", "work-account"],
+            check=False,
             capture_output=True,
             text=True,
             env=self.env,
@@ -593,6 +598,7 @@ class FinishChildTests(unittest.TestCase):
                 "--message-file",
                 str(self.message),
             ],
+            check=False,
             capture_output=True,
             text=True,
             env=self.env,
@@ -658,7 +664,9 @@ class FinishChildTests(unittest.TestCase):
             "--allow",
             "skills/*.md",
         ]
-        process = subprocess.run(argv, capture_output=True, text=True, env=self.env)
+        process = subprocess.run(
+            argv, check=False, capture_output=True, text=True, env=self.env
+        )
         self.assertIn("--message-file is required", process.stderr)
         self.assertIn("--title and --body-file", self.run_cli(ok=False, pr=False))
         self.assert_untouched()

@@ -126,7 +126,9 @@ def tracked_files(root):
     """
     try:
         top = subprocess.run(
-            ["git", "-C", root, "rev-parse", "--show-prefix"], capture_output=True
+            ["git", "-C", root, "rev-parse", "--show-prefix"],
+            check=False,
+            capture_output=True,
         )
         if top.returncode != 0 or top.stdout.strip():
             return None
@@ -246,7 +248,7 @@ def canonical_problem(name, data):
     if not block.strip():
         return "has an empty frontmatter block"
     for key in (b"name:", b"description:"):
-        if not re.search(rb"^" + key, block, re.M):
+        if not re.search(rb"^" + key, block, re.MULTILINE):
             return f"frontmatter has no top-level `{key.decode()}` line"
     got = name_value(block)
     if got != name:

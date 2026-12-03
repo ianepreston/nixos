@@ -3,13 +3,12 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("player-notify.sh")
 
@@ -68,7 +67,11 @@ with (Path(os.environ["TEST_ROOT"]) / "posts").open("a") as f:
                 sed=shutil.which("sed"),
             )
             result = subprocess.run(
-                ["bash", "-e", str(SCRIPT)], env=env, capture_output=True, text=True
+                ["bash", "-e", str(SCRIPT)],
+                check=False,
+                env=env,
+                capture_output=True,
+                text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             posts = root / "posts"

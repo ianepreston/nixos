@@ -30,16 +30,15 @@ Read-only probes: git status/log/diff/ls-remote, `gh auth status`,
 """
 
 import argparse
-from fnmatch import fnmatchcase
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
+from fnmatch import fnmatchcase
+from pathlib import Path
 from urllib.parse import urlsplit
-
 
 ACCOUNT = "ianepreston"
 HOST = "github.com"
@@ -80,7 +79,12 @@ def run(*argv, check=True):
         os.environ, GIT_LITERAL_PATHSPECS="1", GH_PROMPT_DISABLED="1", GH_HOST=HOST
     )
     process = subprocess.run(
-        argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True
+        argv,
+        check=False,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
     )
     if check and process.returncode:
         detail = (process.stderr or process.stdout).strip()
@@ -147,7 +151,7 @@ def github_path(url):
             return None
         path = found.group(2)
     path = path.strip("/")
-    return path[: -len(".git")] if path.endswith(".git") else path
+    return path.removesuffix(".git")
 
 
 def check_remote(worktree, remote, repo, branch):

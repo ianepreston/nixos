@@ -70,7 +70,7 @@ def labels(**kwargs):
 
     if not kwargs:
         return ""
-    body = ",".join('%s="%s"' % (k, esc(v)) for k, v in sorted(kwargs.items()))
+    body = ",".join(f'{k!s}="{esc(v)!s}"' for k, v in sorted(kwargs.items()))
     return "{" + body + "}"
 
 
@@ -87,7 +87,7 @@ def http(url, method="GET", token=None, body=None):
         req_headers["Content-Type"] = "application/json"
     if token:
         # Omada's own scheme, not RFC 6750 Bearer.
-        req_headers["Authorization"] = "AccessToken=%s" % token
+        req_headers["Authorization"] = f"AccessToken={token!s}"
     req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     with urllib.request.urlopen(req, timeout=TIMEOUT, context=CTX) as resp:
         return json.loads(resp.read().decode())
@@ -104,14 +104,15 @@ def api(endpoint, path, token, params=None):
         url += "?" + urllib.parse.urlencode(params)
     try:
         payload = http(url, token=token)
-    except Exception as exc:
-        sys.stderr.write("%s: %s\n" % (endpoint, exc))
+    except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
+        sys.stderr.write(f"{endpoint!s}: {exc!s}\n")
         errors[endpoint] = 1
         return None
     if payload.get("errorCode") != 0:
         sys.stderr.write(
-            "%s: errorCode %s: %s\n"
-            % (endpoint, payload.get("errorCode"), payload.get("msg"))
+            "{!s}: errorCode {!s}: {!s}\n".format(
+                endpoint, payload.get("errorCode"), payload.get("msg")
+            )
         )
         errors[endpoint] = 1
         return None
@@ -173,8 +174,8 @@ def parse_uptime(text):
 try:
     info = http(BASE + "/api/info")["result"]
     controller_up = 1
-except Exception as exc:
-    sys.stderr.write("/api/info failed: %s\n" % exc)
+except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
+    sys.stderr.write(f"/api/info failed: {exc!s}\n")
     info = {}
     controller_up = 0
 
@@ -211,23 +212,24 @@ def scrape():
                 "client_secret": read_secret(CLIENT_SECRET_FILE),
             },
         )
-    except Exception as exc:
-        sys.stderr.write("token request failed: %s\n" % exc)
+    except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
+        sys.stderr.write(f"token request failed: {exc!s}\n")
         errors["token"] = 1
         return
     if token_payload.get("errorCode") != 0:
         # -44106 is a revoked or rotated client; the message is
         # the only thing that distinguishes it from a role change.
         sys.stderr.write(
-            "token: errorCode %s: %s\n"
-            % (token_payload.get("errorCode"), token_payload.get("msg"))
+            "token: errorCode {!s}: {!s}\n".format(
+                token_payload.get("errorCode"), token_payload.get("msg")
+            )
         )
         errors["token"] = 1
         return
     errors["token"] = 0
     token = (token_payload.get("result") or {}).get("accessToken")
 
-    root = "/openapi/v1/%s" % urllib.parse.quote(omadac_id, safe="")
+    root = "/openapi/v1/{!s}".format(urllib.parse.quote(omadac_id, safe=""))
     for site in paged("sites", root + "/sites", token):
         scrape_site(token, root, site)
 
@@ -237,7 +239,7 @@ def scrape_site(token, root, site):
     site_name = site.get("name") or site_id
     if not site_id:
         return
-    site_root = "%s/sites/%s" % (root, urllib.parse.quote(site_id, safe=""))
+    site_root = "{!s}/sites/{!s}".format(root, urllib.parse.quote(site_id, safe=""))
 
     clients = paged("clients", site_root + "/clients", token)
     # connectDevType is ap / switch / gateway, with the MAC in
@@ -273,12 +275,12 @@ def scrape_site(token, root, site):
         mac = device.get("mac")
         if not mac:
             continue
-        common = dict(
-            mac=mac,
-            name=device.get("name") or mac,
-            model=device.get("model") or "",
-            site=site_name,
-        )
+        common = {
+            "mac": mac,
+            "name": device.get("name") or mac,
+            "model": device.get("model") or "",
+            "site": site_name,
+        }
 
         status = device.get("status")
         emit(
@@ -380,8 +382,9 @@ def scrape_firmware(token, site_root, device, common):
     mac = device["mac"]
     fw = api(
         "latest-firmware-info",
-        "%s/devices/%s/latest-firmware-info"
-        % (site_root, urllib.parse.quote(mac, safe="")),
+        "{!s}/devices/{!s}/latest-firmware-info".format(
+            site_root, urllib.parse.quote(mac, safe="")
+        ),
         token,
     )
     current = device.get("firmwareVersion") or ""
@@ -426,9 +429,9 @@ fd, tmp = tempfile.mkstemp(dir=os.path.dirname(OUT), prefix=".omada.prom.")
 with os.fdopen(fd, "w") as fh:
     for metric in sorted(rows):
         mtype, help_text, samples = rows[metric]
-        fh.write("# HELP %s %s\n" % (metric, help_text))
-        fh.write("# TYPE %s %s\n" % (metric, mtype))
+        fh.write(f"# HELP {metric!s} {help_text!s}\n")
+        fh.write(f"# TYPE {metric!s} {mtype!s}\n")
         for label_str, value in samples:
-            fh.write("%s%s %s\n" % (metric, label_str, repr(float(value))))
+            fh.write(f"{metric!s}{label_str!s} {repr(float(value))!s}\n")
 os.chmod(tmp, 0o644)
 os.rename(tmp, OUT)

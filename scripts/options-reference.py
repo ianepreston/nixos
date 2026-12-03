@@ -54,7 +54,7 @@ it is in [server app conventions](../server-apps.md) and the
 """
 
 ROLE = re.compile(r"\{(?:option|var|command|env|file|manpage)\}(`[^`]+`)")
-CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.S)
+CODE_SPAN = re.compile(r"(`+)(?:.+?)\1", re.DOTALL)
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
@@ -163,7 +163,7 @@ def render(doc: dict) -> str:
 
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-TAILNET = re.compile(r"[A-Za-z0-9-]+\.ts\.net\b", re.I)
+TAILNET = re.compile(r"[A-Za-z0-9-]+\.ts\.net\b", re.IGNORECASE)
 # RFC 1918 and the CGNAT range Tailscale assigns from; loopback and the
 # documentation ranges (192.0.2.0/24 etc.) are fine.
 PRIVATE_IP = re.compile(
@@ -185,7 +185,7 @@ def leaks(text: str, domains: list[str]) -> list[str]:
         found.append("private address")
     for d in domains:
         if d and re.search(
-            rf"(?<![A-Za-z0-9-]){re.escape(d)}(?![A-Za-z0-9-])", text, re.I
+            rf"(?<![A-Za-z0-9-]){re.escape(d)}(?![A-Za-z0-9-])", text, re.IGNORECASE
         ):
             found.append("name under a fleet domain")
             break

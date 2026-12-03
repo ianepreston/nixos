@@ -32,7 +32,7 @@ RETRY_LOCK = "10m"
 
 def restic(*args):
     cmd = ["restic", "-r", REPO, "-p", PWF, "--retry-lock", RETRY_LOCK, "--json", *args]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, check=False, capture_output=True, text=True)
     if r.returncode != 0:
         sys.stderr.write(r.stderr)
         sys.exit(r.returncode)
@@ -61,7 +61,7 @@ if not snapshots:
 latest = max(snapshots, key=lambda s: s["time"])
 snap_id = latest["short_id"]
 snap_ts = datetime.datetime.fromisoformat(
-    latest["time"].replace("Z", "+00:00")
+    latest["time"].replace("Z", "+00:00")  # noqa: FURB162 - retain compatibility with the existing timestamp parser
 ).timestamp()
 
 # Single repo-wide stats call. raw-data mode returns

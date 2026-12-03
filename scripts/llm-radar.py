@@ -102,7 +102,7 @@ class TableText(html.parser.HTMLParser):
 def fetch(url: str) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": "nixos-llm-radar/1"})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 -- fixed HTTPS sources
+        with urllib.request.urlopen(request, timeout=30) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
             if len(body) > MAX_RESPONSE_BYTES:
                 raise OSError(f"response exceeds {MAX_RESPONSE_BYTES}-byte limit")
@@ -166,7 +166,7 @@ def lead(
 
 def csv_rows(data: Any, required: set[str]) -> list[dict[str, str]]:
     if not isinstance(data, str):
-        raise ValueError("expected CSV text")
+        raise ValueError("expected CSV text")  # noqa: TRY004 - preserve the existing ValueError contract
     reader = csv.DictReader(io.StringIO(data))
     if not reader.fieldnames or not required.issubset(reader.fieldnames):
         raise ValueError(f"CSV missing columns: {', '.join(sorted(required))}")
@@ -206,7 +206,7 @@ def livebench_leads(data: Any, categories: Any, url: str) -> list[dict[str, Any]
 
 def swe_leads(data: Any, url: str) -> list[dict[str, Any]]:
     if not isinstance(data, dict) or not isinstance(data.get("leaderboards"), list):
-        raise ValueError("missing leaderboards array")
+        raise ValueError("missing leaderboards array")  # noqa: TRY004 - preserve the existing ValueError contract
     boards = [
         b
         for b in data["leaderboards"]
@@ -619,14 +619,14 @@ def materialize_evidence(candidate: dict[str, Any]) -> dict[str, Any]:
     )
     config = fetch_json(config_url)
     if not isinstance(config, dict):
-        raise ValueError("primary config is not JSON")
+        raise ValueError("primary config is not JSON")  # noqa: TRY004 - preserve the existing ValueError contract
     tree_url = (
         f"https://huggingface.co/api/models/{candidate['artifactRepo']}"
         "/tree/main?recursive=true&expand=true"
     )
     tree = fetch_json(tree_url)
     if not isinstance(tree, list):
-        raise ValueError("artifact repository tree is not JSON")
+        raise ValueError("artifact repository tree is not JSON")  # noqa: TRY004 - preserve the existing ValueError contract
     files = {
         entry.get("path"): entry.get("size")
         for entry in tree

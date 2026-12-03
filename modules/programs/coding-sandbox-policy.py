@@ -20,7 +20,6 @@ import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 PROTECTED_V4 = (
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
@@ -573,7 +572,7 @@ def parse_callbacks(value: Any) -> dict[str, list[list[int]]]:
         normalized.append([first, last])
 
     normalized.sort()
-    for previous, current in zip(normalized, normalized[1:]):
+    for previous, current in zip(normalized, normalized[1:]):  # noqa: RUF007 - preserve existing adjacent-pair traversal
         if current[0] <= previous[1]:
             fail(
                 "callbacks.port_ranges must not contain duplicate or overlapping ranges"
