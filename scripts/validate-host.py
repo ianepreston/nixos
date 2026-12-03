@@ -188,7 +188,7 @@ STAGES = [
 
 
 def now():
-    return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")  # noqa: UP017 - PATH python3 may predate 3.11
 
 
 def decision_clock(platform=sys.platform, clocks=time):
@@ -219,7 +219,7 @@ def ceil3(seconds):
 
 
 def wall_iso(seconds):
-    return datetime.datetime.fromtimestamp(seconds, datetime.UTC).isoformat(
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).isoformat(  # noqa: UP017 - PATH python3 may predate 3.11
         timespec="seconds"
     )
 
@@ -683,7 +683,7 @@ def default_run_dir(host):
     base = os.environ.get("XDG_STATE_HOME") or os.path.join(
         os.path.expanduser("~"), ".local", "state"
     )
-    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")  # noqa: UP017 - PATH python3 may predate 3.11
     return Path(base) / "nixos-validate" / host / f"{stamp}-{os.getpid()}"
 
 

@@ -1731,6 +1731,17 @@ class ObserveClock(unittest.TestCase):
         # ISO seconds are truncated, elapsed_s is rounded
         self.assertLessEqual(abs(self.wall_span(rec) - rec["elapsed_s"]), 1)
 
+    def test_timestamps_work_without_datetime_utc_alias(self):
+        import datetime
+        import types
+
+        self.vh.datetime = types.SimpleNamespace(
+            datetime=datetime.datetime, timezone=datetime.timezone
+        )
+        self.assertTrue(self.vh.now().endswith("+00:00"))
+        self.assertEqual(self.vh.wall_iso(0), "1970-01-01T00:00:00+00:00")
+        self.assertRegex(self.vh.default_run_dir("hpp-1").name, r"^\d{8}T\d{6}Z-\d+$")
+
     def test_awake_window_samples_every_interval(self):
         summary, rec = self.observe()
         self.assert_passed(summary, rec)
