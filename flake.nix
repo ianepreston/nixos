@@ -30,7 +30,7 @@
     };
     # Stylix pins its own nixpkgs internally, so the channel lag mostly
     # affects whether its HM/NixOS module APIs still match.
-    stylix.url = "github:danth/stylix/release-26.05";
+    stylix.url = "github:danth/stylix/release-26.11";
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=latest";
     # Declarative partitioning and formatting
     disko = {
