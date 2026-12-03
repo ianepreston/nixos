@@ -8,8 +8,6 @@
     "config:recommended",
     ":dependencyDashboard"
   ],
-  "minimumReleaseAge": "7 days",
-  "internalChecksFilter": "strict",
   "nix": {
     "enabled": false
   },
@@ -18,7 +16,7 @@
       "defaultRegistryUrlTemplate": "https://thunderstore.io/api/experimental/package/{{packageName}}/",
       "format": "json",
       "transformTemplates": [
-        "{\"releases\": [{\"version\": latest.version_number, \"releaseTimestamp\": latest.date_created}]}"
+        "{\"releases\": [{\"version\": latest.version_number}]}"
       ]
     }
   },
@@ -31,16 +29,6 @@
       "description": "Auto-merge low-risk updates (patch versions + first-time digest pinning) after CI green; content-changing image digest refreshes are left manual for review.",
       "matchUpdateTypes": ["patch", "pinDigest"],
       "automerge": true
-    },
-    {
-      "description": "Label content-changing image digest refreshes so the pr-aging workflow can identify them; kept manual (not in the auto-merge rule).",
-      "matchUpdateTypes": ["digest"],
-      "addLabels": ["digest"]
-    },
-    {
-      "description": "Container registries other than Docker Hub (ghcr.io, lscr.io) don't expose a per-tag publish time, so Renovate leaves releaseTimestamp unset for those images. Renovate's default minimumReleaseAgeBehaviour is 'timestamp-required', which treats an unknown age as 'not yet aged' — combined with the top-level internalChecksFilter 'strict' that withholds those updates forever rather than for 7 days, silently freezing every ghcr.io/lscr.io image (this is what stalled bookorbit at 2.3.0 for a month). Scope 'timestamp-optional' to the docker datasource so a missing timestamp means 'can't measure, let it through' instead of 'block indefinitely'. Images whose age IS known (Docker Hub) still serve the full 7-day cooldown. Other datasources keep the strict default, except the git-refs Nix release channels, which get the same override in their own rule below.",
-      "matchDatasources": ["docker"],
-      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "linuxserver's mylar3 repository carries stray bare tags from 2021 that docker versioning reads as the same three-part scheme as the real 0.x releases and ranks far above them: 23 nightlies shaped YYYY.MM.DD (2021.10.01 .. 2021.12.13) and 5.9.5 (a mistag of 0.5.9.5). Without this every lookup proposes a 'major' update to one of them (#1156). Deny exactly those shapes rather than allowing only 0.x, so a real 1.0 still surfaces.",
@@ -72,12 +60,11 @@
       "automerge": false
     },
     {
-      "description": "Group Nix release-channel bumps and keep them manual. The git-refs datasource never sets releaseTimestamp (a ref listing carries only name and commit), so under the default 'timestamp-required' plus the top-level internalChecksFilter 'strict' a new channel would sit in Pending Status Checks forever (#1158), the same freeze the docker rule above describes. 'timestamp-optional' lets an unmeasurable age through: the 7-day cooldown cannot be measured for a branch name anyway, and automerge stays off, so a human still decides when to move channels. The renovate-hashes workflow re-locks each changed channel on the branch (`nix flake lock`, which leaves an already-matching lock alone). nix-darwin is not listed because it moves inside the nixpkgs-darwin match.",
+      "description": "Group Nix release-channel bumps and keep them manual: a channel move is a deliberate decision, so it is never auto-merged. The renovate-hashes workflow re-locks each changed channel on the branch (`nix flake lock`, which leaves an already-matching lock alone). nix-darwin is not listed because it moves inside the nixpkgs-darwin match.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["git-refs"],
       "matchDepNames": ["nixpkgs", "nixpkgs-darwin", "nixpkgs-stable", "home-manager", "stylix"],
       "groupName": "nix release channels",
-      "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false
     }
   ],
