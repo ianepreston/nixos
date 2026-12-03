@@ -137,6 +137,7 @@ class RecoveryDriverTest(unittest.TestCase):
         self.stub(
             "restic",
             'rec restic "$@"\n'
+            'case " $* " in *" cat config "*) [ -z "${REPO_CHECK_FAIL:-}" ] || exit 10 ;; esac\n'
             'case " $* " in *" restore "*) [ -z "${RESTIC_FAIL:-}" ] || '
             '[ "$RESTIC_FAIL" != "$(cat "$TRACE" | grep -c " restore ")" ] || exit 11 ;; esac\n',
         )
@@ -155,7 +156,25 @@ class RecoveryDriverTest(unittest.TestCase):
             'tail -n +2 "$CURL_CODES" >"$CURL_CODES.n"; mv "$CURL_CODES.n" "$CURL_CODES"\n'
             'printf "%s" "${code:-200}"\n',
         )
-        self.stub("nix", 'rec nix "$@"\ncat "$NIX_MANIFEST"\n')
+        # hostSpec.serverEnvironment for the repo-mount default (#1143):
+        # amos1 is prod, hpp-1 and tests-server dev, desk a non-server
+        # (null); any other host does not evaluate. Everything else is the
+        # manifest.
+        self.stub(
+            "nix",
+            'rec nix "$@"\n'
+            'case "${*: -1}" in\n'
+            "  *._module.specialArgs.hostSpec.serverEnvironment)\n"
+            "    h=${*: -1}; h=${h#.#nixosConfigurations.}; h=${h%%._module.*}\n"
+            '    case "$h" in\n'
+            "      amos1) echo '\"prod\"' ;;\n"
+            "      hpp-1 | tests-server) echo '\"dev\"' ;;\n"
+            "      desk) echo null ;;\n"
+            "      *) echo \"error: attribute '$h' missing\" >&2; exit 1 ;;\n"
+            "    esac ;;\n"
+            '  *) cat "$NIX_MANIFEST" ;;\n'
+            "esac\n",
+        )
         self.taskfile = self.root / "Taskfile.yaml"
         self.taskfile.write_text(
             "version: '3'\nincludes:\n"
@@ -236,6 +255,7 @@ class RecoveryDriverTest(unittest.TestCase):
                     "ipreston@h",
                     RESTORE_CMD,
                 ],
+                ["restic", *repo, "--no-lock", "cat", "config"],
                 ["systemctl", "stop", ODD_UNIT],
                 ["systemctl", "show", ODD_UNIT, "--property=ActiveState", "--value"],
                 ["systemctl", "stop", "b.service"],
@@ -601,7 +621,8 @@ class RecoveryDriverTest(unittest.TestCase):
                 RESTORE_CMD,
             ],
         )
-        self.assertEqual(self.calls[1], ["systemctl", "stop", ODD_UNIT])
+        self.assertEqual(self.calls[1][-3:], ["--no-lock", "cat", "config"])
+        self.assertEqual(self.calls[2], ["systemctl", "stop", ODD_UNIT])
         self.assertEqual(self.restore_call()[2], "/mnt/backups/restic/h")
         self.assertEqual(
             self.task(
@@ -635,6 +656,141 @@ class RecoveryDriverTest(unittest.TestCase):
             "Restoring app on h (volume-only) from amos1's restic repo", self.output
         )
         self.assert_not_pwned()
+
+    def env_evals(self):
+        return [
+            c[-1].split(".")[2]
+            for c in self.calls
+            if c[0] == "nix" and c[-1].endswith(".hostSpec.serverEnvironment")
+        ]
+
+    def test_repo_mount_default_follows_source_environment(self):
+        # #1143: an empty REPO_MOUNT is the mount through which the target
+        # reads SOURCE_HOST's repo, decided by the two serverEnvironments.
+        manifest = {"app": self.entry()}
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+        mf = f"MANIFEST_FILE={self.root / 'manifest.json'}"
+        cases = [
+            # (Task variables, repo, hosts whose environment is evaluated)
+            (
+                ["HOST=hpp-1", "SOURCE_HOST=amos1"],
+                "/mnt/prod-backups/restic/amos1",
+                ["amos1", "hpp-1"],
+            ),
+            (
+                ["HOST=amos1", "SOURCE_HOST=hpp-1"],
+                "/mnt/dev-backups/restic/hpp-1",
+                ["hpp-1", "amos1"],
+            ),
+            (
+                ["HOST=tests-server", "SOURCE_HOST=hpp-1"],
+                "/mnt/backups/restic/hpp-1",
+                ["hpp-1", "tests-server"],
+            ),
+            # The target is the flake host, never DEST or an IP HOST.
+            (
+                ["HOST=hpp-1", "DEST=10.0.0.9", "SOURCE_HOST=amos1"],
+                "/mnt/prod-backups/restic/amos1",
+                ["amos1", "hpp-1"],
+            ),
+            (
+                ["HOST=10.0.0.9", "MANIFEST_HOST=hpp-1", "SOURCE_HOST=amos1"],
+                "/mnt/prod-backups/restic/amos1",
+                ["amos1", "hpp-1"],
+            ),
+            # In place: nothing to evaluate.
+            (["HOST=hpp-1"], "/mnt/backups/restic/hpp-1", []),
+            (["HOST=amos1", "SOURCE_HOST=amos1"], "/mnt/backups/restic/amos1", []),
+            (
+                ["HOST=10.0.0.9", "MANIFEST_HOST=hpp-1", "SOURCE_HOST=hpp-1"],
+                "/mnt/backups/restic/hpp-1",
+                [],
+            ),
+            # An explicit REPO_MOUNT wins and skips the evaluation.
+            (
+                ["HOST=hpp-1", "SOURCE_HOST=amos1", "REPO_MOUNT=/srv/elsewhere"],
+                "/srv/elsewhere/restic/amos1",
+                [],
+            ),
+        ]
+        for variables, repo, evaluated in cases:
+            with self.subTest(variables=variables):
+                self.assertEqual(
+                    self.task("recovery:app", "APP=app", mf, *variables),
+                    0,
+                    self.output,
+                )
+                self.assertEqual(self.restore_call()[2], repo)
+                self.assertEqual(self.env_evals(), evaluated)
+                self.assertEqual(
+                    self.commands()[: len(evaluated) + 1],
+                    ["nix"] * len(evaluated) + ["ssh"],
+                )
+
+        # recovery:all and the hidden templates derive it the same way.
+        self.assertEqual(
+            self.run_driver(
+                manifest, "all", "--host", "hpp-1", "--source-host", "amos1"
+            ),
+            0,
+            self.output,
+        )
+        self.assertEqual(self.restore_call()[2], "/mnt/prod-backups/restic/amos1")
+        self.assertEqual(
+            self.task(
+                "recovery:_restore-volume",
+                "HOST=amos1",
+                "SOURCE_HOST=hpp-1",
+                "APP=v",
+                "UNITS=v.service",
+                "PATHS=/v",
+            ),
+            0,
+            self.output,
+        )
+        self.assertEqual(self.restore_call()[2], "/mnt/dev-backups/restic/hpp-1")
+
+    def test_repo_mount_default_refuses_non_server_hosts_before_connecting(self):
+        manifest = {"app": self.entry()}
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+        mf = f"MANIFEST_FILE={self.root / 'manifest.json'}"
+        for variables, bad in (
+            (["HOST=hpp-1", "SOURCE_HOST=nosuch"], "nosuch"),
+            (["HOST=hpp-1", "SOURCE_HOST=desk"], "desk"),
+            (["HOST=10.0.0.9", "SOURCE_HOST=amos1"], "10.0.0.9"),
+        ):
+            with self.subTest(variables=variables):
+                self.assertNotEqual(
+                    self.task("recovery:app", "APP=app", mf, *variables), 0
+                )
+                self.assertIn(
+                    f"cannot derive the repo mount: {bad} is not a flake host",
+                    self.output,
+                )
+                # Nothing reached the target, so nothing was stopped.
+                self.assertEqual(set(self.commands()), {"nix"})
+
+    def test_unopenable_repo_aborts_before_stopping(self):
+        # #1143: a wrong REPO_MOUNT or SOURCE_HOST used to fail in restic
+        # after stop_units, leaving the app stopped.
+        for kind, fields in (
+            ("volume", {}),
+            ("postgres", {"database": "app_db"}),
+            ("sqlite", {"swaps": []}),
+        ):
+            with self.subTest(kind=kind):
+                manifest = {"app": self.entry(kind, **fields)}
+                self.assertEqual(self.run_app(manifest, REPO_CHECK_FAIL="1"), 201)
+                self.assertIn(
+                    "Cannot open restic repository /mnt/backups/restic/h; "
+                    "nothing was stopped",
+                    self.output,
+                )
+                self.assertEqual(
+                    [c[-2:] for c in self.calls if c[0] == "restic"],
+                    [["cat", "config"]],
+                )
+                self.assertNotIn("systemctl", self.commands())
 
     def test_hidden_templates_keep_their_encodings(self):
         code = self.task(

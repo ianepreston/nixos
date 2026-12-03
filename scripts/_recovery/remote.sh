@@ -45,6 +45,17 @@ set -euo pipefail
 
 PASS_FILE=/run/secrets/restic/password
 
+# Open the repository before anything is stopped, so a wrong REPO (repo
+# mount, source host) or password aborts with the app still running (#1143).
+# --no-lock: reading the config needs no lock, and the nightly prune's
+# exclusive one (#676) must not fail this check.
+check_repo() {
+  if ! restic -r "$REPO" --password-file "$PASS_FILE" --no-lock cat config >/dev/null; then
+    echo "[!] Cannot open restic repository $REPO; nothing was stopped" >&2
+    exit 1
+  fi
+}
+
 # Shutdown is a hard boundary (#1017): every requested unit must stop
 # successfully and report inactive before any restore work. Missing units are
 # errors too; a recovery target must provide the services named by its
@@ -94,6 +105,7 @@ restic_restore() {
 }
 
 restore_volume() {
+  check_repo
   stop_units
   echo "[+] Restoring paths: ${PATHS[*]}"
   restic_restore "${PATHS[@]}"
@@ -101,6 +113,7 @@ restore_volume() {
 }
 
 restore_pg() {
+  check_repo
   stop_units
   echo "[+] Restoring /var/backup/postgresql ${PATHS[*]}"
   restic_restore /var/backup/postgresql "${PATHS[@]}"
@@ -135,6 +148,7 @@ restore_sqlite() {
   local server_user i src dst owner live
   server_user=$(getent passwd server-prod >/dev/null && echo server-prod || echo server-dev)
 
+  check_repo
   stop_units
   echo "[+] Restoring paths: ${PATHS[*]}"
   restic_restore "${PATHS[@]}"
