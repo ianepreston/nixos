@@ -61,7 +61,7 @@ if not snapshots:
 latest = max(snapshots, key=lambda s: s["time"])
 snap_id = latest["short_id"]
 snap_ts = datetime.datetime.fromisoformat(
-    latest["time"].replace("Z", "+00:00")  # noqa: FURB162 - retain compatibility with the existing timestamp parser
+    latest["time"].replace("Z", "+00:00")  # noqa: FURB162 - behaviour-preserving refactor
 ).timestamp()
 
 # Single repo-wide stats call. raw-data mode returns
