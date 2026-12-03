@@ -638,9 +638,15 @@ remote_failure_rank() { # remote_failure_rank CLASS|code:CODE SECRETS_CHECKED
   esac
 }
 
+# probe_agent ENDPOINT MASTER [SSH_OPTS...]: MASTER=true when a live master for
+# ENDPOINT was verified with the same options just before. That master carries
+# authentication for every later single-host leg, and an sk key's agent entry
+# caches nothing anyway (modules/system/ssh.nix), so an empty agent is then
+# only reported. A hung, refusing or unreachable agent still fails: it can
+# stall or break a later leg.
 probe_agent() {
-  local endpoint=$1 cfg agent var status output
-  shift
+  local endpoint=$1 master=$2 cfg agent var status output
+  shift 2
   require_preflight_tools awk
   cfg=$(bounded 4s ssh "${probe_opts[@]}" "$@" -G -T "$endpoint" </dev/null 2>/dev/null) ||
     preflight_fail "cannot read effective SSH settings for $endpoint. Check the SSH configuration for errors or a stalled Match command."
@@ -677,7 +683,13 @@ probe_agent() {
     case $status:$output in
       124:* | 137:*) preflight_fail "$endpoint: SSH agent unresponsive. Check for a pending touch or PIN prompt in the operator terminal." ;;
       # A locked OpenSSH agent (ssh-add -x) normally lists no identities too.
-      *"The agent has no identities"*) preflight_fail "$endpoint: SSH agent has no identities (a locked agent also lists none). Unlock the effective agent or load the SSH keys into it." ;;
+      *"The agent has no identities"*)
+        if [ "$master" = true ]; then
+          printf 'preflight: %s: SSH agent is empty; the verified SSH master carries authentication\n' "$endpoint" >&2
+          return
+        fi
+        preflight_fail "$endpoint: SSH agent has no identities (a locked agent also lists none) and no verified SSH master carries authentication. Unlock the effective agent or load the SSH keys into it."
+        ;;
       *"agent refused operation"*) preflight_fail "$endpoint: SSH agent refused operation. Unlock the effective agent and retry." ;;
       *) preflight_fail "$endpoint: cannot query the effective SSH agent. Check that its socket is reachable." ;;
     esac
@@ -839,22 +851,25 @@ probe_hostname() {
 } 3>&1
 
 run_preflight() {
-  local actual output
+  local actual output master=false
   require_preflight_tools timeout
   if [ -n "$dest" ]; then
     local target_argv=(${port:+-p "$port"} ${target_opts[@]+"${target_opts[@]}"})
     if [ -z "$build_host" ]; then
       target_argv=(-oControlMaster=no ${target_argv[@]+"${target_argv[@]}"})
-      if ! bounded 4s ssh "${probe_opts[@]}" "${target_argv[@]+"${target_argv[@]}"}" -O check -T "$target" </dev/null >/dev/null 2>&1; then
+      if bounded 4s ssh "${probe_opts[@]}" "${target_argv[@]+"${target_argv[@]}"}" -O check -T "$target" </dev/null >/dev/null 2>&1; then
+        master=true
+      else
         if [ -z "$remote_flake" ]; then
           preflight_fail "no usable SSH master for $target. Open it from an operator terminal using the same destination and SSH options."
         fi
         printf 'preflight: warning: no usable SSH master for %s. Continuing with BatchMode probes. To bypass preflight explicitly, use SKIP_PREFLIGHT=true or --skip-preflight.\n' "$target" >&2
       fi
     fi
-    probe_agent "$target" "${target_argv[@]+"${target_argv[@]}"}"
+    # Split-host legs authenticate afresh, so only a single-host master counts.
+    probe_agent "$target" "$master" "${target_argv[@]+"${target_argv[@]}"}"
     if [ -n "$build_host" ]; then
-      probe_agent "$build_host" "${build_opts[@]}"
+      probe_agent "$build_host" false "${build_opts[@]}"
     fi
     probe_store "$(target_store_scheme)://$target" "$(target_nix_sshopts)"
     if [ -n "$build_host" ]; then

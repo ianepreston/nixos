@@ -226,6 +226,12 @@ What each probe proves:
   unresponsive (look for a pending touch or PIN prompt). An empty identity
   list means no keys are loaded. A locked OpenSSH agent (`ssh-add -x`)
   normally reports an empty list too, so unlock it before loading keys again.
+  In single-host mode, when the master check just passed, an empty agent is
+  only a note: the master carries authentication, and an `sk` key's agent
+  entry caches nothing (`modules/system/ssh.nix`), so an empty agent is the
+  normal state between sessions (#1150). Without a verified master (the
+  bootstrap warning path) and in split-host mode it still fails. A hung or
+  refusing agent fails in every mode.
   A signing or authentication failure in a later leg (`agent refused
   operation`, `Permission denied`) is reported per leg.
 - **Store transport.** `nix store info` through Nix's own ssh, with BatchMode,
