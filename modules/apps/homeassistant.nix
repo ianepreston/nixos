@@ -94,12 +94,12 @@
       # this moves in lockstep with the component below, not independently.
       blueair-api = hapy.buildPythonPackage {
         pname = "blueair-api";
-        version = "2.1.3";
+        version = "2.1.5";
         pyproject = true;
         src = pkgsUnstable.fetchPypi {
           pname = "blueair_api";
-          version = "2.1.3";
-          hash = "sha256-LPqen7p+WM0PMRLKX6/wpxYZkk7Nim5SZJykcw+J8mU=";
+          version = "2.1.5";
+          hash = "sha256-/AfWhErK6Epc9zXSi3C58OeNMOX+wsr4nRy35JnFqFA=";
         };
         build-system = [ hapy.setuptools ];
         dependencies = with hapy; [
@@ -171,12 +171,12 @@
         # sync. The hash is regenerated in CI
         # (scripts/regen-fetch-hashes.sh, #625).
         # renovate: datasource=github-tags depName=dahlb/ha_blueair
-        version = "1.66.1";
+        version = "1.66.4";
         src = pkgsUnstable.fetchFromGitHub {
           owner = "dahlb";
           repo = "ha_blueair";
-          rev = "784bfffff182b5a061ccd094819213a513508ff7";
-          hash = "sha256-cfJtRm3k2orcQcMUoAF+2v7hIGutIT3KvQVPLC1PhTc=";
+          rev = "0d07792e279627213a1e949cf2a2e327393012aa";
+          hash = "sha256-TChW8jb91j5AHmNfBAvmRuNV+1qlmHgHLzphRS8j6vg=";
         };
         dependencies = [ blueair-api ];
       };
