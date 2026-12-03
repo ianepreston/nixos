@@ -98,14 +98,14 @@ class Client:
     async def send(self, payload):
         try:
             await self.socket.send(json.dumps(payload))
-        except Exception:
+        except Exception:  # noqa: BLE001 - sanitize untrusted error details
             # Websocket exceptions can include a peer-supplied close reason.
             raise Refusal("Home Assistant transport send failed") from None
 
     async def receive(self):
         try:
             return json.loads(await self.socket.recv())
-        except Exception:
+        except Exception:  # noqa: BLE001 - sanitize untrusted error details
             raise Refusal("Home Assistant transport receive failed") from None
 
     async def authenticate(self, token):
@@ -227,7 +227,7 @@ def build_changes(plan, devices, entities, states):
             )
         unknown = set(overrides) - {entity["entity_id"] for entity in device_entities}
         if unknown:
-            raise Refusal(f"unknown entity override: {sorted(unknown)[0]}")
+            raise Refusal(f"unknown entity override: {min(unknown)}")
     return device_changes, entity_changes
 
 
@@ -411,14 +411,14 @@ async def open_socket(url):
 
         connection = connect(url)
         socket = await connection.__aenter__()
-    except Exception:
+    except Exception:  # noqa: BLE001 - sanitize untrusted error details
         raise Refusal("Home Assistant connection failed") from None
     try:
         yield socket
     finally:
         try:
             await connection.__aexit__(*sys.exc_info())
-        except Exception:
+        except Exception:  # noqa: BLE001 - sanitize untrusted error details
             raise Refusal("Home Assistant connection close failed") from None
 
 
@@ -472,7 +472,7 @@ def main():
         # fixed message, never its dynamic suffix or a traceback.
         print(f"error: {safe_refusal(exc)}", file=sys.stderr)
         return 1
-    except Exception:
+    except Exception:  # noqa: BLE001 - sanitize untrusted error details
         # Other exception text can contain the token or peer-supplied data.
         print("error: operation failed", file=sys.stderr)
         return 1

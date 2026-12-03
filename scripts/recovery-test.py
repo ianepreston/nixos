@@ -13,13 +13,13 @@ touches app data. The #1017 stop-failure matrix lives in recovery-stop-test.py.
 
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 REPO = Path(sys.argv[1]).resolve()
 DRIVER = REPO / "scripts" / "recovery.sh"
@@ -210,6 +210,7 @@ class RecoveryDriverTest(unittest.TestCase):
         self.trace.write_text("")
         result = subprocess.run(
             argv,
+            check=False,
             cwd=self.root,
             env=dict(self.env, **(env or {})),
             capture_output=True,
@@ -562,8 +563,10 @@ class RecoveryDriverTest(unittest.TestCase):
             [
                 "bash",
                 "-c",
-                f"printf 'x\\ny\\n' | task --taskfile {shlex.quote(str(self.taskfile))} "
-                "recovery:all HOST=h MANIFEST_HOST='flake host' REPO_MOUNT=/mnt/dev-backups SOURCE_HOST=src",
+                (
+                    f"printf 'x\\ny\\n' | task --taskfile {shlex.quote(str(self.taskfile))} "
+                    "recovery:all HOST=h MANIFEST_HOST='flake host' REPO_MOUNT=/mnt/dev-backups SOURCE_HOST=src"
+                ),
             ]
         )
         self.assertEqual(code, 0, self.output)
@@ -834,7 +837,7 @@ class RecoveryDriverTest(unittest.TestCase):
         self.assertIn("x: 200 OK", self.output)
 
     # ssh transports that drop or never run the program, and Task statuses.
-    probe = {"url": "http://127.0.0.1:1/", "expect": "200", "retries": 2, "sleep": 1}
+    probe = {"url": "http://127.0.0.1:1/", "expect": "200", "retries": 2, "sleep": 1}  # noqa: RUF012 - shared test fixture is not mutated
 
     def run_app(self, manifest, **env):
         return self.run_driver(manifest, "app", "--app", "app", "--host", "h", env=env)

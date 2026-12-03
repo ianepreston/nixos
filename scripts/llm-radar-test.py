@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Regression cases for the model-radar sizing and issue-deduplication policy."""
 
-import importlib.util
 import http.client
+import importlib.util
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -160,11 +160,11 @@ class RadarTest(unittest.TestCase):
         self.assertEqual("GLM-4.6 (FC thinking)", selected[0]["family"])
 
     def test_fetch_failure_identifies_failing_dependency(self):
-        with patch("urllib.request.urlopen", side_effect=OSError("offline")):
-            with self.assertRaisesRegex(
-                OSError, "https://example.invalid/data: offline"
-            ):
-                radar.fetch("https://example.invalid/data")
+        with (
+            patch("urllib.request.urlopen", side_effect=OSError("offline")),
+            self.assertRaisesRegex(OSError, "https://example.invalid/data: offline"),
+        ):
+            radar.fetch("https://example.invalid/data")
 
     def test_oversized_response_reports_named_unavailable_source(self):
         response = MagicMock()

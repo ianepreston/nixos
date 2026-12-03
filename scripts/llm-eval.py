@@ -30,16 +30,16 @@ import datetime as dt
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
-import struct
 import time
 import tomllib
 import urllib.error
 import urllib.request
 import zlib
+from pathlib import Path
 
 LIST_RULE_KEYS = {"must", "must_not", "want", "may_be_empty", "link", "ignore", "note"}
 TYPOGRAPHY = str.maketrans({**dict.fromkeys("‐‑‒–—−", "-"), "‘": "'", "’": "'"})
@@ -70,7 +70,7 @@ def mentions(name: str, names: set[str]) -> bool:
 
 
 def singular(field: str) -> str:
-    return field[:-1] if field.endswith("s") else field
+    return field.removesuffix("s")
 
 
 def extract_arguments(response: dict) -> tuple[dict | None, str | None]:
@@ -483,7 +483,7 @@ def cmd_run(ns: argparse.Namespace) -> int:
         print(f"model {ns.model!r} is not routable at {endpoint}", file=sys.stderr)
         return 1
 
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H%MZ")
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ")
     run_dir = fixtures / "results" / f"{stamp}-{slug(ns.host)}-{slug(ns.model)}"
     (run_dir / "responses").mkdir(parents=True)
 
@@ -720,7 +720,7 @@ def gpu_usage(nvidia_csv: str, ps_out: str, model_id: str) -> int | None:
         parts = line.split()
         if len(parts) < 2 or "llama-server" not in line:
             continue
-        for flag, value in zip(parts, parts[1:]):
+        for flag, value in zip(parts, parts[1:]):  # noqa: RUF007 - preserve existing adjacent-pair traversal
             if flag == "--alias" and value == model_id:
                 pids.add(parts[0])
     used = None
@@ -946,7 +946,7 @@ def cmd_gate(ns: argparse.Namespace) -> int:
         "incumbent": target["incumbent"],
         "context_tokens": ctx,
         "resident_budget_mib": contract["residentBudgetMiB"],
-        "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H%MZ"),
+        "at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ"),
         "harness_commit": git_head(Path(__file__).resolve().parent),
         "speed_at_context": speed,
         "gates": gates,
@@ -968,10 +968,14 @@ def render_gates(result: dict) -> str:
         f"## Tier-0 gates: {result['host']} `{result['alias']}`",
         "",
         f"- model: `{result['resolved_model']}` ({role})",
-        f"- target: {result['context_tokens']} tokens context, "
-        f"{result['resident_budget_mib']} MiB resident budget",
-        f"- {passed}/{len(result['gates'])} gates passed, {result['at']}, "
-        f"harness `{result['harness_commit']}`",
+        (
+            f"- target: {result['context_tokens']} tokens context, "
+            f"{result['resident_budget_mib']} MiB resident budget"
+        ),
+        (
+            f"- {passed}/{len(result['gates'])} gates passed, {result['at']}, "
+            f"harness `{result['harness_commit']}`"
+        ),
     ]
     if speed.get("prompt_tok_s") is not None:
         lines.append(
@@ -1098,7 +1102,7 @@ def render(runs: list[dict], public: bool = False) -> str:
         ts = [t for c in r["cases"] for t in c["trials"] if not t.get("error")]
 
         def mean(field: str) -> str:
-            vals = [t[field] for t in ts if t.get(field) is not None]
+            vals = [t[field] for t in ts if t.get(field) is not None]  # noqa: B023 - closure is consumed within this iteration
             return f"{sum(vals) / len(vals):.1f}" if vals else "—"
 
         lines.append(
@@ -1178,7 +1182,9 @@ def loose_pattern(value: str) -> re.Pattern:
     """Match value the way norm() compares names: case, `-`, `_` and spacing
     are interchangeable, so "Home Office" finds `home-office`."""
     words = [re.escape(w) for w in norm(value).split(" ")]
-    return re.compile(r"(?<![^\W_])" + r"[\s_-]+".join(words) + r"(?![^\W_])", re.I)
+    return re.compile(
+        r"(?<![^\W_])" + r"[\s_-]+".join(words) + r"(?![^\W_])", re.IGNORECASE
+    )
 
 
 def audit(text: str, fixtures: Path) -> tuple[list[str], int]:
@@ -1193,7 +1199,10 @@ def audit(text: str, fixtures: Path) -> tuple[list[str], int]:
     values, idents = expected_values(fixtures)
     for ident in sorted(idents, key=len, reverse=True):
         text = re.sub(
-            r"(?<![\w/-])" + re.escape(ident) + r"(?![\w-])", " ", text, flags=re.I
+            r"(?<![\w/-])" + re.escape(ident) + r"(?![\w-])",
+            " ",
+            text,
+            flags=re.IGNORECASE,
         )
     hits = sorted(v for v in values if loose_pattern(v).search(text))
     return hits, len(values)

@@ -74,7 +74,6 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import secrets as nonce_source
 import shlex
@@ -83,6 +82,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -188,7 +188,7 @@ STAGES = [
 
 
 def now():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
 
 def decision_clock(platform=sys.platform, clocks=time):
@@ -219,7 +219,7 @@ def ceil3(seconds):
 
 
 def wall_iso(seconds):
-    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).isoformat(
+    return datetime.datetime.fromtimestamp(seconds, datetime.UTC).isoformat(
         timespec="seconds"
     )
 
@@ -428,7 +428,7 @@ def run_capture(argv, timeout, stdin_text=None, log=None, log_filter=None):
     """Run a bounded, non-activating command. Returns (rc, stdout); rc is None
     on timeout. stderr (and, when given, stdout, passed through `log_filter`)
     is appended to `log`."""
-    sink = open(log, "ab") if log else subprocess.DEVNULL
+    sink = open(log, "ab") if log else subprocess.DEVNULL  # noqa: SIM115 - closed in finally
     try:
         if log:
             sink.write(f"$ {shlex.join(map(str, argv))}\n".encode())
@@ -683,7 +683,7 @@ def default_run_dir(host):
     base = os.environ.get("XDG_STATE_HOME") or os.path.join(
         os.path.expanduser("~"), ".local", "state"
     )
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     return Path(base) / "nixos-validate" / host / f"{stamp}-{os.getpid()}"
 
 
@@ -696,6 +696,7 @@ def git_membership(directory):
             ["git", "-C", str(directory), "rev-parse", "--git-dir"],
             # Cross mount points, so a volume mounted inside a checkout still
             # counts as inside it.
+            check=False,
             env={**child_env(), "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"},
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -860,7 +861,7 @@ class Validation:
             failed = [
                 line.split()[1:2]
                 for line in lines
-                if line.split()[:1] == ["VALIDATE-READ-FAILED"]  # fmt: skip
+                if line.split()[:1] == ["VALIDATE-READ-FAILED"]
             ]
             if failed:
                 key = next((k for k in READ_KEYS if [k] == failed[0]), None)
@@ -1435,8 +1436,10 @@ class Validation:
                         n,
                         None,
                         [
-                            f"check would start {ceil3(late):.3f}s after it was due (tolerance {shown:.3f}s); "
-                            "the host went unsampled, was the runner suspended?"
+                            (
+                                f"check would start {ceil3(late):.3f}s after it was due (tolerance {shown:.3f}s); "
+                                "the host went unsampled, was the runner suspended?"
+                            )
                         ],
                     )
                 # The check counts from its start, also if it then raises.
@@ -1466,7 +1469,7 @@ class Validation:
                     last = check_end(phase[1])
                 elif phase == "wait":  # interrupted while waiting
                     last = (read(), WALL_CLOCK())
-            except Exception:  # noqa: BLE001 - keep the last good boundary
+            except Exception:  # noqa: BLE001, S110 - keep the last good boundary
                 pass
             record["elapsed_s"] = round(max(0.0, last[0] - t0))
             wall = last[1]

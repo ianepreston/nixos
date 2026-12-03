@@ -9,16 +9,16 @@ reaches a real host and nothing is activated.
 usage: validate-host-test.py REPO_ROOT
 """
 
+import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-import hashlib
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 REPO = (
     Path(sys.argv.pop(1)).resolve()
@@ -287,6 +287,7 @@ class Harness(unittest.TestCase):
     def drive(self, *argv, timeout=120, **env):
         return subprocess.run(
             [sys.executable, str(self.repo / "scripts" / "validate-host.py"), *argv],
+            check=False,
             cwd=self.repo,
             env={**self.env, **{k: str(v) for k, v in env.items()}},
             capture_output=True,
@@ -648,6 +649,7 @@ class TaskWrapper(Harness):
             self.skipTest("go-task not available")
         return subprocess.run(
             [task, "--silent", *argv],
+            check=False,
             cwd=self.repo,
             env={**self.env, **{k: str(v) for k, v in env.items()}},
             capture_output=True,
@@ -872,7 +874,7 @@ class Baseline(Harness):
 
     def test_parser_rejects_malformed_missing_and_stray_marks(self):
         good = f"failed_unit_mark=stale.service {INVOCATION} 5"
-        vh, read = self.parse(["failed_unit=stale.service", good])
+        _vh, read = self.parse(["failed_unit=stale.service", good])
         self.assertEqual(read()["failed_unit_marks"], {"stale.service": f"{INVOCATION} 5"})  # fmt: skip
         for lines, why in (
             (["failed_unit=stale.service", f"failed_unit_mark=stale.service {self.LEAK} 5"], "malformed"),
@@ -944,6 +946,7 @@ class Baseline(Harness):
         self.stale_baseline()
         r = subprocess.run(
             [task, "--silent", "-x", "validate:hpp-1", "--", "--require-clean"],
+            check=False,
             cwd=self.repo, env=self.env, capture_output=True, text=True,
             stdin=subprocess.DEVNULL, timeout=120,
         )  # fmt: skip
@@ -1954,14 +1957,14 @@ class ObserveClock(unittest.TestCase):
                 "linux",
                 clocks(OSError(22, "Invalid argument"), CLOCK_BOOTTIME=7),
                 "wall",
-            ),  # fmt: skip
+            ),
             ("darwin", clocks(CLOCK_MONOTONIC_RAW=4), "CLOCK_MONOTONIC_RAW"),
             ("darwin", clocks(), "wall"),  # AttributeError
             (
                 "darwin",
                 clocks(ValueError("bad clock"), CLOCK_MONOTONIC_RAW=4),
                 "wall",
-            ),  # fmt: skip
+            ),
             ("freebsd14", clocks(CLOCK_BOOTTIME=7), "wall"),
         ]
         for platform, module, expected in cases:
@@ -1995,7 +1998,7 @@ class ObserveClock(unittest.TestCase):
             (False, f"VALIDATE-READ-FAILED {leak}\nVALIDATE-PROBE-RC n 0\n"),
         ):
             with self.subTest(reads=reads, output=output):
-                self.vh.run_capture = lambda *_a, **_k: (98 if reads else 0, output)
+                self.vh.run_capture = lambda *_a, **_k: (98 if reads else 0, output)  # noqa: B023 - closure is consumed within this iteration
                 v = types.SimpleNamespace(host="hpp-1", target="ipreston@hpp-1", log=lambda _s: None)  # fmt: skip
                 try:
                     self.vh.Validation.remote(v, "observe", lambda _n: "probe", 5, reads=reads)  # fmt: skip

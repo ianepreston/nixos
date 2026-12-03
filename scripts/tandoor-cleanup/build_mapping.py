@@ -239,7 +239,7 @@ def singularize(word: str) -> str:
     w = word.strip().lower()
     if w.endswith("ies") and len(w) > 4:
         return w[:-3] + "y"
-    if w.endswith("oes") or w.endswith("ses") or w.endswith("xes"):
+    if w.endswith(("oes", "ses", "xes")):
         return w[:-2]
     # Latin / mass nouns that merely end in -s are already singular
     # ("hummus", "asparagus", "couscous", "citrus"); don't chop the -s.

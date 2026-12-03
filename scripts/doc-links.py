@@ -30,14 +30,14 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 # A code span cannot cross a blank line (paragraph boundary), so a stray
 # backtick must not blank the prose up to a later one and hide real links.
-INLINE_CODE = re.compile(r"(`+)((?:(?!\n[ \t]*\n).)+?)\1", re.S)
+INLINE_CODE = re.compile(r"(`+)((?:(?!\n[ \t]*\n).)+?)\1", re.DOTALL)
 # [text](target) and ![alt](target), possibly spanning lines. The text may
 # hold one level of brackets, e.g. an image inside a link; it is scanned too.
 INLINE_LINK = re.compile(
     r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]*)[^)]*\)"
 )
-REF_DEF = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)", re.M)
-HTML_ANCHOR = re.compile(r"<a\s[^>]*\b(?:name|id)=[\"']([^\"']+)[\"']", re.I)
+REF_DEF = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)", re.MULTILINE)
+HTML_ANCHOR = re.compile(r"<a\s[^>]*\b(?:name|id)=[\"']([^\"']+)[\"']", re.IGNORECASE)
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 SKIP_DIRS = {".git", "node_modules", ".direnv"}
 
@@ -170,12 +170,16 @@ def check(root: Path) -> list[str]:
                     continue
             else:
                 dest = md
-            if fragment and dest.suffix == ".md" and dest.is_file():
-                if fragment.lower() not in anchors_of(dest):
-                    where = dest.relative_to(root)
-                    problems.append(
-                        f"{rel}:{n}: {target}: no heading `#{fragment}` in {where}"
-                    )
+            if (
+                fragment
+                and dest.suffix == ".md"
+                and dest.is_file()
+                and fragment.lower() not in anchors_of(dest)
+            ):
+                where = dest.relative_to(root)
+                problems.append(
+                    f"{rel}:{n}: {target}: no heading `#{fragment}` in {where}"
+                )
     return problems
 
 

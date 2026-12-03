@@ -1,13 +1,13 @@
 import json
-import time
 import os
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 
 OUT = os.environ["TEXTFILE_OUT"]
-ENDPOINTS = json.load(open(os.environ["ENDPOINTS_FILE"]))
+ENDPOINTS = json.load(open(os.environ["ENDPOINTS_FILE"]))  # noqa: SIM115 - preserve existing input lifetime
 API_KEY_FILE = os.environ["API_KEY_FILE"]
 # Per-model back-off memory between timer firings; see the
 # back-off comment in the main loop and hazard 4 in
@@ -100,7 +100,7 @@ def read_api_key():
         with open(API_KEY_FILE) as fh:
             return fh.read().strip()
     except OSError as exc:
-        sys.stderr.write("api key unreadable: %s\n" % exc)
+        sys.stderr.write(f"api key unreadable: {exc!s}\n")
         return None
 
 
@@ -130,7 +130,7 @@ def labels(**kwargs):
     def esc(v):
         return v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
-    body = ",".join('%s="%s"' % (k, esc(v)) for k, v in sorted(kwargs.items()))
+    body = ",".join(f'{k!s}="{esc(v)!s}"' for k, v in sorted(kwargs.items()))
     return "{" + body + "}"
 
 
@@ -158,7 +158,7 @@ def save_state(data):
 
 def child_arg(model, flag):
     args = model.get("status", {}).get("args") or []
-    for name, value in zip(args, args[1:]):
+    for name, value in zip(args, args[1:]):  # noqa: RUF007 - preserve existing adjacent-pair traversal
         if name == flag:
             return value
     return None
@@ -199,10 +199,10 @@ for server in sorted(ENDPOINTS):
     base = ENDPOINTS[server].rstrip("/")
     try:
         models = json.loads(fetch(base + "/v1/models"))["data"]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
         # A powered-off terra lands here every minute. It is
         # a value, not a fault: publish up=0 and move on.
-        sys.stderr.write("%s: /v1/models failed: %s\n" % (server, exc))
+        sys.stderr.write(f"{server!s}: /v1/models failed: {exc!s}\n")
         emit(
             "llama_server_up",
             "gauge",
@@ -227,7 +227,7 @@ for server in sorted(ENDPOINTS):
         # every model in this fleet has exactly one.
         alias = ",".join(sorted(model.get("aliases") or []))
         state = model.get("status", {}).get("value", "")
-        common = dict(llama_server=server, model=name, alias=alias)
+        common = {"llama_server": server, "model": name, "alias": alias}
 
         for candidate in STATES:
             emit(
@@ -242,7 +242,7 @@ for server in sorted(ENDPOINTS):
         # see the module header. `autoload=false` is the
         # second line of defence for the case where the
         # model sleeps between this check and the request.
-        key = "%s\0%s" % (server, name)
+        key = f"{server!s}\0{name!s}"
         if state != "loaded":
             # Remembered so a sleeping -> loaded transition
             # reads as a wake and the child is read at once.
@@ -282,17 +282,15 @@ for server in sorted(ENDPOINTS):
             parsed = last
             failed = 0
         else:
-            url = "%s/metrics?model=%s&autoload=false" % (
+            url = "{!s}/metrics?model={!s}&autoload=false".format(
                 base,
                 urllib.parse.quote(name, safe=""),
             )
             try:
                 parsed = parse_prometheus(fetch(url, api_key))
                 failed = 0
-            except Exception as exc:
-                sys.stderr.write(
-                    "%s: /metrics for %s failed: %s\n" % (server, name, exc)
-                )
+            except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
+                sys.stderr.write(f"{server!s}: /metrics for {name!s} failed: {exc!s}\n")
                 parsed = {}
                 failed = 1
             # Compare whatever counters this llama.cpp
@@ -357,10 +355,10 @@ fd, tmp = tempfile.mkstemp(dir=os.path.dirname(OUT), prefix=".llama.prom.")
 with os.fdopen(fd, "w") as fh:
     for metric in sorted(rows):
         mtype, help_text, samples = rows[metric]
-        fh.write("# HELP %s %s\n" % (metric, help_text))
-        fh.write("# TYPE %s %s\n" % (metric, mtype))
+        fh.write(f"# HELP {metric!s} {help_text!s}\n")
+        fh.write(f"# TYPE {metric!s} {mtype!s}\n")
         for label_str, value in samples:
-            fh.write("%s%s %s\n" % (metric, label_str, repr(float(value))))
+            fh.write(f"{metric!s}{label_str!s} {repr(float(value))!s}\n")
 os.chmod(tmp, 0o644)
 os.rename(tmp, OUT)
 

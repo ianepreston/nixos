@@ -53,8 +53,10 @@ def fetch_all(cfg: dict, bearer: str, endpoint: str) -> list:
         cmd = [
             "ssh",
             cfg["ssh"],
-            f"curl -sS -H 'Host: {cfg['host_hdr']}' "
-            f"-H 'Authorization: Bearer {bearer}' '{url}'",
+            (
+                f"curl -sS -H 'Host: {cfg['host_hdr']}' "
+                f"-H 'Authorization: Bearer {bearer}' '{url}'"
+            ),
         ]
         r = subprocess.run(cmd, capture_output=True, text=True, check=True)
         body = json.loads(r.stdout)

@@ -8,14 +8,13 @@ operator.prunePackage's bin/llama-cpp-prune to exercise its real GNU runtime.
 import importlib.util
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -129,6 +128,7 @@ class PruneTests(unittest.TestCase):
                 str(apply).lower(),
                 *self.names,
             ],
+            check=False,
             capture_output=True,
             text=True,
         )

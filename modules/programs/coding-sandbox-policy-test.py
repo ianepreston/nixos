@@ -15,7 +15,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 POLICY_PATH = Path(sys.argv.pop(1)).resolve()
 SANDBOX_PATH = Path(sys.argv.pop(1)).resolve()
 SPEC = importlib.util.spec_from_file_location("coding_sandbox_policy", POLICY_PATH)
@@ -419,6 +418,7 @@ class PolicyTest(unittest.TestCase):
             )
             return subprocess.run(
                 ["bash", "-c", harness],
+                check=False,
                 capture_output=True,
                 env=environment,
                 text=True,
@@ -472,7 +472,11 @@ class PolicyTest(unittest.TestCase):
                 "check_provisioned\n"
             )
             return subprocess.run(
-                ["bash", "-c", harness], capture_output=True, env=environment, text=True
+                ["bash", "-c", harness],
+                check=False,
+                capture_output=True,
+                env=environment,
+                text=True,
             )
 
         self.assertEqual(check("ready").returncode, 0)
@@ -774,6 +778,7 @@ class PolicyTest(unittest.TestCase):
         def template(mode: str) -> subprocess.CompletedProcess[str]:
             return subprocess.run(
                 ["bash", str(SANDBOX_PATH), "template", "--network", mode, str(root)],
+                check=False,
                 capture_output=True,
                 env=environment,
                 text=True,
@@ -954,14 +959,17 @@ esac
         guest_command = [
             "bash",
             "-c",
-            'printf "token=%s\\n" "${GH_TOKEN-unset}"; '
-            'printf "protocol=https\\nhost=github.com\\n\\n" | git credential fill; '
-            "exit 7",
+            (
+                'printf "token=%s\\n" "${GH_TOKEN-unset}"; '
+                'printf "protocol=https\\nhost=github.com\\n\\n" | git credential fill; '
+                "exit 7"
+            ),
         ]
 
         def launch(*arguments: str) -> subprocess.CompletedProcess[str]:
             return subprocess.run(
                 [bash, "-c", harness, "sandbox-test", *arguments],
+                check=False,
                 capture_output=True,
                 env=environment,
                 text=True,
@@ -1278,14 +1286,17 @@ esac
         guest_command = [
             "bash",
             "-c",
-            'printf "key=%s\\n" "${LLAMA_API_KEY-unset}"; '
-            'printf "gh=%s\\n" "${GH_TOKEN-unset}"; '
-            'printf "helper=%s\\n" "${GIT_CONFIG_COUNT-unset}"; exit 7',
+            (
+                'printf "key=%s\\n" "${LLAMA_API_KEY-unset}"; '
+                'printf "gh=%s\\n" "${GH_TOKEN-unset}"; '
+                'printf "helper=%s\\n" "${GIT_CONFIG_COUNT-unset}"; exit 7'
+            ),
         ]
 
         def launch(*arguments: str) -> subprocess.CompletedProcess[str]:
             return subprocess.run(
                 [bash, "-c", harness, "sandbox-test", *arguments],
+                check=False,
                 capture_output=True,
                 env=environment,
                 text=True,
@@ -1366,6 +1377,7 @@ esac
             )
             return subprocess.run(
                 ["bash", "-c", harness],
+                check=False,
                 capture_output=True,
                 env=environment,
                 text=True,
@@ -1439,6 +1451,7 @@ esac
         )
         result = subprocess.run(
             ["bash", str(SANDBOX_PATH), "plan", str(root)],
+            check=False,
             capture_output=True,
             env=environment,
             text=True,

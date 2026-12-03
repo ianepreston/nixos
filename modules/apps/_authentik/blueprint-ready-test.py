@@ -7,8 +7,8 @@ import socket
 import subprocess
 import tempfile
 import threading
-import unittest
 import time
+import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -106,6 +106,7 @@ class BlueprintReadyTest(unittest.TestCase):
             )
             return subprocess.run(
                 [*cmd, *files],
+                check=False,
                 env=env,
                 capture_output=True,
                 text=True,

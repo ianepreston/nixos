@@ -7,9 +7,9 @@ environment. Neither the launchd plist nor server argv contains its value.
 import argparse
 import fcntl
 import os
-from pathlib import Path
 import secrets
 import stat
+from pathlib import Path
 
 
 def local_key(path: Path) -> str:

@@ -17,12 +17,12 @@
 import base64
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
 import urllib.request
+from pathlib import Path
 
 MARKER = "--- vision OCR"
 # One request per page, so this caps the GPU time one consumption can take.

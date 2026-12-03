@@ -89,7 +89,7 @@ def live_host_key(host):
     # A broken ssh_config stanza for one host falls back to its anchor
     # rather than aborting the run. ssh-keyscan has no ProxyJump, so a
     # host reachable only through a jump host also falls back (flagged).
-    g = subprocess.run(["ssh", "-G", host], capture_output=True, text=True)
+    g = subprocess.run(["ssh", "-G", host], check=False, capture_output=True, text=True)
     if g.returncode != 0:
         return None
     cfg = g.stdout
@@ -105,6 +105,7 @@ def live_host_key(host):
             opts.get("port", "22"),
             opts.get("hostname", host),
         ],
+        check=False,
         capture_output=True,
         text=True,
     )
