@@ -66,7 +66,13 @@ task recovery:app APP=<app> HOST=<host>
 ```
 
 `SOURCE_HOST` defaults to `HOST` (in-place restore); set it to a different host
-to seed from that host's restic repo (e.g. prod → dev). The longhand below
+to seed from that host's restic repo (e.g. prod → dev). The driver picks the
+mount that repo sits under on the target: `/mnt/backups` when both hosts are in
+the same `serverEnvironment`, `/mnt/<sourceEnv>-backups` across environments
+(so prod → dev reads `/mnt/prod-backups/restic/<prod-host>`). `SOURCE_HOST` and
+the target's flake host (`MANIFEST_HOST`, default `HOST`) must be flake server
+hosts for that. Pass `REPO_MOUNT=<path>` only to read a repo from somewhere
+else; it always wins. The longhand below
 documents what each per-app dispatcher actually does so the runbook keeps
 working if a task is unavailable or you need to deviate.
 

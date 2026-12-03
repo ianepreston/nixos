@@ -25,9 +25,10 @@
 # this repo produces those encodings any more.
 #
 # An empty option means "use the default", matching the Task variables: DEST
-# and SOURCE_HOST default to HOST, SSH_PORT to 22, TARGET_USER to ipreston
-# and REPO_MOUNT to /mnt/backups (/mnt/<otherEnv>-backups reads another
-# environment's repository).
+# and SOURCE_HOST default to HOST, SSH_PORT to 22 and TARGET_USER to
+# ipreston. REPO_MOUNT defaults to where the target mounts SOURCE_HOST's
+# backup share: /mnt/backups when both are in the same serverEnvironment,
+# /mnt/<sourceEnv>-backups otherwise (see resolve_repo_mount).
 #
 # Trust boundary: manifest values and operator arguments are validated here
 # with jq and reach the target only as jq `@sh`-quoted bash assignments
@@ -170,7 +171,42 @@ parse_args() {
   source_host=${source_host:-$host}
   ssh_port=${ssh_port:-22}
   target_user=${target_user:-ipreston}
-  repo_mount=${repo_mount:-/mnt/backups}
+}
+
+# Prints a flake host's hostSpec.serverEnvironment (dev or prod), or stops:
+# a host that does not evaluate, or is not a server, has no backup share.
+server_env() { # flake-host
+  local env
+  if ! env=$(nix eval --json ".#nixosConfigurations.$1._module.specialArgs.hostSpec.serverEnvironment" |
+    jq -r 'if . == "dev" or . == "prod" then . else empty end') || [ -z "$env" ]; then
+    die "recovery.sh: cannot derive the repo mount: $1 is not a flake host with a dev or prod hostSpec.serverEnvironment. SOURCE_HOST and MANIFEST_HOST (default HOST) must name flake server hosts, or pass REPO_MOUNT."
+  fi
+  printf '%s\n' "$env"
+}
+
+# An empty --repo-mount becomes the mount through which the target reads
+# SOURCE_HOST's repository. Each server mounts its own environment's backup
+# share at /mnt/backups and the other environment's at
+# /mnt/<otherEnv>-backups (modules/system/nfsclient.nix), so a
+# cross-environment source (prod -> dev) is read through the cross-mount
+# (#1143). The target is named by its flake configuration (the manifest
+# host), never by DEST, which may be an IP. An in-place restore (SOURCE_HOST
+# is HOST or the manifest host) needs no evaluation, and an explicit
+# --repo-mount always wins.
+resolve_repo_mount() { # target-flake-host
+  local src_env target_env
+  [ -z "$repo_mount" ] || return 0
+  if [ "$source_host" = "$host" ] || [ "$source_host" = "$1" ]; then
+    repo_mount=/mnt/backups
+    return
+  fi
+  src_env=$(server_env "$source_host") || exit
+  target_env=$(server_env "$1") || exit
+  if [ "$src_env" = "$target_env" ]; then
+    repo_mount=/mnt/backups
+  else
+    repo_mount=/mnt/$src_env-backups
+  fi
 }
 
 # Leaves manifest_file naming a readable file holding the manifest JSON.
@@ -379,11 +415,13 @@ shift
 case "$mode" in
   app)
     parse_args "$@"
+    resolve_repo_mount "${manifest_host:-$host}"
     load_manifest
     run_one
     ;;
   all)
     parse_args "$@"
+    resolve_repo_mount "${manifest_host:-$host}"
     load_manifest
     run_all
     ;;
@@ -392,6 +430,7 @@ case "$mode" in
     template_kind=$1
     shift
     parse_args "$@"
+    resolve_repo_mount "$host"
     run_template "$template_kind"
     ;;
   *) usage ;;

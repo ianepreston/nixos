@@ -141,7 +141,12 @@ esac
             text=True,
         )
         self.output = result.stdout + result.stderr
-        self.calls = self.trace.read_text().splitlines()
+        calls = self.trace.read_text().splitlines()
+        # check_repo (#1143) opens the repository before anything stops;
+        # this matrix is about what follows it.
+        self.assertTrue(calls, self.output)
+        self.assertRegex(calls[0], r"^restic .* --no-lock cat config$")
+        self.calls = calls[1:]
         return result.returncode
 
     def assert_no_restore_or_start(self):
