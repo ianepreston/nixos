@@ -10,11 +10,11 @@
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
     import-tree.url = "github:vic/import-tree";
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    nixpkgs-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
+    nixpkgs-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.11";
     # nix-darwin asserts its release matches the nixpkgs it follows. Keep this
     # line directly under nixpkgs-darwin: one Renovate match spans both and
-    # moves them together, gated on the nixpkgs-darwin branch existing.
-    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
+    # moves them together, gated on the nixpkgs release branch existing.
+    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs-darwin";
     # The next two are for pinning to stable vs unstable regardless of what the above is set to
     # This is particularly useful when an upcoming stable release is in beta because you can effectively

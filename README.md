@@ -44,7 +44,7 @@ Where each kind of documentation lives, and who owns it, is set out in the
 
 ## Requirements
 
-- Flake inputs track NixOS / nix-darwin 26.05 and Home-Manager release-26.05
+- Flake inputs track NixOS / nix-darwin 26.11 and Home-Manager release-26.11
   (see `flake.nix`)
 - For secrets: access to the private `nix-secrets` repo via SSH
 - Patience

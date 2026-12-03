@@ -12,6 +12,16 @@ let
   keyFile = "${cfg.dataDirectory}/api-key";
   cacheDirectory = "${cfg.dataDirectory}/models";
   runner = pkgs.writers.writePython3 "llama-cpp-local" { } (builtins.readFile ./serve.py);
+  # The 1.0.0 test snapshot predates a Qwen metadata change. Keep all tests
+  # enabled with the upstream fix; it drops automatically on the next version.
+  # https://github.com/ggml-org/llama.cpp/pull/32845
+  llamaPackage =
+    if pkgs.llama-cpp.version == "1.0.0" then
+      pkgs.llama-cpp.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./qwen-quant-snapshot.patch ];
+      })
+    else
+      pkgs.llama-cpp;
   piProvider = {
     baseUrl = cfg.operator.baseUrl;
     api = "openai-completions";
@@ -97,7 +107,7 @@ in
         "--key-file"
         keyFile
         "--"
-        "${pkgs.llama-cpp}/bin/llama-server"
+        "${llamaPackage}/bin/llama-server"
         "--host"
         cfg.listenAddress
         "--port"
