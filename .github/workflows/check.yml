@@ -5,8 +5,9 @@ name: check
 # action repo can repoint it at new code that then executes here — on the
 # self-hosted runner, with NIX_SECRETS_DEPLOY_KEY loaded into the agent — with
 # no merge on our side. A SHA can't move, so an upstream change only reaches
-# us through a Renovate PR, which renovate.json holds for `minimumReleaseAge`
-# (7 days) and, for same-tag digest moves, keeps off the auto-merge path.
+# us through a Renovate PR. That bump is taken immediately (there is no release
+# age delay), and patch bumps auto-merge after CI; pinning prevents silent
+# repointing, not a malicious new release.
 #
 # The self-hosted `nixos` runner already has Nix, so the jobs below don't
 # install it. nix-installer-action detected this and short-circuited

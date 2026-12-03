@@ -682,12 +682,9 @@ _: {
               # used everywhere else in this repo, rather than the digest-of-`latest`
               # pin this line used to carry.
               #
-              # Cost of the move, accepted deliberately: renovate cannot read a
-              # per-tag publish time from ghcr.io, so per the `timestamp-optional`
-              # rule in renovate.json this image no longer serves the 7-day
-              # minimumReleaseAge cooldown that Docker Hub images get — updates land
-              # unaged. Tolerable here because the container self-updates the game
-              # on its own UPDATE_CRON anyway, so the image tag is only the wrapper.
+              # Tolerable that updates land as soon as Renovate sees them: the
+              # container self-updates the game on its own UPDATE_CRON anyway, so
+              # the image tag is only the wrapper.
               # renovate: datasource=docker depName=ghcr.io/community-valheim-tools/valheim-server
               image = "ghcr.io/community-valheim-tools/valheim-server:1.4.1@sha256:f34d67ba8023e343b10ffda0144759a8c8d986f276510460315a01051bed8a6d";
               volumes = [
