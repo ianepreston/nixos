@@ -181,15 +181,15 @@
     },
     {
       "customType": "regex",
-      "description": "Update the nixpkgs Darwin release channel in flake.nix, and nix-darwin with it. nix-darwin asserts that its release matches the nixpkgs it follows (nixpkgs-darwin), so tracking the two separately proposed nix-darwin-26.11 while nixpkgs-26.11-darwin did not exist yet (#1161). The match spans from the nixpkgs-darwin url line to the nix-darwin url line kept just below it, and autoReplaceGlobalMatch (default true) rewrites the one captured version in both: nix-darwin moves only once the nixpkgs-darwin branch exists, in the same commit. The comment lines between them must not contain a version number, or it would be rewritten too.",
+      "description": "Update nix-darwin and its nixpkgs release channel together. The upstream nix-darwin flake follows nixpkgs-<release>, not nixpkgs-<release>-darwin; waiting for the latter held back 26.11 (#1170). The match spans both adjacent URLs, and autoReplaceGlobalMatch rewrites the captured version in both. The lookup checks only the nixpkgs ref: if nix-darwin's matching ref does not exist yet, the lock workflow fails and the PR must not be merged. The comment lines between the URLs must not contain a version number, or it would be rewritten too.",
       "managerFilePatterns": ["/^flake\\.nix$/"],
       "matchStrings": [
-        "nixpkgs-darwin\\.url\\s*=\\s*\"github:NixOS/nixpkgs/nixpkgs-(?<currentValue>\\d{2}\\.(?:05|11))-darwin\";(?:[^\\n]*\\n){1,5}?\\s*nix-darwin\\.url\\s*=\\s*\"github:nix-darwin/nix-darwin/nix-darwin-\\d{2}\\.(?:05|11)\""
+        "nixpkgs-darwin\\.url\\s*=\\s*\"github:NixOS/nixpkgs/nixpkgs-(?<currentValue>\\d{2}\\.(?:05|11))\";(?:[^\\n]*\\n){1,5}?\\s*nix-darwin\\.url\\s*=\\s*\"github:nix-darwin/nix-darwin/nix-darwin-\\d{2}\\.(?:05|11)\""
       ],
       "depNameTemplate": "nixpkgs-darwin",
       "packageNameTemplate": "https://github.com/NixOS/nixpkgs",
       "datasourceTemplate": "git-refs",
-      "extractVersionTemplate": "^nixpkgs-(?<version>\\d{2}\\.(?:05|11))-darwin$",
+      "extractVersionTemplate": "^nixpkgs-(?<version>\\d{2}\\.(?:05|11))$",
       "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)$"
     },
     {

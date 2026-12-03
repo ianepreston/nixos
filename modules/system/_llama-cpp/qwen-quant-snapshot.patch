@@ -1,0 +1,2526 @@
+--- a/tests/snapshots/qwen3.6-27b.schema
++++ b/tests/snapshots/qwen3.6-27b.schema
+@@ -1 +1 @@
+-# Model: Qwen3.5-27B
++# Model: Qwen3.6-27B
+@@ -24 +24 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -26 +26 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -28 +28 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -33 +33 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -35 +35 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -37 +37 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -42 +42 @@
+-blk.8.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
+@@ -44 +44 @@
+-blk.9.attn_qkv.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
+@@ -46 +46 @@
+-blk.10.attn_qkv.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -51 +51 @@
+-blk.12.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
+@@ -53 +53 @@
+-blk.13.attn_qkv.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
+@@ -55 +55 @@
+-blk.14.attn_qkv.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -60 +60 @@
+-blk.16.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
+@@ -62 +62 @@
+-blk.17.attn_qkv.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
+@@ -64 +64 @@
+-blk.18.attn_qkv.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -69 +69 @@
+-blk.20.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
+@@ -71 +71 @@
+-blk.21.attn_qkv.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
+@@ -73 +73 @@
+-blk.22.attn_qkv.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -78 +78 @@
+-blk.24.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
+@@ -80 +80 @@
+-blk.25.attn_qkv.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
+@@ -82 +82 @@
+-blk.26.attn_qkv.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -87 +87 @@
+-blk.28.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
+@@ -89 +89 @@
+-blk.29.attn_qkv.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
+@@ -91 +91 @@
+-blk.30.attn_qkv.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -96 +96 @@
+-blk.32.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
+@@ -98 +98 @@
+-blk.33.attn_qkv.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
+@@ -100 +100 @@
+-blk.34.attn_qkv.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -105 +105 @@
+-blk.36.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
+@@ -107 +107 @@
+-blk.37.attn_qkv.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
+@@ -109 +109 @@
+-blk.38.attn_qkv.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -114 +114 @@
+-blk.40.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
+@@ -116 +116 @@
+-blk.41.attn_qkv.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
+@@ -118 +118 @@
+-blk.42.attn_qkv.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -123 +123 @@
+-blk.44.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
+@@ -125 +125 @@
+-blk.45.attn_qkv.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
+@@ -127 +127 @@
+-blk.46.attn_qkv.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -132 +132 @@
+-blk.48.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
+@@ -134 +134 @@
+-blk.49.attn_qkv.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
+@@ -136 +136 @@
+-blk.50.attn_qkv.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -141 +141 @@
+-blk.52.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
+@@ -143 +143 @@
+-blk.53.attn_qkv.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
+@@ -145 +145 @@
+-blk.54.attn_qkv.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -150 +150 @@
+-blk.56.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
+@@ -152 +152 @@
+-blk.57.attn_qkv.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
+@@ -154 +154 @@
+-blk.58.attn_qkv.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -159 +159 @@
+-blk.60.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
+@@ -161 +161 @@
+-blk.61.attn_qkv.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
+@@ -163 +163 @@
+-blk.62.attn_qkv.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -174 +174 @@
+-blk.0.attn_qkv.weight q5_K
++blk.0.attn_qkv_gate.weight q5_K
+@@ -176 +176 @@
+-blk.1.attn_qkv.weight q5_K
++blk.1.attn_qkv_gate.weight q5_K
+@@ -178 +178 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -183 +183 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -185 +185 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -187 +187 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -192 +192 @@
+-blk.8.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
+@@ -194 +194 @@
+-blk.9.attn_qkv.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
+@@ -196 +196 @@
+-blk.10.attn_qkv.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -201 +201 @@
+-blk.12.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
+@@ -203 +203 @@
+-blk.13.attn_qkv.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
+@@ -205 +205 @@
+-blk.14.attn_qkv.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -210 +210 @@
+-blk.16.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
+@@ -212 +212 @@
+-blk.17.attn_qkv.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
+@@ -214 +214 @@
+-blk.18.attn_qkv.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -219 +219 @@
+-blk.20.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
+@@ -221 +221 @@
+-blk.21.attn_qkv.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
+@@ -223 +223 @@
+-blk.22.attn_qkv.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -228 +228 @@
+-blk.24.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
+@@ -230 +230 @@
+-blk.25.attn_qkv.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
+@@ -232 +232 @@
+-blk.26.attn_qkv.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -237 +237 @@
+-blk.28.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
+@@ -239 +239 @@
+-blk.29.attn_qkv.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
+@@ -241 +241 @@
+-blk.30.attn_qkv.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -246 +246 @@
+-blk.32.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
+@@ -248 +248 @@
+-blk.33.attn_qkv.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
+@@ -250 +250 @@
+-blk.34.attn_qkv.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -255 +255 @@
+-blk.36.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
+@@ -257 +257 @@
+-blk.37.attn_qkv.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
+@@ -259 +259 @@
+-blk.38.attn_qkv.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -264 +264 @@
+-blk.40.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
+@@ -266 +266 @@
+-blk.41.attn_qkv.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
+@@ -268 +268 @@
+-blk.42.attn_qkv.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -273 +273 @@
+-blk.44.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
+@@ -275 +275 @@
+-blk.45.attn_qkv.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
+@@ -277 +277 @@
+-blk.46.attn_qkv.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -282 +282 @@
+-blk.48.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
+@@ -284 +284 @@
+-blk.49.attn_qkv.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
+@@ -286 +286 @@
+-blk.50.attn_qkv.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -291 +291 @@
+-blk.52.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
+@@ -293 +293 @@
+-blk.53.attn_qkv.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
+@@ -295 +295 @@
+-blk.54.attn_qkv.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -300 +300 @@
+-blk.56.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
+@@ -302 +302 @@
+-blk.57.attn_qkv.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
+@@ -304 +304 @@
+-blk.58.attn_qkv.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -309 +309 @@
+-blk.60.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
+@@ -311 +311 @@
+-blk.61.attn_qkv.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
+@@ -313 +313 @@
+-blk.62.attn_qkv.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -321 +321 @@
+-blk.0.attn_qkv.weight q5_K
++blk.0.attn_qkv_gate.weight q5_K
+@@ -323 +323 @@
+-blk.1.attn_qkv.weight q5_K
++blk.1.attn_qkv_gate.weight q5_K
+@@ -325 +325 @@
+-blk.2.attn_qkv.weight q5_K
++blk.2.attn_qkv_gate.weight q5_K
+@@ -330 +330 @@
+-blk.4.attn_qkv.weight q5_K
++blk.4.attn_qkv_gate.weight q5_K
+@@ -332 +332 @@
+-blk.5.attn_qkv.weight q5_K
++blk.5.attn_qkv_gate.weight q5_K
+@@ -334 +334 @@
+-blk.6.attn_qkv.weight q5_K
++blk.6.attn_qkv_gate.weight q5_K
+@@ -339 +339 @@
+-blk.8.attn_qkv.weight q5_K
++blk.8.attn_qkv_gate.weight q5_K
+@@ -341 +341 @@
+-blk.9.attn_qkv.weight q5_K
++blk.9.attn_qkv_gate.weight q5_K
+@@ -343 +343 @@
+-blk.10.attn_qkv.weight q5_K
++blk.10.attn_qkv_gate.weight q5_K
+@@ -348 +348 @@
+-blk.12.attn_qkv.weight q5_K
++blk.12.attn_qkv_gate.weight q5_K
+@@ -350 +350 @@
+-blk.13.attn_qkv.weight q5_K
++blk.13.attn_qkv_gate.weight q5_K
+@@ -352 +352 @@
+-blk.14.attn_qkv.weight q5_K
++blk.14.attn_qkv_gate.weight q5_K
+@@ -357 +357 @@
+-blk.16.attn_qkv.weight q5_K
++blk.16.attn_qkv_gate.weight q5_K
+@@ -359 +359 @@
+-blk.17.attn_qkv.weight q5_K
++blk.17.attn_qkv_gate.weight q5_K
+@@ -361 +361 @@
+-blk.18.attn_qkv.weight q5_K
++blk.18.attn_qkv_gate.weight q5_K
+@@ -366 +366 @@
+-blk.20.attn_qkv.weight q5_K
++blk.20.attn_qkv_gate.weight q5_K
+@@ -368 +368 @@
+-blk.21.attn_qkv.weight q5_K
++blk.21.attn_qkv_gate.weight q5_K
+@@ -370 +370 @@
+-blk.22.attn_qkv.weight q5_K
++blk.22.attn_qkv_gate.weight q5_K
+@@ -375 +375 @@
+-blk.24.attn_qkv.weight q5_K
++blk.24.attn_qkv_gate.weight q5_K
+@@ -377 +377 @@
+-blk.25.attn_qkv.weight q5_K
++blk.25.attn_qkv_gate.weight q5_K
+@@ -379 +379 @@
+-blk.26.attn_qkv.weight q5_K
++blk.26.attn_qkv_gate.weight q5_K
+@@ -384 +384 @@
+-blk.28.attn_qkv.weight q5_K
++blk.28.attn_qkv_gate.weight q5_K
+@@ -386 +386 @@
+-blk.29.attn_qkv.weight q5_K
++blk.29.attn_qkv_gate.weight q5_K
+@@ -388 +388 @@
+-blk.30.attn_qkv.weight q5_K
++blk.30.attn_qkv_gate.weight q5_K
+@@ -393 +393 @@
+-blk.32.attn_qkv.weight q5_K
++blk.32.attn_qkv_gate.weight q5_K
+@@ -395 +395 @@
+-blk.33.attn_qkv.weight q5_K
++blk.33.attn_qkv_gate.weight q5_K
+@@ -397 +397 @@
+-blk.34.attn_qkv.weight q5_K
++blk.34.attn_qkv_gate.weight q5_K
+@@ -402 +402 @@
+-blk.36.attn_qkv.weight q5_K
++blk.36.attn_qkv_gate.weight q5_K
+@@ -404 +404 @@
+-blk.37.attn_qkv.weight q5_K
++blk.37.attn_qkv_gate.weight q5_K
+@@ -406 +406 @@
+-blk.38.attn_qkv.weight q5_K
++blk.38.attn_qkv_gate.weight q5_K
+@@ -411 +411 @@
+-blk.40.attn_qkv.weight q5_K
++blk.40.attn_qkv_gate.weight q5_K
+@@ -413 +413 @@
+-blk.41.attn_qkv.weight q5_K
++blk.41.attn_qkv_gate.weight q5_K
+@@ -415 +415 @@
+-blk.42.attn_qkv.weight q5_K
++blk.42.attn_qkv_gate.weight q5_K
+@@ -420 +420 @@
+-blk.44.attn_qkv.weight q5_K
++blk.44.attn_qkv_gate.weight q5_K
+@@ -422 +422 @@
+-blk.45.attn_qkv.weight q5_K
++blk.45.attn_qkv_gate.weight q5_K
+@@ -424 +424 @@
+-blk.46.attn_qkv.weight q5_K
++blk.46.attn_qkv_gate.weight q5_K
+@@ -429 +429 @@
+-blk.48.attn_qkv.weight q5_K
++blk.48.attn_qkv_gate.weight q5_K
+@@ -431 +431 @@
+-blk.49.attn_qkv.weight q5_K
++blk.49.attn_qkv_gate.weight q5_K
+@@ -433 +433 @@
+-blk.50.attn_qkv.weight q5_K
++blk.50.attn_qkv_gate.weight q5_K
+@@ -438 +438 @@
+-blk.52.attn_qkv.weight q5_K
++blk.52.attn_qkv_gate.weight q5_K
+@@ -440 +440 @@
+-blk.53.attn_qkv.weight q5_K
++blk.53.attn_qkv_gate.weight q5_K
+@@ -442 +442 @@
+-blk.54.attn_qkv.weight q5_K
++blk.54.attn_qkv_gate.weight q5_K
+@@ -447 +447 @@
+-blk.56.attn_qkv.weight q5_K
++blk.56.attn_qkv_gate.weight q5_K
+@@ -449 +449 @@
+-blk.57.attn_qkv.weight q5_K
++blk.57.attn_qkv_gate.weight q5_K
+@@ -451 +451 @@
+-blk.58.attn_qkv.weight q5_K
++blk.58.attn_qkv_gate.weight q5_K
+@@ -456 +456 @@
+-blk.60.attn_qkv.weight q5_K
++blk.60.attn_qkv_gate.weight q5_K
+@@ -458 +458 @@
+-blk.61.attn_qkv.weight q5_K
++blk.61.attn_qkv_gate.weight q5_K
+@@ -460 +460 @@
+-blk.62.attn_qkv.weight q5_K
++blk.62.attn_qkv_gate.weight q5_K
+@@ -468 +468 @@
+-blk.0.attn_qkv.weight q5_K
++blk.0.attn_qkv_gate.weight q5_K
+@@ -470 +470 @@
+-blk.1.attn_qkv.weight q5_K
++blk.1.attn_qkv_gate.weight q5_K
+@@ -472 +472 @@
+-blk.2.attn_qkv.weight q5_K
++blk.2.attn_qkv_gate.weight q5_K
+@@ -483 +483 @@
+-blk.0.attn_qkv.weight q6_K
++blk.0.attn_qkv_gate.weight q6_K
+@@ -485 +485 @@
+-blk.1.attn_qkv.weight q6_K
++blk.1.attn_qkv_gate.weight q6_K
+@@ -487 +487 @@
+-blk.2.attn_qkv.weight q6_K
++blk.2.attn_qkv_gate.weight q6_K
+@@ -491 +491 @@
+-blk.4.attn_qkv.weight q6_K
++blk.4.attn_qkv_gate.weight q6_K
+@@ -493 +493 @@
+-blk.5.attn_qkv.weight q6_K
++blk.5.attn_qkv_gate.weight q6_K
+@@ -495 +495 @@
+-blk.6.attn_qkv.weight q6_K
++blk.6.attn_qkv_gate.weight q6_K
+@@ -499 +499 @@
+-blk.10.attn_qkv.weight q6_K
++blk.10.attn_qkv_gate.weight q6_K
+@@ -501 +501 @@
+-blk.13.attn_qkv.weight q6_K
++blk.13.attn_qkv_gate.weight q6_K
+@@ -503 +503 @@
+-blk.16.attn_qkv.weight q6_K
++blk.16.attn_qkv_gate.weight q6_K
+@@ -507 +507 @@
+-blk.22.attn_qkv.weight q6_K
++blk.22.attn_qkv_gate.weight q6_K
+@@ -509 +509 @@
+-blk.25.attn_qkv.weight q6_K
++blk.25.attn_qkv_gate.weight q6_K
+@@ -511 +511 @@
+-blk.28.attn_qkv.weight q6_K
++blk.28.attn_qkv_gate.weight q6_K
+@@ -515 +515 @@
+-blk.34.attn_qkv.weight q6_K
++blk.34.attn_qkv_gate.weight q6_K
+@@ -517 +517 @@
+-blk.37.attn_qkv.weight q6_K
++blk.37.attn_qkv_gate.weight q6_K
+@@ -519 +519 @@
+-blk.40.attn_qkv.weight q6_K
++blk.40.attn_qkv_gate.weight q6_K
+@@ -523 +523 @@
+-blk.46.attn_qkv.weight q6_K
++blk.46.attn_qkv_gate.weight q6_K
+@@ -525 +525 @@
+-blk.49.attn_qkv.weight q6_K
++blk.49.attn_qkv_gate.weight q6_K
+@@ -527 +527 @@
+-blk.52.attn_qkv.weight q6_K
++blk.52.attn_qkv_gate.weight q6_K
+@@ -531 +531 @@
+-blk.56.attn_qkv.weight q6_K
++blk.56.attn_qkv_gate.weight q6_K
+@@ -533 +533 @@
+-blk.57.attn_qkv.weight q6_K
++blk.57.attn_qkv_gate.weight q6_K
+@@ -535 +535 @@
+-blk.58.attn_qkv.weight q6_K
++blk.58.attn_qkv_gate.weight q6_K
+@@ -539 +539 @@
+-blk.60.attn_qkv.weight q6_K
++blk.60.attn_qkv_gate.weight q6_K
+@@ -541 +541 @@
+-blk.61.attn_qkv.weight q6_K
++blk.61.attn_qkv_gate.weight q6_K
+@@ -543 +543 @@
+-blk.62.attn_qkv.weight q6_K
++blk.62.attn_qkv_gate.weight q6_K
+@@ -553 +553 @@
+-blk.0.attn_qkv.weight q6_K
++blk.0.attn_qkv_gate.weight q6_K
+@@ -555 +555 @@
+-blk.1.attn_qkv.weight q6_K
++blk.1.attn_qkv_gate.weight q6_K
+@@ -557 +557 @@
+-blk.2.attn_qkv.weight q6_K
++blk.2.attn_qkv_gate.weight q6_K
+@@ -561 +561 @@
+-blk.4.attn_qkv.weight q6_K
++blk.4.attn_qkv_gate.weight q6_K
+@@ -563 +563 @@
+-blk.5.attn_qkv.weight q6_K
++blk.5.attn_qkv_gate.weight q6_K
+@@ -565 +565 @@
+-blk.6.attn_qkv.weight q6_K
++blk.6.attn_qkv_gate.weight q6_K
+@@ -569 +569 @@
+-blk.10.attn_qkv.weight q6_K
++blk.10.attn_qkv_gate.weight q6_K
+@@ -571 +571 @@
+-blk.13.attn_qkv.weight q6_K
++blk.13.attn_qkv_gate.weight q6_K
+@@ -573 +573 @@
+-blk.16.attn_qkv.weight q6_K
++blk.16.attn_qkv_gate.weight q6_K
+@@ -577 +577 @@
+-blk.22.attn_qkv.weight q6_K
++blk.22.attn_qkv_gate.weight q6_K
+@@ -579 +579 @@
+-blk.25.attn_qkv.weight q6_K
++blk.25.attn_qkv_gate.weight q6_K
+@@ -581 +581 @@
+-blk.28.attn_qkv.weight q6_K
++blk.28.attn_qkv_gate.weight q6_K
+@@ -585 +585 @@
+-blk.34.attn_qkv.weight q6_K
++blk.34.attn_qkv_gate.weight q6_K
+@@ -587 +587 @@
+-blk.37.attn_qkv.weight q6_K
++blk.37.attn_qkv_gate.weight q6_K
+@@ -589 +589 @@
+-blk.40.attn_qkv.weight q6_K
++blk.40.attn_qkv_gate.weight q6_K
+@@ -593 +593 @@
+-blk.46.attn_qkv.weight q6_K
++blk.46.attn_qkv_gate.weight q6_K
+@@ -595 +595 @@
+-blk.49.attn_qkv.weight q6_K
++blk.49.attn_qkv_gate.weight q6_K
+@@ -597 +597 @@
+-blk.52.attn_qkv.weight q6_K
++blk.52.attn_qkv_gate.weight q6_K
+@@ -601 +601 @@
+-blk.56.attn_qkv.weight q6_K
++blk.56.attn_qkv_gate.weight q6_K
+@@ -603 +603 @@
+-blk.57.attn_qkv.weight q6_K
++blk.57.attn_qkv_gate.weight q6_K
+@@ -605 +605 @@
+-blk.58.attn_qkv.weight q6_K
++blk.58.attn_qkv_gate.weight q6_K
+@@ -609 +609 @@
+-blk.60.attn_qkv.weight q6_K
++blk.60.attn_qkv_gate.weight q6_K
+@@ -611 +611 @@
+-blk.61.attn_qkv.weight q6_K
++blk.61.attn_qkv_gate.weight q6_K
+@@ -613 +613 @@
+-blk.62.attn_qkv.weight q6_K
++blk.62.attn_qkv_gate.weight q6_K
+@@ -623 +623 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -625 +625 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -627 +627 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -631 +631 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -633 +633 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -635 +635 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -639,3 +639,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -643,3 +643,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -647,3 +647,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -651,3 +651,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -655,3 +655,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -659,3 +659,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -663,3 +663,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -667,3 +667,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -671,3 +671,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -675,3 +675,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -679,3 +679,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -683,3 +683,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -687,3 +687,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -691,3 +691,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -699 +699 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -701 +701 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -703 +703 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -707 +707 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -709 +709 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -711 +711 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -715,3 +715,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -719,3 +719,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -723,3 +723,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -727,3 +727,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -731,3 +731,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -735,3 +735,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -739,3 +739,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -743,3 +743,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -747,3 +747,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -751,3 +751,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -755,3 +755,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -759,3 +759,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -763,3 +763,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -767,3 +767,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -774 +774 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -776 +776 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -778 +778 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -782 +782 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -784 +784 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -786 +786 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -790,3 +790,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -794,3 +794,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -798,3 +798,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -802,3 +802,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -806,3 +806,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -810,3 +810,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -814,3 +814,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -818,3 +818,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -822,3 +822,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -826,3 +826,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -830,3 +830,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -834,3 +834,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -838,3 +838,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -842,3 +842,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -849,3 +849,3 @@
+-blk.0.attn_qkv.weight q4_K
+-blk.1.attn_qkv.weight q4_K
+-blk.2.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -855,3 +855,3 @@
+-blk.4.attn_qkv.weight q4_K
+-blk.5.attn_qkv.weight q4_K
+-blk.6.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -861 +861 @@
+-blk.8.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
+@@ -864 +864 @@
+-blk.9.attn_qkv.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
+@@ -867 +867 @@
+-blk.10.attn_qkv.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -875 +875 @@
+-blk.12.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
+@@ -878 +878 @@
+-blk.13.attn_qkv.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
+@@ -881 +881 @@
+-blk.14.attn_qkv.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -889 +889 @@
+-blk.16.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
+@@ -892 +892 @@
+-blk.17.attn_qkv.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
+@@ -895 +895 @@
+-blk.18.attn_qkv.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -903 +903 @@
+-blk.20.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
+@@ -906 +906 @@
+-blk.21.attn_qkv.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
+@@ -909 +909 @@
+-blk.22.attn_qkv.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -917 +917 @@
+-blk.24.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
+@@ -920 +920 @@
+-blk.25.attn_qkv.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
+@@ -923 +923 @@
+-blk.26.attn_qkv.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -931 +931 @@
+-blk.28.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
+@@ -934 +934 @@
+-blk.29.attn_qkv.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
+@@ -937 +937 @@
+-blk.30.attn_qkv.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -945 +945 @@
+-blk.32.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
+@@ -948 +948 @@
+-blk.33.attn_qkv.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
+@@ -951 +951 @@
+-blk.34.attn_qkv.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -959 +959 @@
+-blk.36.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
+@@ -962 +962 @@
+-blk.37.attn_qkv.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
+@@ -965 +965 @@
+-blk.38.attn_qkv.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -973 +973 @@
+-blk.40.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
+@@ -976 +976 @@
+-blk.41.attn_qkv.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
+@@ -979 +979 @@
+-blk.42.attn_qkv.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -987 +987 @@
+-blk.44.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
+@@ -990 +990 @@
+-blk.45.attn_qkv.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
+@@ -993 +993 @@
+-blk.46.attn_qkv.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1001 +1001 @@
+-blk.48.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
+@@ -1004 +1004 @@
+-blk.49.attn_qkv.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
+@@ -1007 +1007 @@
+-blk.50.attn_qkv.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1015 +1015 @@
+-blk.52.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
+@@ -1018 +1018 @@
+-blk.53.attn_qkv.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
+@@ -1021 +1021 @@
+-blk.54.attn_qkv.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1029,3 +1029,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1035,3 +1035,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1045 +1045 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -1047 +1047 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -1049 +1049 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1056 +1056 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -1058 +1058 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -1060 +1060 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1067 +1067 @@
+-blk.8.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
+@@ -1069 +1069 @@
+-blk.9.attn_qkv.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
+@@ -1071 +1071 @@
+-blk.10.attn_qkv.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1078 +1078 @@
+-blk.12.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
+@@ -1080 +1080 @@
+-blk.13.attn_qkv.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
+@@ -1082 +1082 @@
+-blk.14.attn_qkv.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1089 +1089 @@
+-blk.16.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
+@@ -1091 +1091 @@
+-blk.17.attn_qkv.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
+@@ -1093 +1093 @@
+-blk.18.attn_qkv.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1100 +1100 @@
+-blk.20.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
+@@ -1102 +1102 @@
+-blk.21.attn_qkv.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
+@@ -1104 +1104 @@
+-blk.22.attn_qkv.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1111 +1111 @@
+-blk.24.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
+@@ -1113 +1113 @@
+-blk.25.attn_qkv.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
+@@ -1115 +1115 @@
+-blk.26.attn_qkv.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1122 +1122 @@
+-blk.28.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
+@@ -1124 +1124 @@
+-blk.29.attn_qkv.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
+@@ -1126 +1126 @@
+-blk.30.attn_qkv.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1133 +1133 @@
+-blk.32.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
+@@ -1135 +1135 @@
+-blk.33.attn_qkv.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
+@@ -1137 +1137 @@
+-blk.34.attn_qkv.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1144 +1144 @@
+-blk.36.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
+@@ -1146 +1146 @@
+-blk.37.attn_qkv.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
+@@ -1148 +1148 @@
+-blk.38.attn_qkv.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1155 +1155 @@
+-blk.40.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
+@@ -1157 +1157 @@
+-blk.41.attn_qkv.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
+@@ -1159 +1159 @@
+-blk.42.attn_qkv.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1166 +1166 @@
+-blk.44.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
+@@ -1168 +1168 @@
+-blk.45.attn_qkv.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
+@@ -1170 +1170 @@
+-blk.46.attn_qkv.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1177 +1177 @@
+-blk.48.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
+@@ -1179 +1179 @@
+-blk.49.attn_qkv.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
+@@ -1181 +1181 @@
+-blk.50.attn_qkv.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1188 +1188 @@
+-blk.52.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
+@@ -1190 +1190 @@
+-blk.53.attn_qkv.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
+@@ -1192 +1192 @@
+-blk.54.attn_qkv.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1199 +1199 @@
+-blk.56.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
+@@ -1201 +1201 @@
+-blk.57.attn_qkv.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
+@@ -1203 +1203 @@
+-blk.58.attn_qkv.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1210 +1210 @@
+-blk.60.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
+@@ -1212 +1212 @@
+-blk.61.attn_qkv.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
+@@ -1214 +1214 @@
+-blk.62.attn_qkv.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1225 +1225 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -1227 +1227 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -1229 +1229 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1234 +1234 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -1236 +1236 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -1238 +1238 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1243,3 +1243,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1248,3 +1248,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1253,3 +1253,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1258,3 +1258,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1263,3 +1263,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1268,3 +1268,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1273,3 +1273,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1278,3 +1278,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1283,3 +1283,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1288,3 +1288,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1293,3 +1293,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1298,3 +1298,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1303,3 +1303,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1308,3 +1308,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1316 +1316 @@
+-blk.0.attn_qkv.weight q5_K
++blk.0.attn_qkv_gate.weight q5_K
+@@ -1318 +1318 @@
+-blk.1.attn_qkv.weight q5_K
++blk.1.attn_qkv_gate.weight q5_K
+@@ -1320 +1320 @@
+-blk.2.attn_qkv.weight q5_K
++blk.2.attn_qkv_gate.weight q5_K
+@@ -1324 +1324 @@
+-blk.4.attn_qkv.weight q5_K
++blk.4.attn_qkv_gate.weight q5_K
+@@ -1326 +1326 @@
+-blk.5.attn_qkv.weight q5_K
++blk.5.attn_qkv_gate.weight q5_K
+@@ -1328 +1328 @@
+-blk.6.attn_qkv.weight q5_K
++blk.6.attn_qkv_gate.weight q5_K
+@@ -1332,3 +1332,3 @@
+-blk.8.attn_qkv.weight q5_K
+-blk.9.attn_qkv.weight q5_K
+-blk.10.attn_qkv.weight q5_K
++blk.8.attn_qkv_gate.weight q5_K
++blk.9.attn_qkv_gate.weight q5_K
++blk.10.attn_qkv_gate.weight q5_K
+@@ -1336,3 +1336,3 @@
+-blk.12.attn_qkv.weight q5_K
+-blk.13.attn_qkv.weight q5_K
+-blk.14.attn_qkv.weight q5_K
++blk.12.attn_qkv_gate.weight q5_K
++blk.13.attn_qkv_gate.weight q5_K
++blk.14.attn_qkv_gate.weight q5_K
+@@ -1340,3 +1340,3 @@
+-blk.16.attn_qkv.weight q5_K
+-blk.17.attn_qkv.weight q5_K
+-blk.18.attn_qkv.weight q5_K
++blk.16.attn_qkv_gate.weight q5_K
++blk.17.attn_qkv_gate.weight q5_K
++blk.18.attn_qkv_gate.weight q5_K
+@@ -1344,3 +1344,3 @@
+-blk.20.attn_qkv.weight q5_K
+-blk.21.attn_qkv.weight q5_K
+-blk.22.attn_qkv.weight q5_K
++blk.20.attn_qkv_gate.weight q5_K
++blk.21.attn_qkv_gate.weight q5_K
++blk.22.attn_qkv_gate.weight q5_K
+@@ -1348,3 +1348,3 @@
+-blk.24.attn_qkv.weight q5_K
+-blk.25.attn_qkv.weight q5_K
+-blk.26.attn_qkv.weight q5_K
++blk.24.attn_qkv_gate.weight q5_K
++blk.25.attn_qkv_gate.weight q5_K
++blk.26.attn_qkv_gate.weight q5_K
+@@ -1352,3 +1352,3 @@
+-blk.28.attn_qkv.weight q5_K
+-blk.29.attn_qkv.weight q5_K
+-blk.30.attn_qkv.weight q5_K
++blk.28.attn_qkv_gate.weight q5_K
++blk.29.attn_qkv_gate.weight q5_K
++blk.30.attn_qkv_gate.weight q5_K
+@@ -1356,3 +1356,3 @@
+-blk.32.attn_qkv.weight q5_K
+-blk.33.attn_qkv.weight q5_K
+-blk.34.attn_qkv.weight q5_K
++blk.32.attn_qkv_gate.weight q5_K
++blk.33.attn_qkv_gate.weight q5_K
++blk.34.attn_qkv_gate.weight q5_K
+@@ -1360,3 +1360,3 @@
+-blk.36.attn_qkv.weight q5_K
+-blk.37.attn_qkv.weight q5_K
+-blk.38.attn_qkv.weight q5_K
++blk.36.attn_qkv_gate.weight q5_K
++blk.37.attn_qkv_gate.weight q5_K
++blk.38.attn_qkv_gate.weight q5_K
+@@ -1364,3 +1364,3 @@
+-blk.40.attn_qkv.weight q5_K
+-blk.41.attn_qkv.weight q5_K
+-blk.42.attn_qkv.weight q5_K
++blk.40.attn_qkv_gate.weight q5_K
++blk.41.attn_qkv_gate.weight q5_K
++blk.42.attn_qkv_gate.weight q5_K
+@@ -1368,3 +1368,3 @@
+-blk.44.attn_qkv.weight q5_K
+-blk.45.attn_qkv.weight q5_K
+-blk.46.attn_qkv.weight q5_K
++blk.44.attn_qkv_gate.weight q5_K
++blk.45.attn_qkv_gate.weight q5_K
++blk.46.attn_qkv_gate.weight q5_K
+@@ -1372,3 +1372,3 @@
+-blk.48.attn_qkv.weight q5_K
+-blk.49.attn_qkv.weight q5_K
+-blk.50.attn_qkv.weight q5_K
++blk.48.attn_qkv_gate.weight q5_K
++blk.49.attn_qkv_gate.weight q5_K
++blk.50.attn_qkv_gate.weight q5_K
+@@ -1376,3 +1376,3 @@
+-blk.52.attn_qkv.weight q5_K
+-blk.53.attn_qkv.weight q5_K
+-blk.54.attn_qkv.weight q5_K
++blk.52.attn_qkv_gate.weight q5_K
++blk.53.attn_qkv_gate.weight q5_K
++blk.54.attn_qkv_gate.weight q5_K
+@@ -1380,3 +1380,3 @@
+-blk.56.attn_qkv.weight q5_K
+-blk.57.attn_qkv.weight q5_K
+-blk.58.attn_qkv.weight q5_K
++blk.56.attn_qkv_gate.weight q5_K
++blk.57.attn_qkv_gate.weight q5_K
++blk.58.attn_qkv_gate.weight q5_K
+@@ -1384,3 +1384,3 @@
+-blk.60.attn_qkv.weight q5_K
+-blk.61.attn_qkv.weight q5_K
+-blk.62.attn_qkv.weight q5_K
++blk.60.attn_qkv_gate.weight q5_K
++blk.61.attn_qkv_gate.weight q5_K
++blk.62.attn_qkv_gate.weight q5_K
+@@ -1391,3 +1391,3 @@
+-blk.0.attn_qkv.weight q4_K
+-blk.1.attn_qkv.weight q4_K
+-blk.2.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1395,3 +1395,3 @@
+-blk.4.attn_qkv.weight q4_K
+-blk.5.attn_qkv.weight q4_K
+-blk.6.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1399,3 +1399,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1403,3 +1403,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1407,3 +1407,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1411,3 +1411,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1415,3 +1415,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1419,3 +1419,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1423,3 +1423,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1427,3 +1427,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1431,3 +1431,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1435,3 +1435,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1439,3 +1439,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1443,3 +1443,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1447,3 +1447,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1451,3 +1451,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1458 +1458 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -1460 +1460 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -1462 +1462 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1467 +1467 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -1469 +1469 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -1471 +1471 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1476,3 +1476,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1481,3 +1481,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1486,3 +1486,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1491,3 +1491,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1496,3 +1496,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1501,3 +1501,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1506,3 +1506,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1511,3 +1511,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1516,3 +1516,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1521,3 +1521,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1526,3 +1526,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1531,3 +1531,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1536,3 +1536,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1541,3 +1541,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1550 +1550 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -1552 +1552 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -1554 +1554 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1559 +1559 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -1561 +1561 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -1563 +1563 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1568,3 +1568,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1573,3 +1573,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1578,3 +1578,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1583,3 +1583,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1588,3 +1588,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1593,3 +1593,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1598,3 +1598,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1603,3 +1603,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1608,3 +1608,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1613,3 +1613,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1618,3 +1618,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1623,3 +1623,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1628,3 +1628,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1633,3 +1633,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1642 +1642 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -1644 +1644 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -1646 +1646 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1651 +1651 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -1653 +1653 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -1655 +1655 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1660,3 +1660,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1665,3 +1665,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1670,3 +1670,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1675,3 +1675,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1680,3 +1680,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1685,3 +1685,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1690,3 +1690,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1695,3 +1695,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1700,3 +1700,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1705,3 +1705,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1710,3 +1710,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1715,3 +1715,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1720,3 +1720,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1725,3 +1725,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1733 +1733 @@
+-blk.0.attn_qkv.weight q5_K
++blk.0.attn_qkv_gate.weight q5_K
+@@ -1735 +1735 @@
+-blk.1.attn_qkv.weight q5_K
++blk.1.attn_qkv_gate.weight q5_K
+@@ -1737 +1737 @@
+-blk.2.attn_qkv.weight q5_K
++blk.2.attn_qkv_gate.weight q5_K
+@@ -1741 +1741 @@
+-blk.4.attn_qkv.weight q5_K
++blk.4.attn_qkv_gate.weight q5_K
+@@ -1743 +1743 @@
+-blk.5.attn_qkv.weight q5_K
++blk.5.attn_qkv_gate.weight q5_K
+@@ -1745 +1745 @@
+-blk.6.attn_qkv.weight q5_K
++blk.6.attn_qkv_gate.weight q5_K
+@@ -1749,3 +1749,3 @@
+-blk.8.attn_qkv.weight q5_K
+-blk.9.attn_qkv.weight q5_K
+-blk.10.attn_qkv.weight q5_K
++blk.8.attn_qkv_gate.weight q5_K
++blk.9.attn_qkv_gate.weight q5_K
++blk.10.attn_qkv_gate.weight q5_K
+@@ -1753,3 +1753,3 @@
+-blk.12.attn_qkv.weight q5_K
+-blk.13.attn_qkv.weight q5_K
+-blk.14.attn_qkv.weight q5_K
++blk.12.attn_qkv_gate.weight q5_K
++blk.13.attn_qkv_gate.weight q5_K
++blk.14.attn_qkv_gate.weight q5_K
+@@ -1757,3 +1757,3 @@
+-blk.16.attn_qkv.weight q5_K
+-blk.17.attn_qkv.weight q5_K
+-blk.18.attn_qkv.weight q5_K
++blk.16.attn_qkv_gate.weight q5_K
++blk.17.attn_qkv_gate.weight q5_K
++blk.18.attn_qkv_gate.weight q5_K
+@@ -1761,3 +1761,3 @@
+-blk.20.attn_qkv.weight q5_K
+-blk.21.attn_qkv.weight q5_K
+-blk.22.attn_qkv.weight q5_K
++blk.20.attn_qkv_gate.weight q5_K
++blk.21.attn_qkv_gate.weight q5_K
++blk.22.attn_qkv_gate.weight q5_K
+@@ -1765,3 +1765,3 @@
+-blk.24.attn_qkv.weight q5_K
+-blk.25.attn_qkv.weight q5_K
+-blk.26.attn_qkv.weight q5_K
++blk.24.attn_qkv_gate.weight q5_K
++blk.25.attn_qkv_gate.weight q5_K
++blk.26.attn_qkv_gate.weight q5_K
+@@ -1769,3 +1769,3 @@
+-blk.28.attn_qkv.weight q5_K
+-blk.29.attn_qkv.weight q5_K
+-blk.30.attn_qkv.weight q5_K
++blk.28.attn_qkv_gate.weight q5_K
++blk.29.attn_qkv_gate.weight q5_K
++blk.30.attn_qkv_gate.weight q5_K
+@@ -1773,3 +1773,3 @@
+-blk.32.attn_qkv.weight q5_K
+-blk.33.attn_qkv.weight q5_K
+-blk.34.attn_qkv.weight q5_K
++blk.32.attn_qkv_gate.weight q5_K
++blk.33.attn_qkv_gate.weight q5_K
++blk.34.attn_qkv_gate.weight q5_K
+@@ -1777,3 +1777,3 @@
+-blk.36.attn_qkv.weight q5_K
+-blk.37.attn_qkv.weight q5_K
+-blk.38.attn_qkv.weight q5_K
++blk.36.attn_qkv_gate.weight q5_K
++blk.37.attn_qkv_gate.weight q5_K
++blk.38.attn_qkv_gate.weight q5_K
+@@ -1781,3 +1781,3 @@
+-blk.40.attn_qkv.weight q5_K
+-blk.41.attn_qkv.weight q5_K
+-blk.42.attn_qkv.weight q5_K
++blk.40.attn_qkv_gate.weight q5_K
++blk.41.attn_qkv_gate.weight q5_K
++blk.42.attn_qkv_gate.weight q5_K
+@@ -1785,3 +1785,3 @@
+-blk.44.attn_qkv.weight q5_K
+-blk.45.attn_qkv.weight q5_K
+-blk.46.attn_qkv.weight q5_K
++blk.44.attn_qkv_gate.weight q5_K
++blk.45.attn_qkv_gate.weight q5_K
++blk.46.attn_qkv_gate.weight q5_K
+@@ -1789,3 +1789,3 @@
+-blk.48.attn_qkv.weight q5_K
+-blk.49.attn_qkv.weight q5_K
+-blk.50.attn_qkv.weight q5_K
++blk.48.attn_qkv_gate.weight q5_K
++blk.49.attn_qkv_gate.weight q5_K
++blk.50.attn_qkv_gate.weight q5_K
+@@ -1793,3 +1793,3 @@
+-blk.52.attn_qkv.weight q5_K
+-blk.53.attn_qkv.weight q5_K
+-blk.54.attn_qkv.weight q5_K
++blk.52.attn_qkv_gate.weight q5_K
++blk.53.attn_qkv_gate.weight q5_K
++blk.54.attn_qkv_gate.weight q5_K
+@@ -1797,3 +1797,3 @@
+-blk.56.attn_qkv.weight q5_K
+-blk.57.attn_qkv.weight q5_K
+-blk.58.attn_qkv.weight q5_K
++blk.56.attn_qkv_gate.weight q5_K
++blk.57.attn_qkv_gate.weight q5_K
++blk.58.attn_qkv_gate.weight q5_K
+@@ -1801,3 +1801,3 @@
+-blk.60.attn_qkv.weight q5_K
+-blk.61.attn_qkv.weight q5_K
+-blk.62.attn_qkv.weight q5_K
++blk.60.attn_qkv_gate.weight q5_K
++blk.61.attn_qkv_gate.weight q5_K
++blk.62.attn_qkv_gate.weight q5_K
+@@ -1809 +1809 @@
+-blk.0.attn_qkv.weight q4_K
++blk.0.attn_qkv_gate.weight q4_K
+@@ -1811 +1811 @@
+-blk.1.attn_qkv.weight q4_K
++blk.1.attn_qkv_gate.weight q4_K
+@@ -1813 +1813 @@
+-blk.2.attn_qkv.weight q4_K
++blk.2.attn_qkv_gate.weight q4_K
+@@ -1818 +1818 @@
+-blk.4.attn_qkv.weight q4_K
++blk.4.attn_qkv_gate.weight q4_K
+@@ -1820 +1820 @@
+-blk.5.attn_qkv.weight q4_K
++blk.5.attn_qkv_gate.weight q4_K
+@@ -1822 +1822 @@
+-blk.6.attn_qkv.weight q4_K
++blk.6.attn_qkv_gate.weight q4_K
+@@ -1827,3 +1827,3 @@
+-blk.8.attn_qkv.weight q4_K
+-blk.9.attn_qkv.weight q4_K
+-blk.10.attn_qkv.weight q4_K
++blk.8.attn_qkv_gate.weight q4_K
++blk.9.attn_qkv_gate.weight q4_K
++blk.10.attn_qkv_gate.weight q4_K
+@@ -1832,3 +1832,3 @@
+-blk.12.attn_qkv.weight q4_K
+-blk.13.attn_qkv.weight q4_K
+-blk.14.attn_qkv.weight q4_K
++blk.12.attn_qkv_gate.weight q4_K
++blk.13.attn_qkv_gate.weight q4_K
++blk.14.attn_qkv_gate.weight q4_K
+@@ -1837,3 +1837,3 @@
+-blk.16.attn_qkv.weight q4_K
+-blk.17.attn_qkv.weight q4_K
+-blk.18.attn_qkv.weight q4_K
++blk.16.attn_qkv_gate.weight q4_K
++blk.17.attn_qkv_gate.weight q4_K
++blk.18.attn_qkv_gate.weight q4_K
+@@ -1842,3 +1842,3 @@
+-blk.20.attn_qkv.weight q4_K
+-blk.21.attn_qkv.weight q4_K
+-blk.22.attn_qkv.weight q4_K
++blk.20.attn_qkv_gate.weight q4_K
++blk.21.attn_qkv_gate.weight q4_K
++blk.22.attn_qkv_gate.weight q4_K
+@@ -1847,3 +1847,3 @@
+-blk.24.attn_qkv.weight q4_K
+-blk.25.attn_qkv.weight q4_K
+-blk.26.attn_qkv.weight q4_K
++blk.24.attn_qkv_gate.weight q4_K
++blk.25.attn_qkv_gate.weight q4_K
++blk.26.attn_qkv_gate.weight q4_K
+@@ -1852,3 +1852,3 @@
+-blk.28.attn_qkv.weight q4_K
+-blk.29.attn_qkv.weight q4_K
+-blk.30.attn_qkv.weight q4_K
++blk.28.attn_qkv_gate.weight q4_K
++blk.29.attn_qkv_gate.weight q4_K
++blk.30.attn_qkv_gate.weight q4_K
+@@ -1857,3 +1857,3 @@
+-blk.32.attn_qkv.weight q4_K
+-blk.33.attn_qkv.weight q4_K
+-blk.34.attn_qkv.weight q4_K
++blk.32.attn_qkv_gate.weight q4_K
++blk.33.attn_qkv_gate.weight q4_K
++blk.34.attn_qkv_gate.weight q4_K
+@@ -1862,3 +1862,3 @@
+-blk.36.attn_qkv.weight q4_K
+-blk.37.attn_qkv.weight q4_K
+-blk.38.attn_qkv.weight q4_K
++blk.36.attn_qkv_gate.weight q4_K
++blk.37.attn_qkv_gate.weight q4_K
++blk.38.attn_qkv_gate.weight q4_K
+@@ -1867,3 +1867,3 @@
+-blk.40.attn_qkv.weight q4_K
+-blk.41.attn_qkv.weight q4_K
+-blk.42.attn_qkv.weight q4_K
++blk.40.attn_qkv_gate.weight q4_K
++blk.41.attn_qkv_gate.weight q4_K
++blk.42.attn_qkv_gate.weight q4_K
+@@ -1872,3 +1872,3 @@
+-blk.44.attn_qkv.weight q4_K
+-blk.45.attn_qkv.weight q4_K
+-blk.46.attn_qkv.weight q4_K
++blk.44.attn_qkv_gate.weight q4_K
++blk.45.attn_qkv_gate.weight q4_K
++blk.46.attn_qkv_gate.weight q4_K
+@@ -1877,3 +1877,3 @@
+-blk.48.attn_qkv.weight q4_K
+-blk.49.attn_qkv.weight q4_K
+-blk.50.attn_qkv.weight q4_K
++blk.48.attn_qkv_gate.weight q4_K
++blk.49.attn_qkv_gate.weight q4_K
++blk.50.attn_qkv_gate.weight q4_K
+@@ -1882,3 +1882,3 @@
+-blk.52.attn_qkv.weight q4_K
+-blk.53.attn_qkv.weight q4_K
+-blk.54.attn_qkv.weight q4_K
++blk.52.attn_qkv_gate.weight q4_K
++blk.53.attn_qkv_gate.weight q4_K
++blk.54.attn_qkv_gate.weight q4_K
+@@ -1887,3 +1887,3 @@
+-blk.56.attn_qkv.weight q4_K
+-blk.57.attn_qkv.weight q4_K
+-blk.58.attn_qkv.weight q4_K
++blk.56.attn_qkv_gate.weight q4_K
++blk.57.attn_qkv_gate.weight q4_K
++blk.58.attn_qkv_gate.weight q4_K
+@@ -1892,3 +1892,3 @@
+-blk.60.attn_qkv.weight q4_K
+-blk.61.attn_qkv.weight q4_K
+-blk.62.attn_qkv.weight q4_K
++blk.60.attn_qkv_gate.weight q4_K
++blk.61.attn_qkv_gate.weight q4_K
++blk.62.attn_qkv_gate.weight q4_K
+@@ -1911,2 +1911 @@
+-blk.0.attn_gate.weight q8_0
+-blk.0.attn_qkv.weight q8_0
++blk.0.attn_qkv_gate.weight q8_0
+@@ -1916,2 +1915 @@
+-blk.0.ssm_alpha.weight q8_0
+-blk.0.ssm_beta.weight q8_0
++blk.0.ssm_beta_alpha.weight q8_0
+@@ -1919,2 +1917 @@
+-blk.1.attn_gate.weight q8_0
+-blk.1.attn_qkv.weight q8_0
++blk.1.attn_qkv_gate.weight q8_0
+@@ -1924,2 +1921 @@
+-blk.1.ssm_alpha.weight q8_0
+-blk.1.ssm_beta.weight q8_0
++blk.1.ssm_beta_alpha.weight q8_0
+@@ -1927,2 +1923 @@
+-blk.2.attn_gate.weight q8_0
+-blk.2.attn_qkv.weight q8_0
++blk.2.attn_qkv_gate.weight q8_0
+@@ -1932,2 +1927 @@
+-blk.2.ssm_alpha.weight q8_0
+-blk.2.ssm_beta.weight q8_0
++blk.2.ssm_beta_alpha.weight q8_0
+@@ -1942,2 +1936 @@
+-blk.4.attn_gate.weight q8_0
+-blk.4.attn_qkv.weight q8_0
++blk.4.attn_qkv_gate.weight q8_0
+@@ -1947,2 +1940 @@
+-blk.4.ssm_alpha.weight q8_0
+-blk.4.ssm_beta.weight q8_0
++blk.4.ssm_beta_alpha.weight q8_0
+@@ -1950,2 +1942 @@
+-blk.5.attn_gate.weight q8_0
+-blk.5.attn_qkv.weight q8_0
++blk.5.attn_qkv_gate.weight q8_0
+@@ -1955,2 +1946 @@
+-blk.5.ssm_alpha.weight q8_0
+-blk.5.ssm_beta.weight q8_0
++blk.5.ssm_beta_alpha.weight q8_0
+@@ -1958,2 +1948 @@
+-blk.6.attn_gate.weight q8_0
+-blk.6.attn_qkv.weight q8_0
++blk.6.attn_qkv_gate.weight q8_0
+@@ -1963,2 +1952 @@
+-blk.6.ssm_alpha.weight q8_0
+-blk.6.ssm_beta.weight q8_0
++blk.6.ssm_beta_alpha.weight q8_0
+@@ -1973,2 +1961 @@
+-blk.8.attn_gate.weight q8_0
+-blk.8.attn_qkv.weight q8_0
++blk.8.attn_qkv_gate.weight q8_0
+@@ -1978,2 +1965 @@
+-blk.8.ssm_alpha.weight q8_0
+-blk.8.ssm_beta.weight q8_0
++blk.8.ssm_beta_alpha.weight q8_0
+@@ -1981,2 +1967 @@
+-blk.9.attn_gate.weight q8_0
+-blk.9.attn_qkv.weight q8_0
++blk.9.attn_qkv_gate.weight q8_0
+@@ -1986,2 +1971 @@
+-blk.9.ssm_alpha.weight q8_0
+-blk.9.ssm_beta.weight q8_0
++blk.9.ssm_beta_alpha.weight q8_0
+@@ -1989,2 +1973 @@
+-blk.10.attn_gate.weight q8_0
+-blk.10.attn_qkv.weight q8_0
++blk.10.attn_qkv_gate.weight q8_0
+@@ -1994,2 +1977 @@
+-blk.10.ssm_alpha.weight q8_0
+-blk.10.ssm_beta.weight q8_0
++blk.10.ssm_beta_alpha.weight q8_0
+@@ -2004,2 +1986 @@
+-blk.12.attn_gate.weight q8_0
+-blk.12.attn_qkv.weight q8_0
++blk.12.attn_qkv_gate.weight q8_0
+@@ -2009,2 +1990 @@
+-blk.12.ssm_alpha.weight q8_0
+-blk.12.ssm_beta.weight q8_0
++blk.12.ssm_beta_alpha.weight q8_0
+@@ -2012,2 +1992 @@
+-blk.13.attn_gate.weight q8_0
+-blk.13.attn_qkv.weight q8_0
++blk.13.attn_qkv_gate.weight q8_0
+@@ -2017,2 +1996 @@
+-blk.13.ssm_alpha.weight q8_0
+-blk.13.ssm_beta.weight q8_0
++blk.13.ssm_beta_alpha.weight q8_0
+@@ -2020,2 +1998 @@
+-blk.14.attn_gate.weight q8_0
+-blk.14.attn_qkv.weight q8_0
++blk.14.attn_qkv_gate.weight q8_0
+@@ -2025,2 +2002 @@
+-blk.14.ssm_alpha.weight q8_0
+-blk.14.ssm_beta.weight q8_0
++blk.14.ssm_beta_alpha.weight q8_0
+@@ -2035,2 +2011 @@
+-blk.16.attn_gate.weight q8_0
+-blk.16.attn_qkv.weight q8_0
++blk.16.attn_qkv_gate.weight q8_0
+@@ -2040,2 +2015 @@
+-blk.16.ssm_alpha.weight q8_0
+-blk.16.ssm_beta.weight q8_0
++blk.16.ssm_beta_alpha.weight q8_0
+@@ -2043,2 +2017 @@
+-blk.17.attn_gate.weight q8_0
+-blk.17.attn_qkv.weight q8_0
++blk.17.attn_qkv_gate.weight q8_0
+@@ -2048,2 +2021 @@
+-blk.17.ssm_alpha.weight q8_0
+-blk.17.ssm_beta.weight q8_0
++blk.17.ssm_beta_alpha.weight q8_0
+@@ -2051,2 +2023 @@
+-blk.18.attn_gate.weight q8_0
+-blk.18.attn_qkv.weight q8_0
++blk.18.attn_qkv_gate.weight q8_0
+@@ -2056,2 +2027 @@
+-blk.18.ssm_alpha.weight q8_0
+-blk.18.ssm_beta.weight q8_0
++blk.18.ssm_beta_alpha.weight q8_0
+@@ -2066,2 +2036 @@
+-blk.20.attn_gate.weight q8_0
+-blk.20.attn_qkv.weight q8_0
++blk.20.attn_qkv_gate.weight q8_0
+@@ -2071,2 +2040 @@
+-blk.20.ssm_alpha.weight q8_0
+-blk.20.ssm_beta.weight q8_0
++blk.20.ssm_beta_alpha.weight q8_0
+@@ -2074,2 +2042 @@
+-blk.21.attn_gate.weight q8_0
+-blk.21.attn_qkv.weight q8_0
++blk.21.attn_qkv_gate.weight q8_0
+@@ -2079,2 +2046 @@
+-blk.21.ssm_alpha.weight q8_0
+-blk.21.ssm_beta.weight q8_0
++blk.21.ssm_beta_alpha.weight q8_0
+@@ -2082,2 +2048 @@
+-blk.22.attn_gate.weight q8_0
+-blk.22.attn_qkv.weight q8_0
++blk.22.attn_qkv_gate.weight q8_0
+@@ -2087,2 +2052 @@
+-blk.22.ssm_alpha.weight q8_0
+-blk.22.ssm_beta.weight q8_0
++blk.22.ssm_beta_alpha.weight q8_0
+@@ -2097,2 +2061 @@
+-blk.24.attn_gate.weight q8_0
+-blk.24.attn_qkv.weight q8_0
++blk.24.attn_qkv_gate.weight q8_0
+@@ -2102,2 +2065 @@
+-blk.24.ssm_alpha.weight q8_0
+-blk.24.ssm_beta.weight q8_0
++blk.24.ssm_beta_alpha.weight q8_0
+@@ -2105,2 +2067 @@
+-blk.25.attn_gate.weight q8_0
+-blk.25.attn_qkv.weight q8_0
++blk.25.attn_qkv_gate.weight q8_0
+@@ -2110,2 +2071 @@
+-blk.25.ssm_alpha.weight q8_0
+-blk.25.ssm_beta.weight q8_0
++blk.25.ssm_beta_alpha.weight q8_0
+@@ -2113,2 +2073 @@
+-blk.26.attn_gate.weight q8_0
+-blk.26.attn_qkv.weight q8_0
++blk.26.attn_qkv_gate.weight q8_0
+@@ -2118,2 +2077 @@
+-blk.26.ssm_alpha.weight q8_0
+-blk.26.ssm_beta.weight q8_0
++blk.26.ssm_beta_alpha.weight q8_0
+@@ -2128,2 +2086 @@
+-blk.28.attn_gate.weight q8_0
+-blk.28.attn_qkv.weight q8_0
++blk.28.attn_qkv_gate.weight q8_0
+@@ -2133,2 +2090 @@
+-blk.28.ssm_alpha.weight q8_0
+-blk.28.ssm_beta.weight q8_0
++blk.28.ssm_beta_alpha.weight q8_0
+@@ -2136,2 +2092 @@
+-blk.29.attn_gate.weight q8_0
+-blk.29.attn_qkv.weight q8_0
++blk.29.attn_qkv_gate.weight q8_0
+@@ -2141,2 +2096 @@
+-blk.29.ssm_alpha.weight q8_0
+-blk.29.ssm_beta.weight q8_0
++blk.29.ssm_beta_alpha.weight q8_0
+@@ -2144,2 +2098 @@
+-blk.30.attn_gate.weight q8_0
+-blk.30.attn_qkv.weight q8_0
++blk.30.attn_qkv_gate.weight q8_0
+@@ -2149,2 +2102 @@
+-blk.30.ssm_alpha.weight q8_0
+-blk.30.ssm_beta.weight q8_0
++blk.30.ssm_beta_alpha.weight q8_0
+@@ -2159,2 +2111 @@
+-blk.32.attn_gate.weight q8_0
+-blk.32.attn_qkv.weight q8_0
++blk.32.attn_qkv_gate.weight q8_0
+@@ -2164,2 +2115 @@
+-blk.32.ssm_alpha.weight q8_0
+-blk.32.ssm_beta.weight q8_0
++blk.32.ssm_beta_alpha.weight q8_0
+@@ -2167,2 +2117 @@
+-blk.33.attn_gate.weight q8_0
+-blk.33.attn_qkv.weight q8_0
++blk.33.attn_qkv_gate.weight q8_0
+@@ -2172,2 +2121 @@
+-blk.33.ssm_alpha.weight q8_0
+-blk.33.ssm_beta.weight q8_0
++blk.33.ssm_beta_alpha.weight q8_0
+@@ -2175,2 +2123 @@
+-blk.34.attn_gate.weight q8_0
+-blk.34.attn_qkv.weight q8_0
++blk.34.attn_qkv_gate.weight q8_0
+@@ -2180,2 +2127 @@
+-blk.34.ssm_alpha.weight q8_0
+-blk.34.ssm_beta.weight q8_0
++blk.34.ssm_beta_alpha.weight q8_0
+@@ -2190,2 +2136 @@
+-blk.36.attn_gate.weight q8_0
+-blk.36.attn_qkv.weight q8_0
++blk.36.attn_qkv_gate.weight q8_0
+@@ -2195,2 +2140 @@
+-blk.36.ssm_alpha.weight q8_0
+-blk.36.ssm_beta.weight q8_0
++blk.36.ssm_beta_alpha.weight q8_0
+@@ -2198,2 +2142 @@
+-blk.37.attn_gate.weight q8_0
+-blk.37.attn_qkv.weight q8_0
++blk.37.attn_qkv_gate.weight q8_0
+@@ -2203,2 +2146 @@
+-blk.37.ssm_alpha.weight q8_0
+-blk.37.ssm_beta.weight q8_0
++blk.37.ssm_beta_alpha.weight q8_0
+@@ -2206,2 +2148 @@
+-blk.38.attn_gate.weight q8_0
+-blk.38.attn_qkv.weight q8_0
++blk.38.attn_qkv_gate.weight q8_0
+@@ -2211,2 +2152 @@
+-blk.38.ssm_alpha.weight q8_0
+-blk.38.ssm_beta.weight q8_0
++blk.38.ssm_beta_alpha.weight q8_0
+@@ -2221,2 +2161 @@
+-blk.40.attn_gate.weight q8_0
+-blk.40.attn_qkv.weight q8_0
++blk.40.attn_qkv_gate.weight q8_0
+@@ -2226,2 +2165 @@
+-blk.40.ssm_alpha.weight q8_0
+-blk.40.ssm_beta.weight q8_0
++blk.40.ssm_beta_alpha.weight q8_0
+@@ -2229,2 +2167 @@
+-blk.41.attn_gate.weight q8_0
+-blk.41.attn_qkv.weight q8_0
++blk.41.attn_qkv_gate.weight q8_0
+@@ -2234,2 +2171 @@
+-blk.41.ssm_alpha.weight q8_0
+-blk.41.ssm_beta.weight q8_0
++blk.41.ssm_beta_alpha.weight q8_0
+@@ -2237,2 +2173 @@
+-blk.42.attn_gate.weight q8_0
+-blk.42.attn_qkv.weight q8_0
++blk.42.attn_qkv_gate.weight q8_0
+@@ -2242,2 +2177 @@
+-blk.42.ssm_alpha.weight q8_0
+-blk.42.ssm_beta.weight q8_0
++blk.42.ssm_beta_alpha.weight q8_0
+@@ -2252,2 +2186 @@
+-blk.44.attn_gate.weight q8_0
+-blk.44.attn_qkv.weight q8_0
++blk.44.attn_qkv_gate.weight q8_0
+@@ -2257,2 +2190 @@
+-blk.44.ssm_alpha.weight q8_0
+-blk.44.ssm_beta.weight q8_0
++blk.44.ssm_beta_alpha.weight q8_0
+@@ -2260,2 +2192 @@
+-blk.45.attn_gate.weight q8_0
+-blk.45.attn_qkv.weight q8_0
++blk.45.attn_qkv_gate.weight q8_0
+@@ -2265,2 +2196 @@
+-blk.45.ssm_alpha.weight q8_0
+-blk.45.ssm_beta.weight q8_0
++blk.45.ssm_beta_alpha.weight q8_0
+@@ -2268,2 +2198 @@
+-blk.46.attn_gate.weight q8_0
+-blk.46.attn_qkv.weight q8_0
++blk.46.attn_qkv_gate.weight q8_0
+@@ -2273,2 +2202 @@
+-blk.46.ssm_alpha.weight q8_0
+-blk.46.ssm_beta.weight q8_0
++blk.46.ssm_beta_alpha.weight q8_0
+@@ -2283,2 +2211 @@
+-blk.48.attn_gate.weight q8_0
+-blk.48.attn_qkv.weight q8_0
++blk.48.attn_qkv_gate.weight q8_0
+@@ -2288,2 +2215 @@
+-blk.48.ssm_alpha.weight q8_0
+-blk.48.ssm_beta.weight q8_0
++blk.48.ssm_beta_alpha.weight q8_0
+@@ -2291,2 +2217 @@
+-blk.49.attn_gate.weight q8_0
+-blk.49.attn_qkv.weight q8_0
++blk.49.attn_qkv_gate.weight q8_0
+@@ -2296,2 +2221 @@
+-blk.49.ssm_alpha.weight q8_0
+-blk.49.ssm_beta.weight q8_0
++blk.49.ssm_beta_alpha.weight q8_0
+@@ -2299,2 +2223 @@
+-blk.50.attn_gate.weight q8_0
+-blk.50.attn_qkv.weight q8_0
++blk.50.attn_qkv_gate.weight q8_0
+@@ -2304,2 +2227 @@
+-blk.50.ssm_alpha.weight q8_0
+-blk.50.ssm_beta.weight q8_0
++blk.50.ssm_beta_alpha.weight q8_0
+@@ -2314,2 +2236 @@
+-blk.52.attn_gate.weight q8_0
+-blk.52.attn_qkv.weight q8_0
++blk.52.attn_qkv_gate.weight q8_0
+@@ -2319,2 +2240 @@
+-blk.52.ssm_alpha.weight q8_0
+-blk.52.ssm_beta.weight q8_0
++blk.52.ssm_beta_alpha.weight q8_0
+@@ -2322,2 +2242 @@
+-blk.53.attn_gate.weight q8_0
+-blk.53.attn_qkv.weight q8_0
++blk.53.attn_qkv_gate.weight q8_0
+@@ -2327,2 +2246 @@
+-blk.53.ssm_alpha.weight q8_0
+-blk.53.ssm_beta.weight q8_0
++blk.53.ssm_beta_alpha.weight q8_0
+@@ -2330,2 +2248 @@
+-blk.54.attn_gate.weight q8_0
+-blk.54.attn_qkv.weight q8_0
++blk.54.attn_qkv_gate.weight q8_0
+@@ -2335,2 +2252 @@
+-blk.54.ssm_alpha.weight q8_0
+-blk.54.ssm_beta.weight q8_0
++blk.54.ssm_beta_alpha.weight q8_0
+@@ -2345,2 +2261 @@
+-blk.56.attn_gate.weight q8_0
+-blk.56.attn_qkv.weight q8_0
++blk.56.attn_qkv_gate.weight q8_0
+@@ -2350,2 +2265 @@
+-blk.56.ssm_alpha.weight q8_0
+-blk.56.ssm_beta.weight q8_0
++blk.56.ssm_beta_alpha.weight q8_0
+@@ -2353,2 +2267 @@
+-blk.57.attn_gate.weight q8_0
+-blk.57.attn_qkv.weight q8_0
++blk.57.attn_qkv_gate.weight q8_0
+@@ -2358,2 +2271 @@
+-blk.57.ssm_alpha.weight q8_0
+-blk.57.ssm_beta.weight q8_0
++blk.57.ssm_beta_alpha.weight q8_0
+@@ -2361,2 +2273 @@
+-blk.58.attn_gate.weight q8_0
+-blk.58.attn_qkv.weight q8_0
++blk.58.attn_qkv_gate.weight q8_0
+@@ -2366,2 +2277 @@
+-blk.58.ssm_alpha.weight q8_0
+-blk.58.ssm_beta.weight q8_0
++blk.58.ssm_beta_alpha.weight q8_0
+@@ -2376,2 +2286 @@
+-blk.60.attn_gate.weight q8_0
+-blk.60.attn_qkv.weight q8_0
++blk.60.attn_qkv_gate.weight q8_0
+@@ -2381,2 +2290 @@
+-blk.60.ssm_alpha.weight q8_0
+-blk.60.ssm_beta.weight q8_0
++blk.60.ssm_beta_alpha.weight q8_0
+@@ -2384,2 +2292 @@
+-blk.61.attn_gate.weight q8_0
+-blk.61.attn_qkv.weight q8_0
++blk.61.attn_qkv_gate.weight q8_0
+@@ -2389,2 +2296 @@
+-blk.61.ssm_alpha.weight q8_0
+-blk.61.ssm_beta.weight q8_0
++blk.61.ssm_beta_alpha.weight q8_0
+@@ -2392,2 +2298 @@
+-blk.62.attn_gate.weight q8_0
+-blk.62.attn_qkv.weight q8_0
++blk.62.attn_qkv_gate.weight q8_0
+@@ -2397,2 +2302 @@
+-blk.62.ssm_alpha.weight q8_0
+-blk.62.ssm_beta.weight q8_0
++blk.62.ssm_beta_alpha.weight q8_0
