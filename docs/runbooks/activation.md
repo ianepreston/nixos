@@ -10,10 +10,15 @@ the machine's hostname, the closure name
 to probe the SSH agent, Nix store transport, builders and target hostname
 without building. An open SSH master alone only confirms the control socket
 responds. Bootstrap rebuilds warn if there is no master and continue with
-the other probes. `ACTION=check` probes the store and skips the copy to the
+the other probes. With a live single-host master an empty SSH agent is only
+noted, since the master carries hardware-key auth; it still fails when no
+master was verified and in split-host mode (#1150). An empty agent is
+therefore no reason for `SKIP_PREFLIGHT`: open the master instead.
+`ACTION=check` probes the store and skips the copy to the
 target. Use `SKIP_PREFLIGHT=true` with deploy, rebuild, or bootstrap rebuild
 tasks, or pass `--skip-preflight` directly to the helper, to bypass the
-probes. The helper checks the target hostname again in the activation process.
+probes; that also drops the store, builder and hostname probes. The helper
+checks the target hostname again in the activation process.
 With a separate build host every ssh leg (including `nix copy`) is forced to
 `ControlMaster=no`, `ControlPath=none`, `ProxyJump=none` and
 `ProxyCommand=none`, and explicit

@@ -1172,10 +1172,15 @@ class TransportPreflight(Harness):
             "empty": "SSH agent has no identities (a locked agent also lists none)",
             "refused": "SSH agent refused operation",
         }
+        # Bootstrap with no master: the agent is the only auth path, so every
+        # agent state fails here (an empty one is advisory under a master).
         for state, reason in messages.items():
             with self.subTest(state=state):
                 self.log.write_text("")
-                r = self.probe(STUB_AGENT=state)
+                r = self.probe(
+                    "--remote-flake", "src/nixos",
+                    STUB_MASTER_RC=255, STUB_AGENT=state,
+                )  # fmt: skip
                 self.assert_probe_failed(r, reason)
                 for other, text in messages.items():
                     if other != state:
@@ -1190,10 +1195,56 @@ class TransportPreflight(Harness):
             self.probe(STUB_AGENT="refused"), "agent refused operation"
         )
 
-    def test_agent_no_identities_is_classified(self):
-        self.assert_probe_failed(
-            self.probe(STUB_AGENT="empty"), "agent has no identities"
+    def test_empty_agent_with_a_live_master_is_advisory(self):
+        # #1150: the verified master carries sk-key auth; the agent caches none
+        r = self.probe(STUB_AGENT="empty")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(
+            "ipreston@hpp-1: SSH agent is empty; the verified SSH master carries"
+            " authentication",
+            r.stderr,
         )
+        self.assertNotIn("agent has no identities", r.stderr)
+        self.assertIn("preflight: passed for hpp-1", r.stderr)
+        # the store, builder and hostname probes still run after the note
+        self.assertTrue([x for x in self.lines("nix") if x[1].startswith("store info")])
+        self.assertTrue(self.lines("ssh")[-1][1].endswith("ipreston@hpp-1 hostname"))
+
+    def test_empty_agent_with_a_live_master_still_runs_a_full_deploy(self):
+        r = self.run_helper("--host", "hpp-1", "--dest", "hpp-1", STUB_AGENT="empty")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([x[1] for x in self.lines("ACTIVATED")], ["switch"])
+
+    def test_empty_agent_without_a_master_still_fails(self):
+        r = self.probe(
+            "--remote-flake", "src/nixos", STUB_MASTER_RC=255, STUB_AGENT="empty"
+        )
+        self.assertIn("warning: no usable SSH master", r.stderr)
+        self.assert_probe_failed(
+            r, "agent has no identities (a locked agent also lists none) and no"
+            " verified SSH master carries authentication",
+        )  # fmt: skip
+        self.assertEqual(
+            [x for x in self.lines("nix") if x[1].startswith("store ")], []
+        )
+
+    def test_empty_agent_in_split_host_mode_still_fails(self):
+        # every split-host leg authenticates afresh; no master is ever checked
+        r = self.probe("--build-host", "builder@build1", STUB_AGENT="empty")
+        self.assert_probe_failed(r, "ipreston@hpp-1: SSH agent has no identities")
+        self.assertNotIn("SSH agent is empty", r.stderr)
+        self.assertFalse([row for row in self.lines("ssh") if "-O check" in row[1]])
+
+    def test_live_master_does_not_excuse_a_broken_agent(self):
+        for state, reason in {
+            "hang": "SSH agent unresponsive",
+            "refused": "SSH agent refused operation",
+        }.items():
+            with self.subTest(state=state):
+                self.log.write_text("")
+                r = self.probe(STUB_AGENT=state)
+                self.assert_probe_failed(r, reason)
+                self.assertIn("-O check", self.lines("ssh")[0][1])
 
     def test_agent_hang_requires_operator_action(self):
         self.assert_probe_failed(
