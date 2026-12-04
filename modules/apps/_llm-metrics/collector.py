@@ -93,9 +93,11 @@ KEPT = set(COUNTERS) | set(GAUGES)
 
 
 def read_api_key():
-    # Missing key is survivable: /v1/models is public, so
-    # state still publishes and only the token counters go
-    # dark (recorded as llama_model_metrics_error).
+    # Every read needs the key: llama.cpp 1.0.0 put /v1/models
+    # behind --api-key as well (it was public through b9190;
+    # #1185). A missing key therefore publishes
+    # llama_server_up 0 for every router, which shows up as
+    # "all routers down" instead of passing silently.
     try:
         with open(API_KEY_FILE) as fh:
             return fh.read().strip()
@@ -198,7 +200,7 @@ next_state = {}
 for server in sorted(ENDPOINTS):
     base = ENDPOINTS[server].rstrip("/")
     try:
-        models = json.loads(fetch(base + "/v1/models"))["data"]
+        models = json.loads(fetch(base + "/v1/models", api_key))["data"]
     except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
         # A powered-off terra lands here every minute. It is
         # a value, not a fault: publish up=0 and move on.

@@ -433,11 +433,13 @@ not browsers), and the authentik-gated branch injects the token upstream
 itself. A browser logs into authentik and just works; an API client presents
 its own token, which passes through untouched.
 
-That also closed a leak this route previously accepted. llama-server treats
-`/v1/models` and `/v1/health` as *public* — served with no key even when
-`--api-key` is set — so a plain path bypass left the model list readable
+That also closed a leak this route previously accepted. Through b9190
+llama-server served `/v1/models` and `/v1/health` as *public*, with no key even
+when `--api-key` was set, so a plain path bypass left the model list readable
 without credentials. With the header condition, an unauthenticated request to
-`/v1/*` lands on authentik instead of reaching llama-server at all.
+`/v1/*` lands on authentik instead of reaching llama-server at all. llama.cpp
+1.0.0 keys `/v1/models` upstream as well (`/v1/health` is still public; #1185),
+so anything polling the model list, such as `llama-metrics`, has to send the key.
 
 Router mode made that closure worth more, because `/v1/models` now enumerates
 every model the router knows *and* each one's full child argv and rendered

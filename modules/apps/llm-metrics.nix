@@ -43,7 +43,7 @@
 # model is `loaded` (awake), and only while it is doing something:
 # nothing but a real client request may wake a model or keep it awake.
 # That is a decision, not a scrape, hence the exporter below. It reads
-# the router's public `/v1/models` for state and reaches for `/metrics`
+# the router's `/v1/models` for state and reaches for `/metrics`
 # only on models that are already awake. Once two consecutive reads of
 # the same child show no counter movement, it stops reading that child
 # and republishes the last values (`llama_model_scrape_paused 1`) until
