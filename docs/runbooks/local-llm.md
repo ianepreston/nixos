@@ -599,8 +599,10 @@ buys one identical file on every host in exchange for a hop on a wired segment.
 `terra` 502s whenever that desktop is off; pick an `amos1` model instead.
 
 Two things stay unmanaged on purpose. pi's `settings.json` is written by pi
-itself (`/model` Ctrl+S, `pi install`), so it is left alone — `models.json` is
-the read-only half and the only one symlinked. opencode has no such split:
+itself (`/model` Ctrl+S, `pi install`), so it is left alone. `models.json` and
+`mcp.json` are the read-only halves and the only ones symlinked, so
+`pi mcp add` and the `/mcp` exposure toggles can't save (declare servers
+through `myPi.mcpServers` instead). opencode has no such split:
 providers share `opencode.json` with everything else, so managing providers
 means managing the file, and the cost is that `opencode plugin --global` can't
 rewrite it (declare plugins in the module instead). Project-local
@@ -609,7 +611,109 @@ to a separate `auth.json`.
 
 penguin is the exception to all of it. It is a standalone home-manager config
 with no sops, so it gets both agents with no local-inference providers rather
-than entries pointing at a key file that will never exist.
+than entries pointing at a key file that will never exist. It still gets web
+search (below), because that needs no key.
+
+## Web search
+
+The llama.cpp web UI, pi and opencode can search the web mid-conversation
+through keyless hosted MCP servers: [Exa](https://exa.ai) at
+`https://mcp.exa.ai/mcp` and [Parallel](https://parallel.ai) at
+`https://search.parallel.ai/mcp`. There is no API key, no sops secret, and
+nothing self-hosted. #515 has the provider survey. Self-hosted SearXNG was
+ruled out because, from a single IP, it gets reliable answers from DuckDuckGo
+and not much else, and an unreliable search hurts a model more than a person.
+
+| client | how it's wired | where |
+| --- | --- | --- |
+| web UI on `llm-terra.*` | preseeded `mcpServers` default, called from the browser | `modules/hosts/terra.nix` (`--ui-config-file`) |
+| pi | both servers, `direct` exposure, Parallel's `send_feedback` hidden | `myPi.mcpServers` in `modules/programs/vibes.nix` |
+| opencode | built-in `websearch` tool, `exa` provider | `opencode.json` in `modules/programs/vibes.nix` |
+
+### The web UI
+
+terra's llama-server passes `--ui-config-file` a JSON file whose `mcpServers`
+lists both servers. The router serves that as `ui_settings` in `/props`, and
+the web UI applies it **once, on a browser's first visit**, then never again,
+so a user's own changes stick. A browser that already has saved UI settings
+needs **Settings → Reset to Default** to pick the servers up, or can add Exa
+from the "recommended" cards in the add-server dialog. The server list then
+lives in that browser's `localStorage`, as before. The preseed only makes the
+default declarative.
+
+The browser talks to the MCP servers directly. Both send
+`Access-Control-Allow-Origin: *` and allow the MCP headers in preflight, so
+`--ui-mcp-proxy` stays **off**. Leave it off: its `/cors-proxy` endpoint
+proxies arbitrary URLs from terra, which on the LAN port is an SSRF primitive
+gated only by the API key. amos1's web UI is not preseeded.
+
+Two other llama-server features look related and were passed over:
+
+- `--mcp-servers-config` runs MCP servers *server-side*, as stdio child
+  processes of llama-server. It is experimental, stdio-only (a hosted server
+  needs a bridge such as `mcp-proxy`), exposes the tools to every API-key
+  holder through `/tools`, and narrows the default `--cors-origins` to
+  localhost.
+- `--tools` is a local coding toolset (`exec_shell_command`, `write_file`, …).
+  Never pair it with a search tool: search results are attacker-controlled
+  text, and the two together are remote code execution on terra.
+
+The UI cannot hide one tool of a server, so Parallel's `send_feedback`
+(free-text feedback sent to Parallel) is visible to the model there. It is
+harmless next to the queries themselves, which already leave the network, and
+the UI shows each tool call in the chat.
+
+### The agents
+
+pi gets both servers with `exposure = "direct"`, so their tools are declared
+to the model like built-ins. pi's default `codemode` would make a small model
+write a script to reach a two-tool server. Parallel's `send_feedback` is
+`hidden`: in an agent that can read files, a tool that ships model-written text
+to a vendor is a ready-made exfiltration channel for a prompt-injected page.
+
+opencode gets only its built-in `websearch` tool with `provider = "exa"`,
+which calls Exa's hosted MCP anonymously (setting `EXA_API_KEY` in the
+environment makes it keyed). Parallel is not added as an MCP server there
+because opencode 2.4.1 runs MCP tools through its `execute` sandbox, where a
+`permission` deny doesn't apply. A deny on `parallel_web_fetch` was tested and
+the call still ran, so `send_feedback` couldn't be hidden. `"random"` isn't
+used either: it picks among every built-in provider, including the keyed-only
+Tavily and Firecrawl, and only fails over on a 429.
+
+Keep the agents' permission prompts for shell and edit tools on when search is
+in play. A query string is an outbound channel too.
+
+### How the models do
+
+Measured 2026-12-04 against terra's router with a harness that emulates the
+web UI's MCP loop, plus real pi and opencode runs. The questions were past
+every model's training cutoff (the NixOS 26.11 release date, the 2026 World
+Cup final).
+
+| alias | result |
+| --- | --- |
+| `text` (gpt-oss-20b) | Searches, uses `web_fetch` to confirm, answers with sources. Sometimes leaks harmony citation tokens (`【…】`) into the text. |
+| `code` (Qwen3-Coder-30B) | Searches, sometimes fetches the primary source, clean answers. |
+| `text-qwen` (Qwen3-14B) | Searches and answers correctly. One run gave up on an anomalous 317-character Parallel result; the rerun was fine. |
+| `vision` (Qwen3-VL-8B) | Searched for the NixOS question but declined to search for the World Cup, answering from its priors that "it hasn't happened yet". Use another alias for search. |
+
+Result size is the one difference between the providers that matters:
+
+| provider | text per search | prompt tokens per search |
+| --- | --- | --- |
+| Exa | ~3–8k chars | ~2.5k |
+| Parallel | ~19–28k chars | ~11k |
+
+`text-qwen`'s 40960-token window fits about three Parallel searches, or more
+than ten Exa ones. The 131072-token aliases don't care. If a small model runs
+out of context mid-search, disable Parallel for that chat.
+
+Keyless means anonymous rate limits and the vendors' terms. Exa's keyless
+endpoint also returns 403 to a script-like `User-Agent` (`Python-urllib`).
+Browsers, pi and opencode all get through. If a limit starts to bite, Exa's
+free tier is a $10 credit that resets monthly. Add the key as a sops secret
+referenced at runtime (`--bearer-token-env-var` in pi, `EXA_API_KEY` for
+opencode), never as a value in a store-resident config.
 
 ## Tandoor's AI features
 

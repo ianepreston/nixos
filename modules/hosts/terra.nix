@@ -285,6 +285,38 @@
           # terra is a gaming machine first. Ten idle minutes and the GPU
           # goes back to whatever else wants it.
           sleepIdleSeconds = 600;
+
+          # Web search in the bundled web UI (#515): preseed two keyless
+          # hosted MCP servers as the UI's default `mcpServers`. The
+          # browser calls them directly. Both send `Access-Control-Allow-
+          # Origin: *`, so `--ui-mcp-proxy` (an SSRF forward proxy) stays
+          # off, and llama-server runs nothing on their behalf. These
+          # are first-visit defaults only: a browser that already has
+          # saved UI settings keeps them until "Reset to Default". The
+          # value is a JSON *string* because that is how the UI stores
+          # the key itself. Runbook: docs/runbooks/local-llm.md, "Web
+          # search".
+          extraFlags = [
+            "--ui-config-file"
+            (builtins.toFile "llama-ui-config.json" (
+              builtins.toJSON {
+                mcpServers = builtins.toJSON [
+                  {
+                    id = "exa";
+                    name = "Exa";
+                    url = "https://mcp.exa.ai/mcp";
+                    enabled = true;
+                  }
+                  {
+                    id = "parallel";
+                    name = "Parallel";
+                    url = "https://search.parallel.ai/mcp";
+                    enabled = true;
+                  }
+                ];
+              }
+            ))
+          ];
         };
 
         # Omnigent host: terra executes agent work for the prod Omnigent
