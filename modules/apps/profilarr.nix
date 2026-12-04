@@ -41,7 +41,7 @@ _: {
 
       virtualisation.oci-containers.containers.profilarr = {
         # renovate: datasource=docker depName=santiagosayshey/profilarr
-        image = "santiagosayshey/profilarr:v1.1.5";
+        image = "docker.io/santiagosayshey/profilarr:v1.1.5";
         volumes = [
           "/var/lib/containers/profilarr:/config"
         ];
