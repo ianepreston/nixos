@@ -43,20 +43,21 @@
 # logs into authentik and simply works; an API client presents its own
 # token as before.
 #
-# That also closes a leak this route used to accept. llama-server treats
-# `/v1/models` and `/v1/health` as public — served with no key even when
-# `--api-key` is set — so a plain path bypass exposed the model list
+# That also closes a leak this route used to accept. Through b9190
+# llama-server served `/v1/models` and `/v1/health` with no key even when
+# `--api-key` was set, so a plain path bypass exposed the model list
 # unauthenticated on these hostnames. With the header condition, an
 # unauthenticated request to `/v1/*` lands on authentik instead of
 # reaching llama-server at all.
 #
-# Router mode (#519) made that closure worth more. `/v1/models` is still
-# public upstream, but it now enumerates every model the router knows
-# *and* each one's full child argv and rendered preset — store path,
-# context size, cache types. The API key is not among them (llama.cpp
-# strips it before rendering), so this is a fingerprinting leak rather
-# than a credential one, but the header condition is what keeps it off
-# the public hostname.
+# Router mode (#519) made that closure worth more: `/v1/models`
+# enumerates every model the router knows *and* each one's full child
+# argv and rendered preset — store path, context size, cache types. The
+# API key is not among them (llama.cpp strips it before rendering), so
+# this is a fingerprinting leak rather than a credential one. llama.cpp
+# 1.0.0 now keys `/v1/models` upstream too (`/v1/health` stays public;
+# #1185), but the header condition stays the gate here regardless of
+# which version is running.
 { inputs, ... }:
 {
   flake.modules.nixos.llm-terra =

@@ -173,9 +173,9 @@ in
     #
     # Router mode does not weaken this. llama.cpp strips LLAMA_API_KEY
     # from the preset it renders into each child's argv (so it is
-    # absent from the argv that the *public* `/v1/models` endpoint
-    # echoes back), and the children pick the key up from the
-    # inherited environment instead.
+    # absent from the argv that `/v1/models` echoes back — an
+    # endpoint that was public through b9190), and the children
+    # pick the key up from the inherited environment instead.
     #
     # llm.yaml rather than the per-host file because the servers
     # fronting this need the same key: caddy injects it upstream on
