@@ -496,6 +496,33 @@ it drives, each taking one host and one router name:
   body names any expected value. Run it before anything eval-derived
   goes on GitHub, since hand-written prose is the one path `PUBLIC=true`
   doesn't cover.
+- **`task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<router name> …" [TRIALS=…] [TASKS="<id> …"]`**
+  is tier 2. pi attempts the private coding tasks (each a change a merged
+  PR made here, seeded at its base commit) once per model and trial, and each
+  task's hidden grader decides pass or fail. It defaults to `ALIAS=code` and
+  `MODELS` of that alias, so a challenger is `MODELS="code-next code"`.
+  - pi and the graders run on the machine you invoke it from; only
+    inference goes to `HOST`.
+  - The pi build is the flake's pinned one, the harness the fleet ships, and
+    it runs with no extensions, skills, MCP or pi config.
+  - The agent's environment has no GitHub token, and its workspace has no
+    git history, so it can't read the PR it is re-deriving. This isolates the
+    task, not the machine. pi's bash runs as you, so run it where that's
+    acceptable.
+  - A cell can take up to 40 minutes, and a full sweep takes hours. Every
+    finished cell is appended to the run's `results.jsonl`, so after an
+    interrupt `RESUME=<run dir>` finishes the same matrix. A cell where
+    the model never answered counts as an error, not a fail, and a resume
+    runs it again. That covers pi failing before any reply, and every reply
+    being a provider error, which is what an unreachable endpoint looks
+    like.
+- **`task llm:agent-eval:report RUNS="<run dir> …"`** renders runs side by
+  side. It prints task IDs, pass counts and timings only, so its output can be
+  pasted into an issue.
+- **`task llm:agent-eval:validate [TASKS=…]`** needs no model. It checks that
+  every grader fails on its task's seed commit and passes on the merged
+  change. Run it after adding or editing a task. Adding one is described in
+  the fixtures README.
 
 ## Driving it from a coding agent
 

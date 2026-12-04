@@ -62,12 +62,12 @@ failing stage ends the evaluation, and its failure becomes the verdict.
 | --- | --- | --- | --- | --- |
 | [Gates](#3-tier-0-gates) | 0 | `task llm:gate` | no | available |
 | [Replay](#4-tier-1-replay) | 1 | `task llm:eval` + `llm:eval:compare` | yes | available |
-| agentic coding | 2 | — | yes | not built: #613 |
+| [Agentic coding](#5-tier-2-agentic-coding) | 2 | `task llm:agent-eval` + `llm:agent-eval:report` | yes | available |
 | judged review | 3 | — | yes | not built: #614 |
 
 Adding a tier means adding a row and a numbered section between *Replay* and
 *Verdict*. Use the same shape: what it runs, how to tell a pass from a fail,
-and what of its output is public. Sections 1, 2 and 5–7 stay tier-agnostic.
+and what of its output is public. Sections 1, 2 and 6–8 stay tier-agnostic.
 
 ## 1. Read the candidate
 
@@ -83,7 +83,7 @@ Pull out:
   that it was approved.
 - any decision rule the issue states
 
-The issue's own rule wins over the default in section 5. Also check whether
+The issue's own rule wins over the default in section 6. Also check whether
 an earlier evaluation already posted a verdict on it, and whether the issue
 asks for work this skill doesn't do. #966's residency sweep, `llama-bench`
 throughput and KLD are examples. Say which parts are out of scope rather
@@ -112,6 +112,8 @@ Check the requirements for live evaluation before serving the candidate:
   `grep -l 'alias = "<alias>"' "$fixtures_path"/*/*/meta.toml`.
   If there are no cases, tell the user during preflight that Tier 1 has no
   evidence for the alias and that a gates-only verdict has less evidence.
+  Coding tasks list their aliases instead:
+  `grep -l '"<alias>"' "$fixtures_path"/coding/*/meta.toml`.
 
 If host access is unavailable, continue independent preparation such as
 inspecting the issue, target config and fixtures. Defer serving and live
@@ -176,7 +178,7 @@ Both print a markdown table and exit non-zero on any failed gate.
   verdict. Don't lower `ctxSize` below the target to make it fit: the gate
   measures against the target on purpose.
 - **Any other failure** (tool-call, round trip, modalities, image) is a
-  verdict, not something to tune. Go to section 5.
+  verdict, not something to tune. Go to section 6.
 
 ## 4. Tier 1: replay
 
@@ -210,22 +212,63 @@ user's call.
 A trial that ends with `finish_reason=length` is a real failure, usually a
 reasoning model that ran out of context. Don't re-run until it goes away.
 
-## 5. Verdict
+## 5. Tier 2: agentic coding
+
+Only for aliases that coding tasks target (`code` and `text`). pi attempts
+each private task in a scratch workspace, and the task's hidden grader
+decides pass or fail. Run both models as one matrix, so they share the
+fixtures commit, llama.cpp build and pi version, and the interleaved order
+spreads host conditions evenly:
+
+```sh
+task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<alias>-next <alias>" FIXTURES="$fixtures_path"
+```
+
+Before the first sweep after a task was added or edited, run
+`task llm:agent-eval:validate FIXTURES="$fixtures_path"`. A task whose grader
+doesn't fail on its seed and pass on its reference commit is a broken task,
+not evidence. The sweep runs on the machine you invoke it from, so check that
+its bash tool may run there as you (see the runbook). It takes hours. If it is
+interrupted, finish it with `RESUME=<run dir>` rather than starting over.
+Then:
+
+```sh
+task llm:agent-eval:report RUNS="<run dir>"
+```
+
+The report is public as printed: task IDs, pass counts and timings. The run
+directory isn't. Its patches, traces and grader logs are private fixture
+material, like tier 1's responses. Commit it in the fixtures checkout
+alongside the tier-1 runs.
+
+- Compare pass counts per task and in total. The task set mixes trivial and
+  hard tasks on purpose, so expect both models to pass the easy ones and,
+  for now, fail some hard ones. The spread in between is what discriminates.
+- `err` cells are harness or endpoint failures, not model failures: the
+  model never answered (pi failed first, or every reply was a provider
+  error). Resume to re-run them, and don't count them either way.
+- A timeout is a fail: the grader still ran on whatever the agent left.
+  Read the private trace before calling it a model problem. A model that
+  loops on one tool call is a finding, but an endpoint that stalled is not.
+
+## 6. Verdict
 
 Weigh the evidence and recommend one of the four outcomes below. **The user
 decides.** Wait for their answer before posting or changing anything.
 
 | verdict | when (default rule; the issue's own rule wins) |
 | --- | --- |
-| **adopt** | Passes every gate, and its tier-1 total beats the incumbent's by more than trial noise. Or it ties on score but is clearly faster or frees VRAM the host needs. |
-| **peer** | Passes the gates, and is better on some features and worse on others, or tied with a different trade-off worth keeping on hand. Keep it under its own alias. |
+| **adopt** | Passes every gate, and its tier-1 total beats the incumbent's by more than trial noise without losing tier 2 (where the alias has coding tasks), or the reverse. Or it ties on score but is clearly faster or frees VRAM the host needs. |
+| **peer** | Passes the gates, and is better on some features or tasks and worse on others, or tied with a different trade-off worth keeping on hand. Keep it under its own alias. |
 | **reject** | Fails a gate not caused by serving config, or scores below the incumbent. |
-| **defer** | Blocked: needs a llama.cpp bump, or has no tier-1 cases for this alias and the gates alone can't decide. |
+| **defer** | Blocked: needs a llama.cpp bump, or has no tier-1 cases or coding tasks for this alias and the gates alone can't decide. |
 
-Treat a difference inside the ±3-checks-per-case spread as a tie. A tie
-leaves the incumbent in place unless speed or residency makes the case.
+Treat a tier-1 difference inside the ±3-checks-per-case spread as a tie. For
+tier 2, treat a difference of one task as a tie at `TRIALS=1`: there is no
+measured spread yet. A tie leaves the incumbent in place unless speed or
+residency makes the case.
 
-## 6. Post the verdict
+## 7. Post the verdict
 
 Draft the comment in the scratchpad. Use the shape below, and stick to the
 facts the stages produced:
@@ -241,6 +284,9 @@ facts the stages produced:
 
 ### Tier 1
 <the PUBLIC=true compare output>
+
+### Tier 2
+<the llm:agent-eval:report output, when the alias has coding tasks>
 
 ### Verdict
 <two to five sentences: the deciding numbers and the trade-off>
@@ -258,7 +304,7 @@ gh issue comment <N> --body-file <draft>
 For an issue with several targets, post one comment per target. Leave the
 issue open until the last one is decided.
 
-## 7. Adopt or drop
+## 8. Adopt or drop
 
 Once the user has confirmed the verdict, open the config PR from the serving
 worktree (the `resolve-issue` self-review, commit, push and PR conventions

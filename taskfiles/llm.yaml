@@ -139,6 +139,78 @@ tasks:
         nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-eval.py audit \
           --fixtures "{{.FIXTURES}}" "$file"
 
+  # Tier 2, `agent-eval` (#613): pi attempts the private coding tasks in
+  # ../nix-eval-fixtures/coding against each of MODELS, one scratch workspace
+  # per (task, model, trial) cell, and each task's hidden grader decides.
+  # Results go to the fixtures repo's results/agent/, never into this one.
+  # pi is the flake's pinned nixpkgs-unstable build, the one the fleet ships,
+  # so the harness only moves with flake.lock. Agent and grader run on this
+  # machine; only inference goes to HOST. RESUME=<run dir> finishes an
+  # interrupted run with its recorded models, tasks and trials.
+  agent-eval:
+    desc: 'Tier-2 agentic coding eval on HOST. Vars: HOST (default terra), ALIAS (default code), MODELS ("<router name> ...", default the alias), TASKS ("<id> ..."), TRIALS (default 1), FIXTURES (default ../nix-eval-fixtures), RESUME (run dir)'
+    silent: true
+    vars:
+      HOST: '{{.HOST | default "terra"}}'
+      # See the ALIAS note above `gate`.
+      AGENT_ALIAS: '{{if eq .ALIAS .TASK}}code{{else}}{{.ALIAS}}{{end}}'
+      MODELS: '{{.MODELS | default ""}}'
+      TASKS: '{{.TASKS | default ""}}'
+      TRIALS: '{{.TRIALS | default "1"}}'
+      FIXTURES: '{{.FIXTURES | default "../nix-eval-fixtures"}}'
+      RESUME: '{{.RESUME | default ""}}'
+    cmds:
+      - |
+        set -euo pipefail
+        fixtures="{{.FIXTURES}}"
+        if [ ! -d "$fixtures/coding" ]; then
+          echo "warning: no coding tasks at $fixtures/coding; skipping" >&2
+          exit 0
+        fi
+        args=()
+        for m in {{.MODELS}}; do args+=(--model "$m"); done
+        for t in {{.TASKS}}; do args+=(--task "$t"); done
+        resume="{{.RESUME}}"
+        if [ -n "$resume" ]; then
+          case $resume in /*) ;; *) resume="{{.USER_WORKING_DIR}}/$resume" ;; esac
+          args+=(--resume "$resume")
+        else
+          args+=(--targets "$(nix eval --json ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.evalTargets")")
+        fi
+        pi=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs-unstable#pi-coding-agent)/bin/pi
+        work="${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-agent-eval"
+        LLM_EVAL_SCRIPT=scripts/llm-agent-eval.py scripts/llm-eval-connect.sh "{{.HOST}}" run \
+          --fixtures "$fixtures" --repo . --alias "{{.AGENT_ALIAS}}" --trials "{{.TRIALS}}" \
+          --pi "$pi" --work "$work" "${args[@]}"
+
+  # Task IDs, pass counts and timings only, so the output can go in an
+  # llm-candidate issue as printed.
+  agent-eval:report:
+    desc: 'Markdown table of tier-2 runs, side by side. Vars: RUNS="<run dir> ..." (under ../nix-eval-fixtures/results/agent)'
+    silent: true
+    requires:
+      vars: [RUNS]
+    cmds:
+      - nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-agent-eval.py report {{.RUNS}}
+
+  # No model and no host: every task's hidden grader must fail on its seed
+  # commit and pass on its reference commit. Run it after adding or editing a
+  # task, before spending GPU time on it.
+  agent-eval:validate:
+    desc: 'Check tier-2 graders fail on each task seed and pass on its reference commit. Vars: TASKS ("<id> ..."), FIXTURES (default ../nix-eval-fixtures)'
+    silent: true
+    vars:
+      TASKS: '{{.TASKS | default ""}}'
+      FIXTURES: '{{.FIXTURES | default "../nix-eval-fixtures"}}'
+    cmds:
+      - |
+        set -euo pipefail
+        args=()
+        for t in {{.TASKS}}; do args+=(--task "$t"); done
+        nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-agent-eval.py validate \
+          --fixtures "{{.FIXTURES}}" --repo . \
+          --work "${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-agent-eval" "${args[@]}"
+
   models:
     desc: 'List cached GGUFs on HOST against the configured set (Darwin: local). Vars: HOST (default terra)'
     # The remote body is a heredoc; echoing it back drowns the listing.

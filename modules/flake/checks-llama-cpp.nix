@@ -5,32 +5,53 @@ _: {
       prunePackage = import ../system/_llama-cpp/prune-package.nix { inherit pkgs; };
     in
     {
-      checks.llama-cpp-local =
-        pkgs.runCommand "llama-cpp-local-tests"
-          {
-            nativeBuildInputs = [ pkgs.python3 ];
-            __darwinAllowLocalNetworking = true;
-          }
-          ''
-            export LLAMA_SERVE_SOURCE=${../system/_llama-cpp/serve.py}
-            export LLAMA_PRUNE_TEST_COMMAND=${prunePackage}/bin/llama-cpp-prune
-            python3 ${../../scripts/llm-local-test.py}
-            touch "$out"
-          '';
+      checks = {
+        llama-cpp-local =
+          pkgs.runCommand "llama-cpp-local-tests"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+              __darwinAllowLocalNetworking = true;
+            }
+            ''
+              export LLAMA_SERVE_SOURCE=${../system/_llama-cpp/serve.py}
+              export LLAMA_PRUNE_TEST_COMMAND=${prunePackage}/bin/llama-cpp-prune
+              python3 ${../../scripts/llm-local-test.py}
+              touch "$out"
+            '';
 
-      # Scorer and gate checks for `task llm:eval` / `task llm:gate`
-      # (#555). Synthetic cases only; the real fixtures are private and
-      # never enter the store.
-      checks.llm-eval =
-        pkgs.runCommand "llm-eval-tests"
-          {
-            nativeBuildInputs = [ pkgs.python3 ];
-          }
-          ''
-            cp ${../../scripts/llm-eval.py} llm-eval.py
-            cp ${../../scripts/llm-eval-test.py} llm-eval-test.py
-            python3 llm-eval-test.py
-            touch "$out"
-          '';
+        # Scorer and gate checks for `task llm:eval` / `task llm:gate`
+        # (#555). Synthetic cases only; the real fixtures are private and
+        # never enter the store.
+        llm-eval =
+          pkgs.runCommand "llm-eval-tests"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+            }
+            ''
+              cp ${../../scripts/llm-eval.py} llm-eval.py
+              cp ${../../scripts/llm-eval-test.py} llm-eval-test.py
+              python3 llm-eval-test.py
+              touch "$out"
+            '';
+
+        # Matrix, resume, timeout, isolation and report checks for
+        # `task llm:agent-eval` (#613), against a fake pi and synthetic tasks.
+        llm-agent-eval =
+          pkgs.runCommand "llm-agent-eval-tests"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.git
+                pkgs.gnutar
+              ];
+            }
+            ''
+              export HOME=$TMPDIR
+              cp ${../../scripts/llm-agent-eval.py} llm-agent-eval.py
+              cp ${../../scripts/llm-agent-eval-test.py} llm-agent-eval-test.py
+              python3 llm-agent-eval-test.py
+              touch "$out"
+            '';
+      };
     };
 }

@@ -300,9 +300,9 @@ _: {
         #
         # Four roles rather than amos1's two. `text` and `code` are both
         # here on purpose and are the point of #518: gpt-oss-20b wins
-        # every measured axis, but throughput is not code quality, and
-        # only real sessions against both settle which writes better
-        # patches. `text-qwen` is the dense 14B that `text` displaced,
+        # every measured axis, but throughput is not code quality. Which
+        # writes better patches is what `task llm:agent-eval` (#613)
+        # measures. `text-qwen` is the dense 14B that `text` displaced,
         # kept selectable for the same reason.
         terra = {
           routeSuffix = "-terra";
