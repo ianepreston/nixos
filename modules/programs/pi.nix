@@ -1,5 +1,12 @@
-# One pi installation and models.json writer on Linux and Darwin. Providers
-# contribute through myPi.providers; pi keeps its writable settings and state.
+# One pi installation and models.json/mcp.json writer on Linux and Darwin.
+# Providers contribute through myPi.providers and MCP servers through
+# myPi.mcpServers; pi keeps its writable settings and state.
+#
+# mcp.json is a read-only store symlink once anything contributes to it, so
+# `pi mcp add`/`remove` and the exposure and enable toggles in `/mcp` cannot
+# save to it. Declare servers here instead. A project's `.pi/mcp.json` still
+# layers on top, and OAuth tokens live in the separate, writable
+# `mcp-auth.json`.
 { inputs, ... }:
 {
   flake.modules.homeManager.pi =
@@ -61,12 +68,22 @@
           default = { };
           description = "Additive provider declarations rendered into one models.json. Work-only providers belong in the private work module.";
         };
+        mcpServers = lib.mkOption {
+          type = lib.types.attrsOf json.type;
+          default = { };
+          description = "Additive MCP server entries rendered into one mcp.json under `mcpServers`, in pi's own schema. Credentials are runtime references (`\${ENV}` or `!command`), never values.";
+        };
       };
 
       config = lib.mkIf cfg.enable {
-        home.packages = [ cfg.package ];
-        home.file.".pi/agent/models.json" = lib.mkIf (cfg.providers != { }) {
-          source = json.generate "pi-models.json" { inherit (cfg) providers; };
+        home = {
+          packages = [ cfg.package ];
+          file.".pi/agent/models.json" = lib.mkIf (cfg.providers != { }) {
+            source = json.generate "pi-models.json" { inherit (cfg) providers; };
+          };
+          file.".pi/agent/mcp.json" = lib.mkIf (cfg.mcpServers != { }) {
+            source = json.generate "pi-mcp.json" { inherit (cfg) mcpServers; };
+          };
         };
         assertions = lib.mapAttrsToList (name: provider: {
           assertion =

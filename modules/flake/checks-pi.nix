@@ -1,5 +1,6 @@
-# Exercise real HM merging across independently contributed providers, including
-# native API metadata, and keep pi's mutable files out of the managed file set.
+# Exercise real HM merging across independently contributed providers and MCP
+# servers, including native API metadata, and keep pi's mutable files out of the
+# managed file set.
 { inputs, ... }:
 {
   perSystem =
@@ -43,11 +44,23 @@
           compat.supportsEagerToolInputStreaming = false;
           models = [ { id = "work-model"; } ];
         };
+        myPi.mcpServers.docs = {
+          url = "https://example.invalid/mcp";
+          headers.Authorization = "Bearer \${DOCS_TOKEN}";
+        };
+      };
+      search = {
+        myPi.mcpServers.search = {
+          url = "https://search.example.invalid/mcp";
+          exposure = "direct";
+          toolExposure.send_feedback = "hidden";
+        };
       };
       merged =
         (evaluate [
           local
           remote
+          search
         ]).config;
       duplicate =
         builtins.tryEval
@@ -67,9 +80,14 @@
         assert merged.myPi.providers.local.api == "openai-completions";
         assert !(merged.home.file ? ".pi/agent/settings.json");
         assert !(merged.home.file ? ".pi/agent/auth.json");
+        assert !(merged.home.file ? ".pi/agent/mcp-auth.json");
         assert !(empty.home.file ? ".pi/agent/models.json");
+        assert !(empty.home.file ? ".pi/agent/mcp.json");
         assert !duplicate.success;
-        merged.home.file.".pi/agent/models.json".source;
+        {
+          models = merged.home.file.".pi/agent/models.json".source;
+          mcp = merged.home.file.".pi/agent/mcp.json".source;
+        };
     in
     {
       checks.pi-providers =
@@ -80,7 +98,12 @@
               .providers.local.models[0].contextWindow == 32768 and
               .providers.work.api == "anthropic-messages" and
               .providers.work.compat.supportsEagerToolInputStreaming == false
-            ' ${valid} > /dev/null
+            ' ${valid.models} > /dev/null
+            jq -e '
+              (.mcpServers | keys) == ["docs", "search"] and
+              .mcpServers.docs.headers.Authorization == "Bearer ''${DOCS_TOKEN}" and
+              .mcpServers.search.toolExposure.send_feedback == "hidden"
+            ' ${valid.mcp} > /dev/null
             touch "$out"
           '';
     };

@@ -147,6 +147,33 @@
 # Neither agent gets a default model pinned. Both would then start on a
 # local model even when a hosted provider is authenticated, which is the
 # wrong default for the machines this lands on.
+#
+# ## Web search (#515)
+#
+# Both agents get keyless hosted search: no API key, no sops, so unlike the
+# local-inference block it lands on penguin too. Exa and Parallel both
+# answer MCP `initialize` anonymously and passed a search -> answer loop
+# against every terra alias (docs/runbooks/local-llm.md, "Web search").
+#
+# - **pi** gets both as `direct` MCP servers. The default `codemode`
+#   exposure makes a small model write a script to reach a tool, which is
+#   the wrong trade for a two-tool server. Parallel's `send_feedback` is
+#   hidden: it sends model-written text to the vendor, which is an
+#   exfiltration channel for a prompt-injected page in an agent that can
+#   read files.
+# - **opencode** gets only its built-in `websearch` tool with the `exa`
+#   provider, which calls Exa's hosted MCP keyless (an `EXA_API_KEY` in the
+#   environment upgrades it to keyed). Parallel is not added as an MCP
+#   server: opencode 2.4.1 routes MCP calls through its `execute` sandbox,
+#   where a `permission` deny for `parallel_send_feedback` does not apply
+#   (verified with a deny on `parallel_web_fetch`, which still ran), so
+#   that tool could not be hidden. `"provider": "random"` is not used
+#   either: it picks among *every* built-in provider, including the
+#   keyed-only Tavily and Firecrawl, and only fails over on a 429.
+#
+# Search results are attacker-controlled text in the model's context, and
+# a query is itself an outbound channel. Keep the agents' permission
+# prompts for shell and edit tools on when search is available.
 _: {
   flake.modules.homeManager.vibes =
     {
@@ -310,6 +337,12 @@ _: {
 
       llamaBaseUrl = host: "https://llm${host.routeSuffix}.amos.ipreston.net/v1";
 
+      # Keyless hosted search MCP endpoints; see "Web search" in the header.
+      searchMcp = {
+        exa = "https://mcp.exa.ai/mcp";
+        parallel = "https://search.parallel.ai/mcp";
+      };
+
       # `!cmd` is pi's shell-command form for a credential; it runs per
       # request, so the key is never written into /nix/store (this file is
       # world-readable there) and rotation is picked up without a rebuild.
@@ -339,34 +372,38 @@ _: {
 
       # `{file:...}` is opencode's equivalent of pi's `!cat`, resolved when
       # the config is read, and keeps the key out of the store for the same
-      # reason.
+      # reason. The providers need that key, so they are only rendered
+      # where sops is; web search needs nothing and is rendered everywhere.
       opencodeConfig = (pkgs.formats.json { }).generate "opencode.json" {
         "$schema" = "https://opencode.ai/config.json";
-        provider = lib.mapAttrs (hostName: host: {
-          npm = "@ai-sdk/openai-compatible";
-          name = "llama.cpp (${hostName})";
-          options = {
-            baseURL = llamaBaseUrl host;
-            apiKey = "{file:${llamaKeyPath}}";
-          };
-          models = lib.mapAttrs (_role: model: {
-            name = model.label;
-            tool_call = true;
-            reasoning = true;
-            attachment = model.vision;
-            modalities.input = [ "text" ] ++ lib.optional model.vision "image";
-            limit = {
-              context = model.ctxSize;
-              output = model.maxTokens;
+        websearch.provider = "exa";
+        provider = lib.optionalAttrs hasSops (
+          lib.mapAttrs (hostName: host: {
+            npm = "@ai-sdk/openai-compatible";
+            name = "llama.cpp (${hostName})";
+            options = {
+              baseURL = llamaBaseUrl host;
+              apiKey = "{file:${llamaKeyPath}}";
             };
-            # Stated rather than omitted: opencode reports per-session
-            # spend, and these cost nothing to run.
-            cost = {
-              input = 0;
-              output = 0;
-            };
-          }) host.models;
-        }) llamaHosts;
+            models = lib.mapAttrs (_role: model: {
+              name = model.label;
+              tool_call = true;
+              reasoning = true;
+              attachment = model.vision;
+              modalities.input = [ "text" ] ++ lib.optional model.vision "image";
+              limit = {
+                context = model.ctxSize;
+                output = model.maxTokens;
+              };
+              # Stated rather than omitted: opencode reports per-session
+              # spend, and these cost nothing to run.
+              cost = {
+                input = 0;
+                output = 0;
+              };
+            }) host.models;
+          }) llamaHosts
+        );
       };
 
       # llm.yaml because that is where `myLlamaCpp` reads the same key
@@ -382,7 +419,6 @@ _: {
         };
 
         myPi.providers = piProviders;
-        xdg.configFile."opencode/opencode.json".source = opencodeConfig;
       };
     in
     {
@@ -404,6 +440,21 @@ _: {
         };
 
         myPi.enable = true;
+        myPi.mcpServers = {
+          exa = {
+            url = searchMcp.exa;
+            exposure = "direct";
+            description = "Exa web search and page fetch (keyless).";
+          };
+          parallel = {
+            url = searchMcp.parallel;
+            exposure = "direct";
+            toolExposure.send_feedback = "hidden";
+            description = "Parallel web search and page fetch (keyless).";
+          };
+        };
+
+        xdg.configFile."opencode/opencode.json".source = opencodeConfig;
 
         home.packages = [
           config.myVibes.agentPackages.claude-code

@@ -2186,6 +2186,14 @@ Whether to enable the pi coding agent.
 - **Example:** `true`
 - **Declared in:** [`modules/programs/pi.nix`](../../modules/programs/pi.nix)
 
+### `myPi.mcpServers`
+
+Additive MCP server entries rendered into one mcp.json under `mcpServers`, in pi's own schema. Credentials are runtime references (`${ENV}` or `!command`), never values.
+
+- **Type:** `attribute set of (JSON value)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/programs/pi.nix`](../../modules/programs/pi.nix)
+
 ### `myPi.package`
 
 pi package, shared by Linux and Darwin configurations.
