@@ -664,6 +664,14 @@ def run_cell(
             [*pi_argv(ns.pi, model), "--", prompt], ws, env, cell, task["timeout"]
         )
     stats = trace_stats(cell / "trace.jsonl")
+    if sandbox and ws.resolve() != sandbox.cells.resolve() / cid / "ws":
+        # The guest owns everything under the mount and could swap a parent
+        # of its workspace for a link to a host path, which restore_git and
+        # the grader would then act on as the operator.
+        raise SystemExit(
+            f"cell {cid}: the workspace path no longer resolves inside the "
+            "sandbox mount (a link was planted); stopping the run"
+        )
     restore_git(ws, saved_git)
     shutil.rmtree(saved_git)
     diff = capture_diff(ws, base, cell)

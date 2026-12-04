@@ -84,6 +84,11 @@ FAKE_PI = textwrap.dedent(
         with open(".git/config", "a") as f:
             f.write("[core]\\n\\tfsmonitor = touch " + prompt[8:] + "\\n")
         open("work.txt", "w").write("x\\n")
+    elif prompt.startswith("RELINK "):
+        # Swap the cell dir holding this workspace for a link to a host path.
+        cell = os.path.dirname(os.getcwd())
+        os.rename(cell, cell + ".moved")
+        os.symlink(prompt[7:], cell)
     usage = {"input": 100, "output": 7}
     emit({"type": "message_end", "message": {"role": "assistant", "usage": usage, "stopReason": "stop"}})
     emit({"type": "turn_end"})
@@ -596,6 +601,16 @@ class SandboxTest(EvalFixture):
             parsed["mounts"],
             [{"path": "./cells", "mount_point": "/eval", "access": "rw"}],
         )
+
+    def test_a_planted_link_stops_the_run_before_host_side_git(self):
+        decoy = self.tmp / "decoy"
+        (decoy / "ws" / ".git").mkdir(parents=True)
+        (decoy / "ws" / ".git" / "keep").write_text("host repo\n")
+        write_task(self.fixtures, "r", self.commit, f"RELINK {decoy}", "true")
+        with self.assertRaisesRegex(SystemExit, "link was planted"):
+            self.run_sandboxed()
+        self.assertEqual((decoy / "ws" / ".git" / "keep").read_text(), "host repo\n")
+        self.assertEqual(self.calls()[-1], ["destroy", "--yes"])
 
     def test_guest_script_refuses_outside_the_sandbox(self):
         # Its reap kills every process the account owns: never on a host.
