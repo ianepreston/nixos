@@ -227,9 +227,12 @@ task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<alias>-next <alias>" FIXT
 Before the first sweep after a task was added or edited, run
 `task llm:agent-eval:validate FIXTURES="$fixtures_path"`. A task whose grader
 doesn't fail on its seed and pass on its reference commit is a broken task,
-not evidence. The sweep runs on the machine you invoke it from, so check that
-its bash tool may run there as you (see the runbook). It takes hours. If it is
-interrupted, finish it with `RESUME=<run dir>` rather than starting over.
+not evidence. The sweep runs pi inside a coding-sandbox VM on the machine you
+invoke it from, so that machine needs KVM and the `sandbox` launcher (`terra`
+and `luna`); `sandbox doctor` checks both. `SANDBOX=0` runs pi on the host as
+you instead (see the runbook for what each path does and doesn't isolate). It
+takes hours. If it is interrupted, finish it with `RESUME=<run dir>`, with the
+same `SANDBOX` setting, rather than starting over.
 Then:
 
 ```sh

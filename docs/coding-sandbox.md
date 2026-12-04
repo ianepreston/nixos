@@ -781,6 +781,30 @@ NixOS bundle seed ([Platform bundles](#platform-bundles)) is a narrow case of
 that: a one-shot, read-only binary-cache export of the selected bundles'
 closures, imported once by the guest's root.
 
+## Scripted use
+
+`start`, `destroy` and `delete` take `--yes`, and `exec` is
+non-interactive, so a program can own a VM's whole lifecycle. The
+confirmation `--yes` skips is still printed, along with the plan, so log
+the output.
+
+The tier-2 agentic coding eval (`task llm:agent-eval`, #1190) is the
+in-repo consumer. `scripts/llm-agent-eval.py` writes a `.sandbox.toml`
+into each run's cache directory, with one read-write non-Git mount, the
+`agent-pi` bundle, the `llm` session secret, and a `restricted` network
+whose only internal domain is the router's caddy route. It starts the VM
+with `--yes`, runs every cell through `sandbox exec`, and destroys the VM
+when the run ends, on error or interrupt included. Two things it relies
+on hold for any scripted caller:
+
+- Killing a `sandbox exec` process on the host ends only the local
+  `limactl`/ssh client. The guest command keeps running, so a deadline
+  has to be applied inside the guest, and a host-side give-up needs a
+  separate `exec` to clean up.
+- `exec` returns the guest command's exit status and passes stdin and
+  stdout through, so a caller can feed a script to `bash -s` rather than
+  leave it in a mount the guest can write.
+
 ## Current limits
 
 - Hosts are Apple Silicon macOS (VZ) and Linux with KVM (QEMU). The guest is

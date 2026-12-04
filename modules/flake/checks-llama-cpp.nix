@@ -34,8 +34,9 @@ _: {
               touch "$out"
             '';
 
-        # Matrix, resume, timeout, isolation and report checks for
-        # `task llm:agent-eval` (#613), against a fake pi and synthetic tasks.
+        # Matrix, resume, timeout, isolation, sandbox and report checks for
+        # `task llm:agent-eval` (#613, #1190), against a fake pi, a fake
+        # `sandbox` launcher and synthetic tasks.
         llm-agent-eval =
           pkgs.runCommand "llm-agent-eval-tests"
             {
@@ -49,6 +50,7 @@ _: {
               export HOME=$TMPDIR
               cp ${../../scripts/llm-agent-eval.py} llm-agent-eval.py
               cp ${../../scripts/llm-agent-eval-test.py} llm-agent-eval-test.py
+              cp ${../../scripts/llm-agent-eval-guest.sh} llm-agent-eval-guest.sh
               python3 llm-agent-eval-test.py
               touch "$out"
             '';

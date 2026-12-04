@@ -13,6 +13,13 @@ content. Run output goes to the fixtures repo's `results/agent/`, which is
 private for the same reason the tasks are; only `report` output (task IDs,
 pass counts, timings) is meant for public issues.
 
+With --sandbox (#1190) pi runs inside a coding-sandbox VM (docs/coding-sandbox.md),
+one per run: restricted network, no host home, credentials or SSH agent, and
+the router reached through its caddy route with the sandbox's own key. The
+host still seeds each workspace and grades it; only the cell directory
+crosses into the guest. Without it pi runs on the host as the operator, with
+only a scrubbed environment between it and everything the operator can reach.
+
 Subcommands:
   run     the (model, task, trial) matrix against --endpoint, one isolated
           workspace per cell, one JSONL line per finished cell. --resume
@@ -39,6 +46,7 @@ import threading
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -66,6 +74,13 @@ PI_FLAGS = (
     "--no-approve",
     "--offline",
 )
+# The sandbox path (#1190). The guest sees only the run's cells dir, at
+# SANDBOX_MOUNT; the in-guest wrapper applies each cell's timeout itself, and
+# the host gives `sandbox exec` SANDBOX_GRACE more before it gives up on it.
+SANDBOX_MOUNT = "/eval"
+SANDBOX_BUNDLES = ("agent-pi",)
+SANDBOX_GRACE = 60
+GUEST_SCRIPT = Path(__file__).with_name("llm-agent-eval-guest.sh")
 
 
 # --------------------------------------------------------------------------
@@ -148,22 +163,32 @@ def resolve_model(endpoint: str, key: str | None, model: str) -> str | None:
 
 
 def write_agent_dir(
-    agent_dir: Path, endpoint: str, key: str | None, models: list[str], ctx: int
+    agent_dir: Path,
+    endpoint: str,
+    key: str | None,
+    models: list[str],
+    ctx: int,
+    key_command: str | None = None,
 ) -> None:
     """A pi agent dir holding one provider: the router, every model under test.
 
-    The key goes in a 0600 file next to it and models.json reads it with
-    `!cat`, the fleet's own pattern, so it is never in the agent's environment.
+    On the host the key goes in a 0600 file next to it and models.json reads
+    it with `!cat`, the fleet's own pattern, so it is never in the agent's
+    environment. In the sandbox the session grant already put the sandbox
+    key in the agent's environment, so `key_command` reads it from there and
+    no key is written at all.
     """
     agent_dir.mkdir(parents=True, exist_ok=True)
-    key_file = agent_dir / "api-key"
-    key_file.touch(mode=0o600)
-    key_file.chmod(0o600)
-    key_file.write_text(key or "none")
+    if key_command is None:
+        key_file = agent_dir / "api-key"
+        key_file.touch(mode=0o600)
+        key_file.chmod(0o600)
+        key_file.write_text(key or "none")
+        key_command = f"!cat {key_file}"
     provider = {
         "baseUrl": f"{endpoint}/v1",
         "api": "openai-completions",
-        "apiKey": f"!cat {key_file}",
+        "apiKey": key_command,
         "models": [
             {
                 "id": m,
@@ -216,6 +241,24 @@ def seed_workspace(repo: Path, commit: str, ws: Path) -> str:
     return git(ws, "rev-parse", "HEAD", text=True).stdout.strip()
 
 
+def restore_git(ws: Path, saved: Path) -> None:
+    """Put the runner's copy of the seed repo back under what the agent left.
+
+    The agent controls its workspace's `.git`: a `core.fsmonitor` or filter
+    command, or a `gitdir:` pointer at a real checkout, would run or act on
+    the host the moment host-side git (staging, the diff) or the grader's
+    flake evaluation touches it. Only the tree matters to grading (the patch
+    is the tree against the base), so the agent's commits and config are
+    thrown away and the copy taken at seeding replaces them.
+    """
+    dot_git = ws / ".git"
+    if dot_git.is_symlink() or dot_git.is_file():
+        dot_git.unlink()
+    elif dot_git.exists():
+        shutil.rmtree(dot_git)
+    shutil.copytree(saved, dot_git, symlinks=True)
+
+
 def pump(stream, path: Path) -> None:
     """Save pi's JSONL events, less the per-token deltas: `message_end` is authoritative."""
     with path.open("wb") as out:
@@ -228,25 +271,32 @@ def pump(stream, path: Path) -> None:
             out.write(line)
 
 
+def pi_argv(pi: str, model: str) -> list[str]:
+    """pi's command line, less the trailing `-- <prompt>`."""
+    return [pi, *PI_FLAGS, "--provider", PROVIDER, "--model", model]
+
+
 def run_agent(
-    pi: str,
-    agent_dir: Path,
-    model: str,
-    prompt: str,
-    ws: Path,
+    argv: list[str],
+    cwd: Path,
+    env: dict,
     cell: Path,
     timeout: int,
+    stdin: bytes | None = None,
 ) -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV}
-    env.update(PI_CODING_AGENT_DIR=str(agent_dir), PI_OFFLINE="1", PI_TELEMETRY="0")
-    argv = [pi, *PI_FLAGS, "--provider", PROVIDER, "--model", model, "--", prompt]
+    """Run one agent process, saving its events; `timed_out` if the host had to stop it.
+
+    On the host `argv` is pi itself. In the sandbox it is `sandbox exec`
+    running the guest wrapper, fed on stdin, and the wrapper's own deadline
+    reports itself as exit 124 (see Sandbox.run_agent).
+    """
     started = time.monotonic()
     with (cell / "agent.stderr").open("wb") as err:
         proc = subprocess.Popen(
             argv,
-            cwd=ws,
+            cwd=cwd,
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=err,
             start_new_session=True,
@@ -255,6 +305,12 @@ def run_agent(
         reader.start()
         timed_out = False
         try:
+            if stdin is not None:
+                try:
+                    proc.stdin.write(stdin)
+                    proc.stdin.close()
+                except BrokenPipeError:
+                    pass  # it already exited; its status says why
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
@@ -268,6 +324,12 @@ def run_agent(
         "timed_out": timed_out,
         "agent_s": round(time.monotonic() - started, 1),
     }
+
+
+def agent_env(**extra: str) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV}
+    env.update(extra)
+    return env
 
 
 def stop(proc: subprocess.Popen) -> int:
@@ -377,21 +439,233 @@ def grade(task: dict, ws: Path, cell: Path) -> dict:
     }
 
 
-def run_cell(ns, run: dict, task: dict, model: str, trial: int, run_dir: Path) -> dict:
+# --------------------------------------------------------------------------
+# Sandbox (#1190)
+# --------------------------------------------------------------------------
+
+
+class Sandbox:
+    """The run's coding-sandbox VM: pi runs in it, the host seeds and grades.
+
+    One VM per invocation of `run`, from a `.sandbox.toml` the runner writes
+    into the run's work dir, destroyed when the invocation ends however it
+    ends; a resume gets a fresh one. `cells/` beside the spec is the only
+    host path the guest sees (read-write, at SANDBOX_MOUNT), and it only
+    ever holds the cell being run.
+    """
+
+    def __init__(self, cmd: str, work: Path, endpoint: str):
+        self.cmd = cmd
+        # The launcher names the VM after this dir: coding-sandbox-agent-eval-<hash>.
+        self.project = work / "agent-eval"
+        self.cells = self.project / "cells"
+        self.endpoint = endpoint.rstrip("/")
+        self.log = self.project / "sandbox.log"
+        self.created = False
+
+    def spec(self) -> str:
+        domain = urllib.parse.urlsplit(self.endpoint).hostname
+        if not domain:
+            raise SystemExit(f"--sandbox-endpoint {self.endpoint!r} has no hostname")
+        bundles = ", ".join(json.dumps(b) for b in SANDBOX_BUNDLES)
+        return (
+            "# Written by scripts/llm-agent-eval.py for one tier-2 run (#1190).\n"
+            "version = 1\n\n"
+            "[[mounts]]\n"
+            'path = "./cells"\n'
+            f'mount_point = "{SANDBOX_MOUNT}"\n'
+            'access = "rw"\n\n'
+            "[profile]\n"
+            f"bundles = [{bundles}]\n\n"
+            "[secrets]\n"
+            'grants = ["llm"]\n\n'
+            "[network]\n"
+            'mode = "restricted"\n'
+            f"internal_domains = [{json.dumps(domain)}]\n"
+        )
+
+    def _sandbox(self, *args: str, timeout: int = 1800, check: bool = True) -> int:
+        """A lifecycle command, its output appended to sandbox.log (it prints the plan)."""
+        with self.log.open("ab") as log:
+            rc = subprocess.run(
+                [self.cmd, *args, str(self.project)],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                env=agent_env(),
+                timeout=timeout,
+            ).returncode
+        if check and rc != 0:
+            raise SystemExit(f"sandbox {args[0]} failed (exit {rc}); see {self.log}")
+        return rc
+
+    def start(self) -> dict:
+        """Create the VM and describe it for run.json: what a resume must match."""
+        self.project.mkdir(parents=True, exist_ok=True)
+        # An interrupted invocation's cells are stale: their records are
+        # either in results.jsonl already or the cell runs again.
+        shutil.rmtree(self.cells, ignore_errors=True)
+        self.cells.mkdir()
+        (self.project / ".sandbox.toml").write_text(self.spec())
+        self.log.write_bytes(b"")
+        # A VM left by a killed invocation is not fresh: destroy it first.
+        if self._sandbox("status", check=False) == 0:
+            self.created = True
+            if not self.destroy():
+                raise SystemExit("a previous run's sandbox VM is still there")
+        self.created = True  # before start: a half-created VM still needs destroying
+        print("starting the sandbox VM ...", end=" ", file=sys.stderr, flush=True)
+        self._sandbox("start", "--yes")
+        print("ready", file=sys.stderr, flush=True)
+        return {
+            "network": "restricted",
+            "endpoint": self.endpoint,
+            **self.recorded_policy(),
+            "pi_version": self.guest_pi_version(),
+        }
+
+    def recorded_policy(self) -> dict:
+        """Guest pins and bundle store paths from the launcher's own policy record."""
+        match = re.search(r"^\s*Instance:\s+(\S+)", self.log.read_text(), re.MULTILINE)
+        if not match:
+            raise SystemExit(f"no instance name in {self.log}")
+        state = Path(
+            os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
+        )
+        record = state / "coding-sandbox" / f"{match[1]}.policy.json"
+        policy = json.loads(record.read_text())["policy"]
+        return {
+            "guest_pins": {
+                name: pin.get("rev")
+                for name, pin in (policy.get("guest_pins") or {}).items()
+            },
+            "bundles": {
+                b["name"]: [p["path"] for p in b.get("packages", [])]
+                for b in (policy.get("profile") or {}).get("bundles", [])
+            },
+        }
+
+    def guest_pi_version(self) -> str | None:
+        # A login shell: a bare `exec` has no agent profile, so no pi on PATH.
+        out = subprocess.run(
+            [self.cmd, "exec", str(self.project), "--", "bash", "-lc", "pi --version"],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=agent_env(),
+            timeout=120,
+        )
+        return out.stdout.strip() or None
+
+    def guest_cell(self, cid: str) -> str:
+        return f"{SANDBOX_MOUNT}/{cid}"
+
+    def run_agent(self, model: str, cid: str, cell: Path, timeout: int) -> dict:
+        """One cell through `sandbox exec`; the guest wrapper owns the deadline.
+
+        Killing `sandbox exec` only kills the local ssh client, never pi, so
+        the wrapper applies `timeout` in the guest and reports it as exit
+        124. The host waits SANDBOX_GRACE longer; if it has to stop the exec
+        itself, a separate session reaps whatever the agent left running.
+        """
+        argv = [
+            self.cmd, "exec", str(self.project), "--", "bash", "-s", "--",
+            "run", self.guest_cell(cid), str(timeout), *pi_argv("pi", model),
+        ]  # fmt: skip
+        result = run_agent(
+            argv, self.project, agent_env(), cell, timeout + SANDBOX_GRACE,
+            stdin=GUEST_SCRIPT.read_bytes(),
+        )  # fmt: skip
+        if result["timed_out"]:
+            self.reap()
+        elif result["agent_exit"] == 124:
+            result["timed_out"] = True
+        return result
+
+    def reap(self) -> None:
+        """Kill everything the agent account runs in the guest, from a new session."""
+        out = subprocess.run(
+            [self.cmd, "exec", str(self.project), "--", "bash", "-s", "--", "reap"],
+            check=False,
+            input=GUEST_SCRIPT.read_bytes(),
+            capture_output=True,
+            env=agent_env(),
+            timeout=300,
+        )
+        if out.returncode != 0:
+            raise SystemExit(
+                "a timed-out cell's processes may still be running in the sandbox; "
+                f"stopping the run (reap exit {out.returncode})"
+            )
+
+    def destroy(self) -> bool:
+        """Remove the VM. Ctrl-C can't interrupt this: an abandoned VM keeps the GPU busy."""
+        if not self.created:
+            return True
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            rc = self._sandbox("destroy", "--yes", timeout=600, check=False)
+        finally:
+            signal.signal(signal.SIGINT, previous)
+        if rc != 0:
+            print(
+                f"warning: sandbox destroy failed (exit {rc}, see {self.log}); "
+                "remove the VM with `sandbox list` and `sandbox delete`",
+                file=sys.stderr,
+            )
+            return False
+        self.created = False
+        return True
+
+
+def run_cell(
+    ns,
+    run: dict,
+    task: dict,
+    model: str,
+    trial: int,
+    run_dir: Path,
+    sandbox: Sandbox | None = None,
+) -> dict:
     cid = cell_id(task["id"], model, trial)
     cell = run_dir / "cells" / cid
     if cell.exists():
         shutil.rmtree(cell)  # an interrupted attempt: start the cell over
     cell.mkdir(parents=True)
-    ws = Path(run["work_dir"]) / cid
+    work = Path(run["work_dir"])
+    kept = work / cid
+    # In the sandbox the workspace sits in the one mounted dir, beside the
+    # prompt and agent dir the guest wrapper reads; on the host it is the
+    # kept path itself.
+    guest_dir = sandbox.cells / cid if sandbox else None
+    ws = guest_dir / "ws" if sandbox else kept
+    saved_git = work / "git" / cid  # never mounted in the guest
     started = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
     base = seed_workspace(Path(ns.repo), task["commit"], ws)
+    shutil.rmtree(saved_git, ignore_errors=True)
+    shutil.copytree(ws / ".git", saved_git, symlinks=True)
     prompt = (task["dir"] / "prompt.md").read_text()
-    agent = run_agent(
-        ns.pi, Path(run["work_dir"]) / "pi-agent", model, prompt, ws, cell,
-        task["timeout"],
-    )  # fmt: skip
+    if sandbox:
+        (guest_dir / "prompt.md").write_text(prompt)
+        write_agent_dir(
+            guest_dir / "pi-agent", sandbox.endpoint, None, run["models"],
+            run["context_tokens"], key_command="!printenv LLAMA_API_KEY",
+        )  # fmt: skip
+        agent = sandbox.run_agent(model, cid, cell, task["timeout"])
+    else:
+        env = agent_env(
+            PI_CODING_AGENT_DIR=str(work / "pi-agent"),
+            PI_OFFLINE="1",
+            PI_TELEMETRY="0",
+        )
+        agent = run_agent(
+            [*pi_argv(ns.pi, model), "--", prompt], ws, env, cell, task["timeout"]
+        )
     stats = trace_stats(cell / "trace.jsonl")
+    restore_git(ws, saved_git)
+    shutil.rmtree(saved_git)
     diff = capture_diff(ws, base, cell)
     graded = grade(task, ws, cell)
     # The model never got a word in: pi failed before any reply, or every
@@ -411,7 +685,14 @@ def run_cell(ns, run: dict, task: dict, model: str, trial: int, run_dir: Path) -
         status = "error"
     else:
         status = "fail"
-    if not ns.keep_workspaces:
+    if sandbox:
+        # Out of the guest's reach before the next cell runs, kept or not:
+        # a later cell must not read this one's attempt.
+        if ns.keep_workspaces:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(ws, kept)
+        shutil.rmtree(sandbox.cells / task["id"])
+    elif not ns.keep_workspaces:
         shutil.rmtree(ws, ignore_errors=True)
     return {
         "task": task["id"],
@@ -505,11 +786,32 @@ def new_run(ns, fixtures: Path) -> tuple[Path, dict]:
         "started": stamp,
         "fixtures_commit": git_head(fixtures),
         "harness_commit": git_head(Path(__file__).resolve().parent),
-        "pi_version": pi_version(ns.pi),
+        # A sandboxed run records the guest's pi once its VM is up.
+        "pi_version": None if ns.sandbox else pi_version(ns.pi),
         "pi_flags": list(PI_FLAGS),
         "work_dir": str(Path(ns.work).resolve() / name),
+        "sandbox": None,
     }
     return run_dir, run
+
+
+def check_sandbox_resume(run: dict, current: dict) -> None:
+    """A resumed sandboxed run must get the same guest it started with."""
+    previous = run.get("sandbox")
+    if not previous:
+        return
+    changed = sorted(
+        k for k in previous.keys() | current.keys() if previous.get(k) != current.get(k)
+    )
+    if changed:
+        raise SystemExit(
+            f"the sandbox changed since this run started ({', '.join(changed)}); "
+            "start a new run"
+        )
+
+
+def terminate(signum, frame):
+    raise SystemExit(128 + signum)  # so `finally` destroys the sandbox VM
 
 
 def cmd_run(ns: argparse.Namespace) -> int:
@@ -525,6 +827,13 @@ def cmd_run(ns: argparse.Namespace) -> int:
         run = json.loads((run_dir / "run.json").read_text())
         if run["host"] != ns.host:
             raise SystemExit(f"{run_dir} ran against {run['host']}, not {ns.host}")
+        if bool(run.get("sandbox")) != ns.sandbox:
+            where = "in the sandbox" if run.get("sandbox") else "on the host"
+            raise SystemExit(
+                f"{run_dir} ran its agent {where}; resume it the same way "
+                f"({'with' if run.get('sandbox') else 'without'} --sandbox, "
+                f"SANDBOX={int(bool(run.get('sandbox')))})"
+            )
         print(
             f"resuming {run_dir.name}: models, tasks and trials come from its run.json",
             file=sys.stderr,
@@ -551,13 +860,45 @@ def cmd_run(ns: argparse.Namespace) -> int:
                 f"{model!r} now resolves to {resolved}, not {previous}; start a new run"
             )
         run["resolved"][model] = resolved
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
-    write_agent_dir(
-        Path(run["work_dir"]) / "pi-agent", endpoint, key, run["models"],
-        run["context_tokens"],
-    )  # fmt: skip
 
+    sandbox = None
+    if ns.sandbox:
+        sandbox = Sandbox(ns.sandbox_cmd, Path(run["work_dir"]), ns.sandbox_endpoint)
+    signal.signal(signal.SIGTERM, terminate)
+    try:
+        if sandbox:
+            current = sandbox.start()
+            check_sandbox_resume(run, current)
+            run["sandbox"] = current
+            run["pi_version"] = current["pi_version"]
+        else:
+            write_agent_dir(
+                Path(run["work_dir"]) / "pi-agent", endpoint, key, run["models"],
+                run["context_tokens"],
+            )  # fmt: skip
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+        run_matrix(ns, run, run_dir, by_id, sandbox)
+    finally:
+        if sandbox:
+            sandbox.destroy()
+
+    run["finished"] = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ")
+    (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+    (run_dir / "report.md").write_text(render([(run, read_results(run_dir))]))
+    # The host agent dir holds the API key: always gone at the end. An
+    # interrupted run leaves it for --resume, under the operator's 0700
+    # cache dir. A sandboxed run never wrote one.
+    work = Path(run["work_dir"])
+    shutil.rmtree(work / "agent-eval", ignore_errors=True)
+    shutil.rmtree(
+        work if not ns.keep_workspaces else work / "pi-agent", ignore_errors=True
+    )
+    print(f"\nwrote {run_dir}")
+    return 0
+
+
+def run_matrix(ns, run: dict, run_dir: Path, by_id: dict, sandbox) -> None:
     done = read_results(run_dir)
     # Trial-major, then task, then model: an interrupted sweep has covered
     # every model on the same tasks, so its partial results still compare.
@@ -578,7 +919,7 @@ def cmd_run(ns: argparse.Namespace) -> int:
         print(
             f"[{n}/{len(todo)}] {task['id']} {model} t{trial} ...", end=" ", flush=True
         )
-        rec = run_cell(ns, run, task, model, trial, run_dir)
+        rec = run_cell(ns, run, task, model, trial, run_dir, sandbox)
         append_result(run_dir, rec)
         print(
             f"{rec['status']} (agent {rec['agent_s']}s"
@@ -586,18 +927,6 @@ def cmd_run(ns: argparse.Namespace) -> int:
             + f", {rec['turns']} turns, grader {rec['grader_status']})",
             flush=True,
         )
-
-    run["finished"] = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ")
-    (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
-    (run_dir / "report.md").write_text(render([(run, read_results(run_dir))]))
-    # The agent dir holds the API key: always gone at the end. An interrupted
-    # run leaves it for --resume, under the operator's 0700 cache dir.
-    work = Path(run["work_dir"])
-    shutil.rmtree(
-        work if not ns.keep_workspaces else work / "pi-agent", ignore_errors=True
-    )
-    print(f"\nwrote {run_dir}")
-    return 0
 
 
 def cmd_validate(ns: argparse.Namespace) -> int:
@@ -655,11 +984,24 @@ def render(runs: list[tuple[dict, dict[str, dict]]]) -> str:
     first = runs[0][0]
     out = [f"## Tier 2 (agentic coding): {first['host']} `{first['alias']}`", ""]
     for run, _ in runs:
+        sandbox = run.get("sandbox")
+        # The sandbox reaches the router through caddy on a restricted
+        # network; timings across the two aren't directly comparable.
+        where = (
+            f"agent in sandbox ({sandbox['network']} network, {sandbox['endpoint']})"
+            if sandbox
+            else "agent on host"
+        )
         out.append(
             f"- run {run['started']}: fixtures `{run.get('fixtures_commit')}`, "
             f"harness `{run.get('harness_commit')}`, pi {run.get('pi_version')}, "
-            f"{run['trials']} trial(s)"
+            f"{run['trials']} trial(s), {where}"
         )
+    if len({bool(run.get("sandbox")) for run, _ in runs}) > 1:
+        out += [
+            "",
+            "> Sandboxed and host runs side by side: compare pass counts, not timings.",
+        ]
     task_ids = list(dict.fromkeys(t["id"] for run, _ in runs for t in run["tasks"]))
     difficulty = {
         t["id"]: t.get("difficulty", "") for run, _ in runs for t in run["tasks"]
@@ -765,6 +1107,16 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--work", required=True, help="scratch root for workspaces")
     run.add_argument("--resume", help="an interrupted run dir to finish")
     run.add_argument("--keep-workspaces", action="store_true")
+    run.add_argument(
+        "--sandbox",
+        action="store_true",
+        help="run pi inside a coding-sandbox VM (#1190); needs --sandbox-endpoint",
+    )
+    run.add_argument(
+        "--sandbox-endpoint",
+        help="the router's HTTPS route as the guest reaches it (no /v1)",
+    )
+    run.add_argument("--sandbox-cmd", default="sandbox", help=argparse.SUPPRESS)
     run.add_argument("--endpoint", required=True)
     run.add_argument("--host", required=True)
     rep = sub.add_parser("report")
@@ -777,6 +1129,8 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(argv)
     if ns.cmd == "run" and not ns.resume and not ns.targets:
         parser.error("run needs --targets unless it is --resume")
+    if ns.cmd == "run" and ns.sandbox and not ns.sandbox_endpoint:
+        parser.error("--sandbox needs --sandbox-endpoint")
     return {"run": cmd_run, "report": cmd_report, "validate": cmd_validate}[ns.cmd](ns)
 
 

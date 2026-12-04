@@ -13,12 +13,15 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _spec = importlib.util.spec_from_file_location(
     "llm_agent_eval", Path(__file__).with_name("llm-agent-eval.py")
@@ -64,16 +67,93 @@ FAKE_PI = textwrap.dedent(
     elif prompt == "ENV":
         agent = os.environ["PI_CODING_AGENT_DIR"]
         key = os.path.join(agent, "api-key")
+        has_key = os.path.exists(key)
         seen = {
             "env": dict(os.environ),
             "models": json.load(open(os.path.join(agent, "models.json"))),
-            "key": open(key).read(),
-            "key_mode": os.stat(key).st_mode & 0o777,
+            "key": open(key).read() if has_key else None,
+            "key_mode": os.stat(key).st_mode & 0o777 if has_key else None,
         }
         open("env.json", "w").write(json.dumps(seen))
+    elif prompt == "PEERS":
+        # Everything under the mounted cells dir: ws -> t1 -> model -> task -> cells.
+        cells = os.path.abspath("../../../..")
+        open("peers.json", "w").write(json.dumps(sorted(os.listdir(cells))))
+    elif prompt.startswith("GITHOOK "):
+        # A workspace .git that runs a command when host-side git touches it.
+        with open(".git/config", "a") as f:
+            f.write("[core]\\n\\tfsmonitor = touch " + prompt[8:] + "\\n")
+        open("work.txt", "w").write("x\\n")
     usage = {"input": 100, "output": 7}
     emit({"type": "message_end", "message": {"role": "assistant", "usage": usage, "stopReason": "stop"}})
     emit({"type": "turn_end"})
+    """
+)
+
+# Stands in for the coding-sandbox launcher: logs each call, keeps a marker
+# file for "the VM exists", writes the policy record the runner reads pins
+# from, and emulates the guest wrapper for `exec ... bash -s -- run` by
+# running the fake pi against the host side of the /eval mount. The real
+# wrapper never runs here: its reap would kill every process the test user
+# owns (it refuses outside the guest's agent account anyway).
+FAKE_SANDBOX = textwrap.dedent(
+    """\
+    import json, os, pathlib, subprocess, sys
+    args = sys.argv[1:]
+    with open(os.environ["FAKE_SANDBOX_LOG"], "a") as f:
+        f.write(json.dumps(args) + "\\n")
+    cmd = args[0]
+    if cmd in ("status", "start", "destroy"):
+        project = pathlib.Path(args[-1])
+        vm = project / ".fake-vm"
+        if cmd == "status":
+            sys.exit(0 if vm.exists() else 1)
+        if cmd == "destroy":
+            if not vm.exists():
+                sys.exit(1)
+            vm.unlink()
+            sys.exit(0)
+        assert args[1] == "--yes", args
+        spec = (project / ".sandbox.toml").read_text()
+        assert 'mount_point = "/eval"' in spec and 'mode = "restricted"' in spec, spec
+        vm.write_text("")
+        if os.environ.get("FAKE_SANDBOX_START_FAIL"):
+            sys.exit(1)  # half-created: the VM exists but start failed
+        state = pathlib.Path(os.environ["XDG_STATE_HOME"]) / "coding-sandbox"
+        state.mkdir(parents=True, exist_ok=True)
+        pins = json.loads(os.environ.get("FAKE_SANDBOX_PINS", '{"nixpkgs-unstable": {"rev": "abc"}}'))
+        bundle = {"name": "agent-pi", "packages": [{"path": "/nix/store/x-pi-1"}]}
+        policy = {"guest_pins": pins, "profile": {"bundles": [bundle]}}
+        record = {"instance": "coding-sandbox-fake-0", "policy": policy}
+        (state / "coding-sandbox-fake-0.policy.json").write_text(json.dumps(record))
+        print("Coding sandbox plan\\n\\n  Instance:     coding-sandbox-fake-0")
+        sys.exit(0)
+    assert cmd == "exec" and args[2] == "--", args
+    project = pathlib.Path(args[1])
+    assert (project / ".fake-vm").exists(), "exec without a VM"
+    command = args[3:]
+    pi = os.environ["FAKE_PI"]
+    if command == ["bash", "-lc", "pi --version"]:
+        os.execv(pi, [pi, "--version"])
+    assert command[:3] == ["bash", "-s", "--"], command
+    assert "reap" in sys.stdin.read()
+    if command[3] == "reap":
+        sys.exit(0)
+    _, cell, timeout, exe, *rest = command[3:]
+    assert exe == "pi", command
+    host_cell = pathlib.Path(cell.replace("/eval", str(project / "cells"), 1))
+    prompt = (host_cell / "prompt.md").read_text()
+    env = dict(os.environ, PI_CODING_AGENT_DIR=str(host_cell / "pi-agent"))
+    if os.environ.get("FAKE_SANDBOX_HANG"):
+        timeout = "600"  # a guest whose own deadline never fires
+    try:
+        rc = subprocess.run(
+            [pi, *rest, "--", prompt], cwd=host_cell / "ws", env=env,
+            stdin=subprocess.DEVNULL, timeout=int(timeout),
+        ).returncode
+    except subprocess.TimeoutExpired:
+        rc = 124
+    sys.exit(rc)
     """
 )
 
@@ -93,7 +173,9 @@ def write_task(fixtures: Path, tid: str, commit: str, prompt: str, test: str, **
     return d
 
 
-class AgentEvalTest(unittest.TestCase):
+class EvalFixture(unittest.TestCase):
+    """A seed repo, fixtures dir and fake pi; no tests of its own."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.repo = self.tmp / "repo"
@@ -137,6 +219,8 @@ class AgentEvalTest(unittest.TestCase):
         (run,) = (self.fixtures / "results" / "agent").iterdir()
         return run
 
+
+class AgentEvalTest(EvalFixture):
     def test_grader_decides_and_cells_are_isolated(self):
         write_task(
             self.fixtures, "answer", self.commit, "WRITE out/answer.txt={model}",
@@ -302,6 +386,228 @@ class AgentEvalTest(unittest.TestCase):
         self.assertIn("free: seed pass (want fail", lines)
         self.assertIn("nope: seed fail, reference fail (want pass", lines)
         self.assertIn("unpinned: no seed.reference", lines)
+
+    def test_agent_git_config_never_runs_on_the_host(self):
+        marker = self.tmp / "pwned"
+        write_task(
+            self.fixtures, "g", self.commit, f"GITHOOK {marker}", "[ -e work.txt ]"
+        )
+        self.run_eval()
+        (rec,) = lae.read_results(self.only_run()).values()
+        self.assertEqual((rec["status"], rec["files_changed"]), ("pass", 1))
+        self.assertFalse(marker.exists())
+
+
+class SandboxTest(EvalFixture):
+    """The --sandbox path (#1190) against a fake launcher; no VM, no model."""
+
+    def setUp(self):
+        super().setUp()
+        self.sandbox = self.tmp / "sandbox"
+        self.sandbox.write_text(f"#!{sys.executable}\n" + FAKE_SANDBOX)
+        self.sandbox.chmod(0o755)
+        self.log = self.tmp / "sandbox.log"
+        self._env = dict(os.environ)
+        os.environ.update(
+            FAKE_SANDBOX_LOG=str(self.log),
+            FAKE_PI=str(self.pi),
+            XDG_STATE_HOME=str(self.tmp / "state"),
+        )
+        self._grace = lae.SANDBOX_GRACE
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+        lae.SANDBOX_GRACE = self._grace
+        super().tearDown()
+
+    def run_sandboxed(self, *extra: str) -> tuple[int, str]:
+        return self.run_eval(
+            "--sandbox", "--sandbox-endpoint", "https://llm-test.example",
+            "--sandbox-cmd", str(self.sandbox), *extra,
+        )  # fmt: skip
+
+    def calls(self) -> list[list[str]]:
+        rows = [json.loads(line) for line in self.log.read_text().splitlines()]
+        out = []
+        for argv in rows:
+            if argv[0] == "exec":
+                command = argv[3:]
+                out.append(
+                    ["exec", *command[:4]]
+                    if command[0] == "bash"
+                    else ["exec", *command]
+                )
+            else:
+                out.append([a for a in argv if not a.startswith("/")])
+        return out
+
+    def test_one_vm_per_run_and_cells_never_see_each_other(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x={model}", "[ -e x ]")
+        write_task(self.fixtures, "b", self.commit, "PEERS", "true")
+        rc, _ = self.run_sandboxed("--keep-workspaces")
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            self.calls(),
+            [
+                ["status"],
+                ["start", "--yes"],
+                ["exec", "bash", "-lc", "pi --version"],
+                ["exec", "bash", "-s", "--", "run"],
+                ["exec", "bash", "-s", "--", "run"],
+                ["destroy", "--yes"],
+            ],
+        )
+        run = self.only_run()
+        res = lae.read_results(run)
+        self.assertEqual({r["status"] for r in res.values()}, {"pass"})
+        meta = json.loads((run / "run.json").read_text())
+        self.assertEqual(
+            meta["sandbox"],
+            {
+                "network": "restricted",
+                "endpoint": "https://llm-test.example",
+                "guest_pins": {"nixpkgs-unstable": "abc"},
+                "bundles": {"agent-pi": ["/nix/store/x-pi-1"]},
+                "pi_version": "9.9.9-fake",
+            },
+        )
+        self.assertEqual(meta["pi_version"], "9.9.9-fake")
+        work = Path(meta["work_dir"])
+        # Task a's cell was out of the mount before b ran.
+        peers = json.loads((work / "b" / "code" / "t1" / "peers.json").read_text())
+        self.assertEqual(peers, ["b"])
+        # Kept workspaces land outside the (now gone) sandbox dir.
+        self.assertTrue((work / "a" / "code" / "t1" / "x").is_file())
+        self.assertFalse((work / "agent-eval").exists())
+        self.assertIn(
+            "agent in sandbox (restricted network, https://llm-test.example)",
+            (run / "report.md").read_text(),
+        )
+
+    def test_guest_agent_dir_holds_no_key(self):
+        write_task(self.fixtures, "env", self.commit, "ENV", "true")
+        os.environ["GH_TOKEN"] = "gh-secret"
+        os.environ["LLAMA_API_KEY"] = "operator-key"
+        self.run_sandboxed("--keep-workspaces")
+        meta = json.loads((self.only_run() / "run.json").read_text())
+        seen = json.loads(
+            (Path(meta["work_dir"]) / "env" / "code" / "t1" / "env.json").read_text()
+        )
+        provider = seen["models"]["providers"][lae.PROVIDER]
+        self.assertEqual(provider["apiKey"], "!printenv LLAMA_API_KEY")
+        self.assertEqual(provider["baseUrl"], "https://llm-test.example/v1")
+        self.assertIsNone(seen["key"])
+        # The launcher never gets the operator's key or GitHub token either.
+        self.assertNotIn("GH_TOKEN", seen["env"])
+        self.assertNotIn("LLAMA_API_KEY", seen["env"])
+
+    def test_vm_is_destroyed_on_failure_interrupt_and_failed_start(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
+        orig = lae.grade
+        for exc in (KeyboardInterrupt, RuntimeError):
+            self.log.unlink(missing_ok=True)
+
+            def boom(*a, exc=exc):
+                raise exc()
+
+            lae.grade = boom
+            try:
+                with self.assertRaises(exc):
+                    self.run_sandboxed()
+            finally:
+                lae.grade = orig
+            self.assertEqual(self.calls()[-1], ["destroy", "--yes"])
+            shutil.rmtree(self.fixtures / "results")
+        self.log.unlink()
+        os.environ["FAKE_SANDBOX_START_FAIL"] = "1"
+        with self.assertRaisesRegex(SystemExit, "sandbox start failed"):
+            self.run_sandboxed()
+        self.assertEqual(self.calls()[-1], ["destroy", "--yes"])
+
+    def test_a_vm_left_by_a_killed_run_is_replaced(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
+        os.environ["FAKE_SANDBOX_START_FAIL"] = "1"
+        with (
+            mock.patch.object(lae.Sandbox, "destroy", return_value=True),
+            self.assertRaises(SystemExit),
+        ):
+            self.run_sandboxed()  # leaves the VM behind, like a SIGKILL
+        del os.environ["FAKE_SANDBOX_START_FAIL"]
+        shutil.rmtree(self.fixtures / "results", ignore_errors=True)
+        self.log.unlink()
+        self.run_sandboxed()
+        self.assertEqual(
+            self.calls()[:3], [["status"], ["destroy", "--yes"], ["start", "--yes"]]
+        )
+
+    def test_guest_deadline_and_host_backstop(self):
+        write_task(
+            self.fixtures, "slow", self.commit, "SLEEP", "[ -e started ]", timeout=2
+        )
+        self.run_sandboxed()
+        (rec,) = lae.read_results(self.only_run()).values()
+        # The guest's own timeout: exit 124, reported as a timeout, still graded.
+        self.assertEqual((rec["timed_out"], rec["agent_exit"]), (True, 124))
+        self.assertEqual(rec["status"], "pass")
+        self.assertNotIn(["exec", "bash", "-s", "--", "reap"], self.calls())
+        # A guest that ignores its deadline: the host stops the exec, then reaps.
+        shutil.rmtree(self.fixtures / "results")
+        self.log.unlink()
+        os.environ["FAKE_SANDBOX_HANG"] = "1"
+        lae.SANDBOX_GRACE = 1
+        self.run_sandboxed()
+        (rec,) = lae.read_results(self.only_run()).values()
+        self.assertTrue(rec["timed_out"])
+        self.assertLess(rec["agent_s"], 30)
+        self.assertIn(["exec", "bash", "-s", "--", "reap"], self.calls())
+        self.assertEqual(self.calls()[-1], ["destroy", "--yes"])
+
+    def test_resume_needs_the_same_boundary_and_guest(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
+        self.run_sandboxed()
+        run = self.only_run()
+        with self.assertRaisesRegex(SystemExit, "ran its agent in the sandbox"):
+            self.run_eval("--resume", str(run))
+        (run / "results.jsonl").write_text("")
+        os.environ["FAKE_SANDBOX_PINS"] = '{"nixpkgs-unstable": {"rev": "def"}}'
+        with self.assertRaisesRegex(SystemExit, r"sandbox changed .*guest_pins"):
+            self.run_sandboxed("--resume", str(run))
+        self.assertEqual(self.calls()[-1], ["destroy", "--yes"])
+        del os.environ["FAKE_SANDBOX_PINS"]
+        rc, out = self.run_sandboxed("--resume", str(run))
+        self.assertEqual(rc, 0)
+        self.assertIn("0/1 cells done", out)
+        # And a host run can't be resumed into the sandbox.
+        shutil.rmtree(self.fixtures / "results")
+        self.run_eval()
+        with self.assertRaisesRegex(SystemExit, "ran its agent on the host"):
+            self.run_sandboxed("--resume", str(self.only_run()))
+
+    def test_spec_grants_only_the_router(self):
+        spec = lae.Sandbox("sandbox", self.tmp, "https://llm-terra.example/").spec()
+        parsed = tomllib.loads(spec)
+        self.assertEqual(parsed["network"], {
+            "mode": "restricted", "internal_domains": ["llm-terra.example"],
+        })  # fmt: skip
+        self.assertEqual(parsed["secrets"], {"grants": ["llm"]})
+        self.assertEqual(parsed["profile"], {"bundles": ["agent-pi"]})
+        self.assertEqual(
+            parsed["mounts"],
+            [{"path": "./cells", "mount_point": "/eval", "access": "rw"}],
+        )
+
+    def test_guest_script_refuses_outside_the_sandbox(self):
+        # Its reap kills every process the account owns: never on a host.
+        for mode in ("reap", "run"):
+            out = subprocess.run(
+                ["bash", str(lae.GUEST_SCRIPT), mode],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(out.returncode, 126, out.stderr)
+            self.assertIn("not the sandbox agent account", out.stderr)
 
 
 class RenderTest(unittest.TestCase):
