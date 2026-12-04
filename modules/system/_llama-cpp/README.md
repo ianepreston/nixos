@@ -118,6 +118,15 @@ production apps run: every hop to a llama-server is plain HTTP (amos1's
 loopback `:8091`, terra's LAN `:8080`), whether it goes through Caddy or,
 like paperless, straight to terra.
 
+Tier 2 (#613) uses the same checkout differently. Its `coding/` tasks are
+changes this repo has already merged: a seed commit, an issue-style prompt and
+a hidden grader. pi, the harness the fleet ships, attempts each task against
+the router by alias (`scripts/llm-agent-eval.py`), so a challenger needs only
+a `myLlamaCpp.models` entry and one `task llm:agent-eval` invocation. It
+measures whether a model can do this repo's own work through an agent loop,
+which tier 1 replay can't. The private README covers the task layout and how
+to add one.
+
 ### Running it
 
 The task reference (`task llm:gate`, `llm:eval`, `llm:eval:compare`,

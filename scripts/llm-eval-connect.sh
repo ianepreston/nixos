@@ -3,7 +3,9 @@
 #
 #   scripts/llm-eval-connect.sh <host> <llm-eval.py subcommand> [args...]
 #
-# Shared by `task llm:eval` and `task llm:gate`. On the target host itself it
+# Shared by `task llm:eval`, `task llm:gate` and `task llm:agent-eval`; the
+# last sets LLM_EVAL_SCRIPT=scripts/llm-agent-eval.py (#613), which takes the
+# same trailing --endpoint/--host. On the target host itself it
 # talks to loopback. Elsewhere it adds a port forward to the existing ssh
 # master, failing fast without one rather than prompting for a FIDO touch,
 # and removes the forward on exit. The API key is read with sudo from the
@@ -38,4 +40,4 @@ fi
 export LLAMA_API_KEY
 
 nix shell --inputs-from . nixpkgs#python3 -c \
-  python3 scripts/llm-eval.py "$@" --endpoint "$endpoint" --host "$host"
+  python3 "${LLM_EVAL_SCRIPT:-scripts/llm-eval.py}" "$@" --endpoint "$endpoint" --host "$host"
