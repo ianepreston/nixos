@@ -820,16 +820,16 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1794283845,
-        "narHash": "sha256-7R1racRfNnNjoIkueZiRX6d6YQx1EBG9H0ML+M+N34s=",
+        "lastModified": 1796065330,
+        "narHash": "sha256-VyJabD4X5wckLcbBpkSDURt6tgqRznEu3jAhOdNnUOg=",
         "owner": "CodeWithCJ",
         "repo": "SparkyFitness",
-        "rev": "39d9ca2d13c2a1b9f64e4be793b2f23433489d0c",
+        "rev": "6aa67c3a352cf011717abded5b70d1d13b645af6",
         "type": "github"
       },
       "original": {
         "owner": "CodeWithCJ",
-        "ref": "v1.12.1",
+        "ref": "v1.13.2",
         "repo": "SparkyFitness",
         "type": "github"
       }
