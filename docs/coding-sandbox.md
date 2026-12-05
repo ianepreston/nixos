@@ -336,6 +336,15 @@ protected endpoint). The launcher also includes `~/.local/bin` in the agent's
 PATH, so `uv tool install` entrypoints work immediately without running
 `uv tool update-shell`.
 
+`sandbox exec` runs its command with the same environment as `sandbox
+shell`'s login shell, even though it isn't one. It sources the guest's
+`/etc/profile` first, which puts Nix and the agent profile on PATH: the base
+tools and every selected bundle's commands. Then it applies the project
+environment above. So `sandbox exec -- pi --version` or `sandbox exec -- nix
+develop` works directly, and `git` is the profile's pinned build, not
+Ubuntu's. This is launcher-side, so an existing VM picks it up without being
+recreated.
+
 Activation output is recorded in
 `~/.local/state/coding-sandbox/home-manager.log`; each startup entry gets
 `startup-<name>.log` there, and `profile.json` records the sources/digests used
