@@ -1832,12 +1832,19 @@ instance_action() {
           https_proxy=http://127.0.0.1:3128
         )
       fi
+      # A command is not a login shell, so nothing reads /etc/profile, whose
+      # profile.d puts Nix and the agent profile (the base tools and every
+      # bundle command) on PATH. Source it first, then the project
+      # environment, in the order `sandbox shell`'s login shell does. Its
+      # path is an argument ($3) rather than literal text so the launcher
+      # tests' limactl stand-in can redirect it away from the test host's
+      # own profile.
       # The command below is evaluated by the guest shell, not this launcher.
       # shellcheck disable=SC2016
       limactl shell --workdir "$transport_workdir" "$instance" sudo -H -u agent -- env \
         "${proxy_environment[@]}" \
-        bash -c 'source "$HOME/.config/coding-sandbox/environment.sh"'"$session_prelude"'cd "$1"; shift 2; exec "$@"' \
-        sandbox-agent-exec "$guest_workdir" "$session_stage" "${command[@]}" || session_status=$?
+        bash -c 'if [[ -r "$3" ]]; then source "$3"; fi; source "$HOME/.config/coding-sandbox/environment.sh"'"$session_prelude"'cd "$1"; shift 3; exec "$@"' \
+        sandbox-agent-exec "$guest_workdir" "$session_stage" /etc/profile "${command[@]}" || session_status=$?
       ;;
     status)
       limactl list "$instance"

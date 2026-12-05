@@ -885,6 +885,7 @@ case "$1" in
         /dev/shm) arg=$FAKE_SHM ;;
         /dev/shm/*) arg="$FAKE_SHM/${{arg#/dev/shm/}}" ;;
         /home/agent) arg=$FAKE_AGENT_HOME ;;
+        /etc/profile) arg=${{FAKE_PROFILE:-/dev/null}} ;;
       esac
       args+=("$arg")
     done
@@ -1227,7 +1228,15 @@ esac
         for directory in (bin_dir, logs, shm, agent_home, project):
             directory.mkdir()
         (agent_home / ".config/coding-sandbox").mkdir(parents=True)
-        (agent_home / ".config/coding-sandbox/environment.sh").write_text("")
+        # exec reads the guest's /etc/profile (Nix and the agent profile's
+        # PATH), then the project environment, as a login shell does.
+        (agent_home / ".config/coding-sandbox/environment.sh").write_text(
+            'export PATH="/project-env/bin:$PATH"\n'
+        )
+        login_profile = base / "profile"
+        login_profile.write_text(
+            'export PATH="/agent-profile/bin:$PATH" PROFILE_MARK=loaded\n'
+        )
         secret_file = base / "llm-secret"
         secret_file.write_text(sentinel)
         catalog = base / "secrets.json"
@@ -1252,6 +1261,7 @@ case "$1" in
         /dev/shm) arg=$FAKE_SHM ;;
         /dev/shm/*) arg="$FAKE_SHM/${{arg#/dev/shm/}}" ;;
         /home/agent) arg=$FAKE_AGENT_HOME ;;
+        /etc/profile) arg=${{FAKE_PROFILE:-/dev/null}} ;;
       esac
       args+=("$arg")
     done
@@ -1275,6 +1285,7 @@ esac
             "FAKE_LOGS": str(logs),
             "FAKE_SHM": str(shm),
             "FAKE_AGENT_HOME": str(agent_home),
+            "FAKE_PROFILE": str(login_profile),
             **QEMU_BACKEND,
         }
         harness = (
@@ -1289,7 +1300,9 @@ esac
             (
                 'printf "key=%s\\n" "${LLAMA_API_KEY-unset}"; '
                 'printf "gh=%s\\n" "${GH_TOKEN-unset}"; '
-                'printf "helper=%s\\n" "${GIT_CONFIG_COUNT-unset}"; exit 7'
+                'printf "helper=%s\\n" "${GIT_CONFIG_COUNT-unset}"; '
+                'printf "profile=%s\\n" "${PROFILE_MARK-unset}"; '
+                'printf "path=%s\\n" "$PATH"; exit 7'
             ),
         ]
 
@@ -1308,6 +1321,8 @@ esac
         # No GitHub grant: no token and no credential helper.
         self.assertIn("gh=unset\n", result.stdout)
         self.assertIn("helper=unset\n", result.stdout)
+        self.assertIn("profile=loaded\n", result.stdout)
+        self.assertIn("path=/project-env/bin:/agent-profile/bin:", result.stdout)
         self.assertIn("session secrets: llm (LLAMA_API_KEY)", result.stderr)
         self.assertEqual(list(shm.iterdir()), [], "staged secret was not removed")
 
