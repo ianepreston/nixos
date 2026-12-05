@@ -549,6 +549,30 @@ it drives, each taking one host and one router name:
   every grader fails on its task's seed commit and passes on the merged
   change. Run it after adding or editing a task. Adding one is described in
   the fixtures README.
+- **`task llm:pairwise HOST=<host> ALIAS=<alias> MODEL=<challenger> [INCUMBENT=…] [CATEGORY=…]`**
+  is tier 3. It sends the synthetic prompts under the fixtures repo's
+  `pairwise/` (cases whose `meta.toml` targets `ALIAS`) to the challenger
+  and the incumbent (default: `ALIAS` itself), one model at a time. It
+  writes a blinded run directory under `results/pairwise/`. The responses
+  are stored as `r1`/`r2`, and which model is which goes in the run's
+  `mapping.json`. Don't open that file before the report.
+- **`task llm:pairwise:review RUN=<run dir> [REDO="p03 …"]`** is the human
+  step, run in your own terminal (it refuses piped input). Each
+  presentation shows the prompt, responses A and B, and the category's
+  rubric checks. Answer `a`, `b` or `t` for each check. Every case comes up
+  twice, in different halves of the session and with the sides swapped.
+  Answer each showing on its own. Decisions are saved per presentation, so
+  quitting and rerunning resumes, and `REDO` revisits a decided one. Review
+  refuses if a rubric or prompt changed since the run, or once the run has
+  been revealed.
+- **`task llm:pairwise:report RUNS="<run dir> …"`** refuses until every
+  presentation is decided. It then reveals the mapping and marks the run
+  revealed (no more review), and prints per-case and per-check win/tie
+  counts. A check counts for a model only when both showings picked it.
+  Otherwise it is a tie, counted separately as a `split`. A case goes to
+  the model that won more of its checks. It prints case IDs, check IDs and
+  counts only, so its output can be pasted into an issue. It also writes
+  `report.md` and `report.json` into the run directory.
 
 ## Driving it from a coding agent
 

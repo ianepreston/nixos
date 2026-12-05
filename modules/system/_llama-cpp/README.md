@@ -134,10 +134,26 @@ sandbox's `llm` session secret. Model resolution, seeding and grading stay on
 the operator side with the primary key. Rotating the sandbox key revokes every
 sandbox's access, eval runs included, without touching the fleet's clients.
 
+Tier 3 (#614) covers what has neither a key nor a grader: Home Assistant
+conversation quality, paperless summaries and tag suggestions, and how well
+output keeps to a schema. A person judges it, not an LLM. The runner
+(`scripts/llm-pairwise-eval.py`) sends the same synthetic prompts from
+`pairwise/` to the challenger and the incumbent and stores the responses
+under neutral names. The response-to-model mapping goes in a separate file.
+The reviewer sees every pair twice, with the positions swapped, and picks A,
+B or tie for each check of the category's versioned rubric. A check counts
+for a model only when both showings pick it. Any disagreement is a tie, which
+cancels position bias instead of letting it pick a winner. The mapping stays
+hidden until every presentation has a decision. Changing a rubric or a
+prompt invalidates the runs made with it. There is deliberately no
+LLM judge, local or API, and so no judge credential. That can be revisited
+as an experiment once there's a human-reviewed set to compare one against.
+Anything with a key or a grader belongs in tier 1 or 2, not here.
+
 ### Running it
 
 The task reference (`task llm:gate`, `llm:eval`, `llm:eval:compare`,
-`llm:eval:audit`) is in the runbook's
+`llm:eval:audit`, `llm:agent-eval`, `llm:pairwise`) is in the runbook's
 [Evaluating a model](../../../docs/runbooks/local-llm.md#evaluating-a-model) section, and the
 end-to-end candidate procedure (serve a temporary peer, gate, replay,
 verdict, adopt or drop) is the
