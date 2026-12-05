@@ -57,6 +57,50 @@
           runtimeEnv.THERMAL_BENCH_REV = self.shortRev or self.dirtyShortRev or "unknown";
           text = builtins.readFile ../../scripts/thermal-bench.sh;
         };
+
+        # Wealthfolio's upstream live-model eval runner (#982), built from the
+        # deployed package's own source and cargo vendor: services.wealthfolio
+        # defaults to pkgs.wealthfolio-server, so the case files always match
+        # the running version and a renovate bump moves both at once with no
+        # second hash. The cases ship beside the binary. Run it through
+        # `task llm:wealthfolio-eval`, which points it at a host's router.
+        wealthfolio-ai-eval = pkgs.rustPlatform.buildRustPackage {
+          pname = "wealthfolio-ai-eval";
+          inherit (pkgs.wealthfolio-server)
+            version
+            src
+            cargoDeps
+            env
+            ;
+          # Built alone, the ai crate doesn't get the server's sqlcipher
+          # feature, so libsqlite3-sys links plain libsqlite3.
+          buildInputs = pkgs.wealthfolio-server.buildInputs ++ [ pkgs.sqlite ];
+          nativeBuildInputs = [
+            pkgs.pkg-config
+            pkgs.makeWrapper
+          ];
+          patches = [ ./_wealthfolio-ai-eval/capabilities-env.patch ];
+          buildAndTestSubdir = "crates/ai";
+          buildFeatures = [ "eval" ];
+          cargoBuildFlags = [
+            "--bin"
+            "eval"
+          ];
+          # The crate's tests are upstream's; the runner is the product here.
+          doCheck = false;
+          postInstall = ''
+            mkdir -p $out/share/wealthfolio-ai-eval
+            cp -R crates/ai/evals/cases crates/ai/evals/data $out/share/wealthfolio-ai-eval/
+            mv $out/bin/eval $out/bin/wealthfolio-ai-eval
+            wrapProgram $out/bin/wealthfolio-ai-eval \
+              --set-default WF_EVAL_CASES_DIR $out/share/wealthfolio-ai-eval/cases
+          '';
+          meta = {
+            description = "Wealthfolio AI assistant live-model eval runner";
+            mainProgram = "wealthfolio-ai-eval";
+            inherit (pkgs.wealthfolio-server.meta) license platforms;
+          };
+        };
       };
     };
 }
