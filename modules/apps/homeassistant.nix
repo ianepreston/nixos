@@ -176,7 +176,7 @@
           owner = "dahlb";
           repo = "ha_blueair";
           rev = "88a0cace218c440dac7efb290508bc1c7ef5d6c3";
-          hash = "sha256-TChW8jb91j5AHmNfBAvmRuNV+1qlmHgHLzphRS8j6vg=";
+          hash = "sha256-alIa5U+aVhuzscmHvnZhUBVDNGiK5IGGr96QICXyLTQ=";
         };
         dependencies = [ blueair-api ];
       };
