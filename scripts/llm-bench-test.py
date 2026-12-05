@@ -204,6 +204,8 @@ class LoadTest(ServerCase):
                 code, result = self.run_cli("load", "--pid", "42")
         self.assertEqual(code, 0)
         self.assertEqual(result["load_s"], 90.0)
+        self.assertEqual(result["system"]["shmem_mib"], 19456)
+        self.assertEqual(result["system"]["available_mib"], 8192)
 
     def test_load_timeout_fails(self) -> None:
         self.fake.health = 503
@@ -223,7 +225,7 @@ VmPin:\t 4194304 kB
 VmRSS:\t 8388608 kB
 RssAnon:\t 6291456 kB
 RssFile:\t 2097152 kB
-RssShmem:\t       0 kB
+RssShmem:\t 1048576 kB
 VmSwap:\t       0 kB
 """
 
@@ -231,6 +233,10 @@ VmSwap:\t       0 kB
 def make_proc(
     root: Path, pid: int, ppid: int, start: int, status: str, cmd: str = "x"
 ) -> None:
+    if not (root / "meminfo").exists():
+        (root / "meminfo").write_text(
+            "MemAvailable: 8388608 kB\nShmem: 19922944 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"
+        )
     d = root / str(pid)
     d.mkdir()
     # Field 2 (comm) has a space and a paren, as real comms can.
@@ -263,7 +269,7 @@ class ProcTest(unittest.TestCase):
             make_proc(proc, 99, ppid=1, start=7, status=STATUS, cmd="firefox")
             with patched_proc(proc):
                 self.assertEqual(llm_bench.process_tree(10), [10, 11])
-                self.assertEqual(llm_bench.find_pid(r"serve/server\.py"), 10)
+                self.assertEqual(llm_bench.find_pid(r"serve/server\.py", me=99), 10)
                 mem = llm_bench.memory_of(10)
 
                 def smi(args):
@@ -275,8 +281,41 @@ class ProcTest(unittest.TestCase):
         self.assertEqual(mem["VmPin_mib"], 8192)
         self.assertEqual(mem["RssFile_mib"], 4096)
         self.assertEqual(mem["VmLck_mib"], 4)
+        self.assertEqual(mem["RssShmem_mib"], 2048)
         self.assertEqual(gpu, {"server_mib": 9000, "card_used_mib": 10500,
                                "card_total_mib": 16303})  # fmt: skip
+
+    def test_find_pid_skips_the_benchs_own_launchers(self) -> None:
+        # The launching shell (older, pid 5) carries the regex text in its
+        # command line; it must not be picked over the server (pid 20).
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = Path(tmp)
+            make_proc(
+                proc,
+                5,
+                ppid=1,
+                start=1,
+                status=STATUS,
+                cmd="zsh -c task bench strata-q36",
+            )
+            make_proc(
+                proc,
+                6,
+                ppid=5,
+                start=2,
+                status=STATUS,
+                cmd="python3 llm-bench.py strata-q36",
+            )
+            make_proc(
+                proc,
+                20,
+                ppid=1,
+                start=3,
+                status=STATUS,
+                cmd="python server.py strata-q36",
+            )
+            with patched_proc(proc):
+                self.assertEqual(llm_bench.find_pid("strata-q36", me=6), 20)
 
     def test_find_pid_without_match(self) -> None:
         with (

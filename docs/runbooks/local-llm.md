@@ -610,9 +610,13 @@ non-zero exit.
 too, because Strata's Python server spawns its engine as a child and the router
 spawns one llama-server per loaded model. The resource
 columns show the server's VRAM, then RAM split into anonymous memory, file page
-cache, pinned memory and locked memory. File page cache comes from mmap'd
-weights, and the kernel can reclaim it under pressure. Pinned memory, such as
-DMA buffers, can't be reclaimed, so a game can't take it back.
+cache, shared memory and pinned/locked memory, then the system's
+`MemAvailable`. File page cache comes from mmap'd weights, and the kernel can
+reclaim it under pressure. CUDA's pinned host buffers (`cudaHostAlloc`, which
+Strata uses for experts) are a shared `/dev/zero` mapping. They show up as
+`RssShmem` and system `Shmem`, not `VmPin`, and can't be reclaimed, so a game
+can't take that memory back. The bench skips its own launching shell and
+`task` when matching `--process`.
 
 ```sh
 task llm:bench -- speed --model code --process 'llama-server.*--models-preset' --label 'router code'

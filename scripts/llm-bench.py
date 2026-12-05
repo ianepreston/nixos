@@ -184,12 +184,18 @@ def run_speed(bench: Bench, lines: int, gen: int, trials: int, warmup: int) -> d
 # --------------------------------------------------------------------------
 
 
-def find_pid(pattern: str) -> int:
-    """The oldest process whose command line matches pattern (not this one)."""
+def find_pid(pattern: str, me: int | None = None) -> int:
+    """The oldest process whose command line matches pattern.
+
+    The bench's own ancestors are skipped: the shell and `task` that launched
+    it carry the pattern in their command lines, and would otherwise be the
+    oldest match.
+    """
     rx = re.compile(pattern)
+    skip = ancestors(os.getpid() if me is None else me)
     matches = []
     for entry in PROC.iterdir():
-        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+        if not entry.name.isdigit() or int(entry.name) in skip:
             continue
         try:
             cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode()
@@ -200,6 +206,18 @@ def find_pid(pattern: str) -> int:
     if not matches:
         raise LookupError(f"no process matches {pattern!r}")
     return min(matches, key=start_ticks)
+
+
+def ancestors(pid: int) -> set[int]:
+    """pid and every parent above it."""
+    chain = set()
+    while pid > 0 and pid not in chain:
+        chain.add(pid)
+        try:
+            pid = int(stat_fields(pid)[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return chain
 
 
 def stat_fields(pid: int) -> list[str]:
@@ -244,8 +262,10 @@ def memory_of(root: int) -> dict:
     """RSS split for the process tree, in MiB.
 
     RssFile is page cache from mmap'd weights, which the kernel can reclaim.
-    RssAnon, VmLck and VmPin are not: pinned DMA buffers are what a game can't
-    take back.
+    RssAnon can only go to swap. CUDA's pinned host buffers (cudaHostAlloc)
+    are a shared /dev/zero mapping, so they land in RssShmem rather than
+    VmPin, and they can't be reclaimed at all: that is what a game can't take
+    back. VmPin and VmLck are kept for engines that pin another way.
     """
     totals = dict.fromkeys(STATUS_FIELDS, 0)
     pids = []
@@ -289,7 +309,13 @@ def resources(pid: int | None, smi=nvidia_smi) -> dict:
         gpu = gpu_of(mem["pids"], smi)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         gpu = {"error": f"{type(exc).__name__}: {exc}"}
-    return {"memory": mem, "gpu": gpu}
+    mi = meminfo()
+    system = {
+        "available_mib": mi["MemAvailable"] // 1024,
+        "shmem_mib": mi.get("Shmem", 0) // 1024,
+        "swap_used_mib": (mi["SwapTotal"] - mi["SwapFree"]) // 1024,
+    }
+    return {"memory": mem, "gpu": gpu, "system": system}
 
 
 # --------------------------------------------------------------------------
@@ -495,12 +521,16 @@ def resource_cells(result: dict) -> list[str]:
         fmt(gpu.get("server_mib")),
         fmt(mem.get("RssAnon_mib")),
         fmt(mem.get("RssFile_mib")),
-        fmt(mem.get("VmPin_mib")),
-        fmt(mem.get("VmLck_mib")),
+        fmt(mem.get("RssShmem_mib")),
+        fmt((mem.get("VmPin_mib") or 0) + (mem.get("VmLck_mib") or 0) if mem else None),
+        fmt((result.get("system") or {}).get("available_mib")),
     ]
 
 
-RES_HEAD = "VRAM MiB | anon MiB | file MiB | pinned MiB | locked MiB"
+RES_HEAD = (
+    "VRAM MiB | anon MiB | file MiB | shmem (CUDA pinned) MiB | pin+lock MiB "
+    "| system MemAvailable MiB"
+)
 
 
 def render(kind: str, label: str, result: dict) -> str:
