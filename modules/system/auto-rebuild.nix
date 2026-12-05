@@ -44,6 +44,10 @@ _: {
         mode = "0400";
       };
 
+      # Upgrade runs are build and activation diagnostics, safe for a sandbox
+      # with this host's SSH observation grant to read (#782).
+      myObservability.sandboxInspectableUnits = [ "nixos-upgrade.service" ];
+
       systemd.services.nixos-upgrade.environment = {
         GIT_SSH_COMMAND = "ssh -i ${
           config.sops.secrets."ssh/ed25519".path

@@ -113,6 +113,12 @@
               default = null;
               description = "Static LAN IPv4 address for this server. Used by local consumers that need the server's L3 address (e.g. Caddy's Gatus probe-log filter). null on non-server hosts.";
             };
+            sandboxObserveHostKey = lib.mkOption {
+              type = lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
+              default = null;
+              example = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...";
+              description = "This host's own Ed25519 SSH host public key (no comment), pinned for coding-sandbox SSH observation grants. Setting it publishes the `<hostName>-observe` target: the host gains the `sandbox-observe` account and broker (modules/system/sandbox-observe.nix), and NixOS workstations' `sandbox` launcher offers the target by name. null publishes nothing. Read it from the host itself (`/etc/ssh/ssh_host_ed25519_key.pub`), never from a scan.";
+            };
             iotTrunkInterface = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;

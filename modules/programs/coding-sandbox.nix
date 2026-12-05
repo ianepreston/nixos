@@ -12,8 +12,11 @@
 # host CPU, so nothing is emulated and the guest builds its own closure. A
 # Linux host can also build the guest's platform bundles itself, so it seeds
 # them into a new guest's store rather than having every VM build them.
-{ inputs, ... }:
+{ inputs, hostSpecs, ... }:
 let
+  # Every host's metadata (modules/flake/host-specs.nix); the Home Manager
+  # module below receives only its own host's `hostSpec`.
+  allHostSpecs = hostSpecs;
   # The guest flake's inputs are this flake's locked revisions, so a
   # workstation revision identifies the guest's tool bytes. A lock bump
   # reaches new VMs only; an existing VM keeps what it was built from.
@@ -156,6 +159,24 @@ in
           ) sessionSecrets
         )
       );
+      # SSH observation targets a project may grant with [ssh].grants
+      # (#782). Each is a target host's own published manifest
+      # (modules/system/sandbox-observe.nix): a host opts in by setting
+      # hostSpec.sandboxObserveHostKey, and nothing else names a target.
+      # Only a host that holds the CA signer (the same sops test as the
+      # GitHub App) offers any: the work Mac's launcher has an empty catalog.
+      sshTargets = lib.optionalAttrs githubApp (
+        lib.listToAttrs (
+          map (
+            spec:
+            let
+              manifest = inputs.self.nixosConfigurations.${spec.hostName}.config.mySandboxObserve.manifest;
+            in
+            lib.nameValuePair manifest.name manifest
+          ) (lib.filter (spec: spec.sandboxObserveHostKey != null) (lib.attrValues allHostSpecs))
+        )
+      );
+      sshCatalog = pkgs.writeText "coding-sandbox-ssh-targets.json" (builtins.toJSON sshTargets);
       vm =
         if hostPlatform.isDarwin then
           {
@@ -305,6 +326,7 @@ in
           gnused
           jq
           lima
+          openssh
           openssl
           python3
         ];
@@ -313,6 +335,7 @@ in
           export SANDBOX_POLICY_HELPER=${./coding-sandbox-policy.py}
           export SANDBOX_BUNDLE_CATALOG=${bundleCatalog}
           export SANDBOX_SECRET_CATALOG=${secretCatalog}
+          export SANDBOX_SSH_CATALOG=${sshCatalog}
           export SANDBOX_VM_TYPE=${vm.type}
           export SANDBOX_VM_ARCH=${cpu}
           export SANDBOX_VM_MOUNT_TYPE=${vm.mountType}
@@ -324,6 +347,9 @@ in
             export SANDBOX_GITHUB_APP_KEY_FILE=${
               lib.escapeShellArg config.sops.secrets."coding-sandbox/github_app_private_key".path
             }
+            export SANDBOX_SSH_CA_KEY_FILE=${
+              lib.escapeShellArg config.sops.secrets."coding-sandbox/ssh_user_ca".path
+            }
           ''}
           ${builtins.readFile ./coding-sandbox.sh}
         '';
@@ -334,6 +360,12 @@ in
         sops.secrets = {
           "coding-sandbox/github_app_id" = githubAppSecret "app_id";
           "coding-sandbox/github_app_private_key" = githubAppSecret "private_key";
+          # The sandbox SSH user CA (#782); its public half is
+          # modules/system/_sandbox-observe/user-ca.pub on target hosts.
+          "coding-sandbox/ssh_user_ca" = {
+            sopsFile = "${inputs.nix-secrets}/sops/coding-sandbox.yaml";
+            key = "ssh_user_ca/private_key";
+          };
         }
         // lib.mapAttrs' (
           name: secret:

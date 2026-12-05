@@ -503,16 +503,17 @@
     },
     "nix-secrets": {
       "locked": {
-        "lastModified": 1795877644,
-        "narHash": "sha256-J1V8yReNCth6qc/L15dr3hKUqbMYK3qLl6WAWkEqwvc=",
-        "ref": "main",
-        "rev": "c0a96bcd60dc958549350b0f1eac8d6f6b30385f",
+        "lastModified": 1796494676,
+        "narHash": "sha256-byldsGnSkI/yIhZ9q2JMlQ/O7TZuT4TCGJl58Pb5N14=",
+        "ref": "feat/sandbox-ssh-ca",
+        "rev": "095c3d18b74de560c914093a374e45bdc7aa9682",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"
       },
       "original": {
-        "ref": "main",
+        "ref": "feat/sandbox-ssh-ca",
+        "rev": "095c3d18b74de560c914093a374e45bdc7aa9682",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"

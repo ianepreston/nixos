@@ -504,6 +504,161 @@ and then the narrowest file the servers can read: sops-nix
 installs a user's secrets all or nothing, so a missing key would also break
 that host's other user secrets.
 
+### SSH observation grants
+
+A project may let its agent sessions inspect a server read-only: the status
+and a bounded slice of the journal for the units that server publishes, and
+nothing else. The grant is visible, non-secret policy that names a target:
+
+```toml
+[ssh]
+grants = ["amos1-observe"]
+```
+
+A target is a host's own published declaration, never something the worktree
+supplies. A host publishes `<host>-observe` by setting `sandboxObserveHostKey`
+in its `hostSpecs/<host>.nix`, which imports nothing new: the `server` profile
+already includes `modules/system/sandbox-observe.nix`. Only `amos1-observe`
+exists today. The NixOS workstation launcher reads each target's manifest
+(`mySandboxObserve.manifest`) from that host's configuration, so a worktree
+can choose among targets but can never replace a target's address, port,
+account, principal, host key or command set. `sandbox plan` shows every one
+of those facts:
+
+```text
+  SSH observation (read-only; a fresh certificate for each shell/exec session):
+    amos1-observe:
+      endpoint: 192.168.10.11 port 22 (host amos1)
+      host key: SHA256:yAzC2hXR8/8R372cf4ikGnhLvdGBuaUVRD/GafLHYT0 (pinned; strict checking)
+      account: sandbox-observe, certificate principal: amos1-observe
+      commands: observe units | status <unit> | logs <unit> [--since <N>s|m|h] [--lines <N>]
+      published units: nixos-upgrade.service, llama-cpp.service
+      network: exactly 192.168.10.11 TCP port 22
+    certificate: one hour (5 minutes back for clock skew), random serial, no pty or forwarding
+```
+
+Selecting a target adds exactly one network exception: that address on that
+TCP port (an nftables `address . port` set ahead of the protected-range
+drop). It is not an `internal_cidrs` grant, so nothing else on the host or
+its network becomes reachable. The address is a literal from the host's
+`serverLanIp`, so there is no DNS answer to drift. Provisioning writes a
+root-owned `/etc/ssh/ssh_config.d/50-coding-sandbox.conf` with a `Host
+<target>` block, and pins the target's host key in
+`/etc/ssh/coding-sandbox-known-hosts` with strict checking. Nothing is
+learned on first use, and nothing comes from a scan. Neither file is secret.
+
+#### Session certificates
+
+Immediately before each `sandbox shell` or `sandbox exec`, the launcher
+generates a fresh Ed25519 key for each granted target. It signs the key with
+the sandbox SSH user CA:
+
+- principal: that target's name only (one certificate per target, so an
+  `amos1-observe` certificate is never valid on another host);
+- validity: one hour in total, starting five minutes back for clock skew;
+- serial: random, recorded by the target with every request;
+- permissions: none (`-O clear`), so no pty, forwarding or user rc.
+
+The key and certificate cross into the guest over stdin, like the
+[GitHub token](#github-session-credential). They land in a session-private
+tmpfs directory, which the session exports as `SANDBOX_SSH_DIR`. They live
+there rather than in the environment because `ssh` reads them for the whole
+session. The launcher deletes the directory, and its own copy, when the
+session ends. Nothing during `sandbox start`, provisioning or `[[startup]]`
+has a certificate. `[environment]` and session secrets may not set
+`SANDBOX_SSH_DIR`. The start confirmation gains `WITH SSH` (or `AND SSH` after
+another credential). Changing a grant, or a target's address, port, host key,
+account or principal, changes the effective policy, so the VM must be
+destroyed and recreated. A target publishing or withholding a unit is
+enforced on the target and needs no recreation.
+
+Inside the session:
+
+```sh
+ssh amos1-observe units
+ssh amos1-observe status llama-cpp.service
+ssh amos1-observe logs llama-cpp.service --since 2h --lines 300
+```
+
+The guest cannot mint or renew a certificate. When it expires, leave and
+re-enter through `sandbox shell` or `sandbox exec`. A copied key is useless on
+any other host, for any other account, and after its hour runs out.
+
+The CA's private half is `ssh_user_ca.private_key` in `nix-secrets`
+`sops/coding-sandbox.yaml`, so like the GitHub App only `terra` and `luna`
+can issue certificates. The work Mac's launcher has no targets at all
+(`[ssh]` names nothing there). Its public half,
+`modules/system/_sandbox-observe/user-ca.pub`, is trusted only on hosts that
+publish a target.
+
+#### On the target
+
+`modules/system/sandbox-observe.nix` adds, only on a host that publishes a
+target:
+
+- a locked, non-wheel `sandbox-observe` system account, with no home and no
+  journal, container or Nix access;
+- an sshd `Match User sandbox-observe` block. It is the only place the CA is
+  trusted (`TrustedUserCAKeys`), it accepts only the target's principal
+  (`AuthorizedPrincipalsFile`) and no authorized keys, and it forces the
+  broker client as both `ForceCommand` and login shell. `DisableForwarding`,
+  `PermitTTY no`, `PermitTunnel no` and `PermitUserRC no` close every other
+  channel, so shells, `scp`/`sftp`, and `-L`/`-R`/`-D`/`-W` forwards are
+  refused. The administrator account and its keys are untouched;
+- the broker (`_sandbox-observe/broker.py`). The client relays the requested
+  command line to a socket-activated `sandbox-observe@` instance. That
+  instance is a hardened `DynamicUser` service, and the only place with
+  journal read access. It parses a fixed grammar (`units`, `status <unit>`,
+  `logs <unit> [--since <N>s|m|h] [--lines <N>]`, with an optional leading
+  `observe`). It refuses any other verb, any character outside
+  `[A-Za-z0-9@:._-]`, `--follow`, more than 24 hours or more than 1000 lines,
+  and any unit not on the allowlist. `status` is a fixed `systemctl show`
+  property list with no command lines or environment, and `logs` is
+  `journalctl --unit=<exact unit>`.
+
+Every request, allowed or denied, writes one audit record with the target,
+certificate serial and key ID, verb, unit and result, never the output:
+
+```sh
+journalctl -t sandbox-observe --since today
+```
+
+sshd's own journal also logs each accepted or refused certificate with its
+serial.
+
+#### Publishing a unit's logs
+
+The broker's allowlist is `myObservability.sandboxInspectableUnits`: exact
+unit names, each contributed by the module that owns the unit. Adding one is
+that owner's decision that the unit's journal is fit for an untrusted sandbox
+to read. Don't add a unit whose log carries credentials, client IP addresses,
+request URLs or user content: Caddy's access log, for example, stays withheld.
+It is deliberately not `monitoredSystemdUnits` (collector regular
+expressions), so a new service is never exposed by default. Today
+`auto-rebuild.nix` publishes `nixos-upgrade.service`, and llama-cpp publishes
+`llama-cpp.service`.
+
+#### Rotation and revocation
+
+- **Contain one target now:** remove its `sandboxObserveHostKey` (or lock the
+  account) and deploy that host. Every issued certificate also expires
+  within an hour.
+- **Stop one project:** remove its `[ssh]` table and destroy the VM, which
+  removes its route and staged identity.
+- **Host key rotated:** update `sandboxObserveHostKey` from the host's
+  `/etc/ssh/ssh_host_ed25519_key.pub` and rebuild the workstations. Existing
+  VMs then refuse to run until they are recreated with the new pin.
+- **CA suspected compromised:** generate a new CA keypair, replace
+  `ssh_user_ca.private_key` in `nix-secrets` and `user-ca.pub` here, and
+  deploy the target hosts and the workstations. Deleting one session key is
+  not enough.
+
+Failed authentication from a sandbox counts against its workstation's
+address in OpenSSH's per-source penalties (`PerSourcePenalties`), since the
+VM's traffic leaves through the workstation. A guest that repeatedly fails
+can therefore delay the operator's own new SSH connections to that target
+for a short while; open multiplexed masters are unaffected.
+
 ### Seeing what changed
 
 The guest can write to its worktree, so it can edit `.sandbox.toml` to ask
@@ -703,8 +858,10 @@ operator may inspect the VM's rendered rules through Lima's privileged
 transport account when diagnosing a policy: `limactl shell INSTANCE sudo nft
 list ruleset`, where `INSTANCE` comes from `sandbox plan`. The sandbox has no
 host credentials or forwarded SSH agent. The only credentials it can hold are
-a declared [GitHub session token](#github-session-credential) and declared
-[session secrets](#session-secrets); there is no SSH forwarding or web UI.
+a declared [GitHub session token](#github-session-credential), declared
+[session secrets](#session-secrets), and declared
+[SSH observation certificates](#ssh-observation-grants); there is no SSH
+forwarding or web UI.
 
 ### Browser OAuth callbacks
 
@@ -820,11 +977,12 @@ on hold for any scripted caller:
   always the host's CPU architecture; there is no cross-architecture guest.
 - `.sandbox.toml` covers mount/network policy plus platform bundles, portable
   Home Manager modules, agent-only startup scripts, one-repository GitHub
-  session grants, and named session secrets. SSH credentials, a
+  session grants, named session secrets, and read-only SSH observation
+  grants. Other SSH access (shells, deploys, restarts, file transfer), a
   `sandbox agent` launcher, and UI settings remain out of scope.
 - GitHub grants support only `contents` and `pull_requests`, and only on hosts
   that provision the App credentials (`terra` and `luna`, not yet `work`).
-  Session secrets have the same host limit.
+  Session secrets and SSH observation grants have the same host limit.
 - No deploy key, long-lived token, host SSH forwarding, web UI, or general
   service publishing is available. Lima guest port forwarding is denied by default
   except for explicitly declared loopback-only TCP browser callbacks.

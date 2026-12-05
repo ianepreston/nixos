@@ -150,6 +150,11 @@ let
       intro = "Alert rules, monitored units and exporter drop directories that apps contribute to the platform.";
     }
     {
+      title = "Coding-sandbox SSH observation";
+      roots = [ "mySandboxObserve" ];
+      intro = "The read-only target a host publishes when its hostSpec sets `sandboxObserveHostKey`, read by the workstation `sandbox` launcher; see [SSH observation grants](../coding-sandbox.md#ssh-observation-grants). Apps choose which of their units it exposes with `myObservability.sandboxInspectableUnits`.";
+    }
+    {
       title = "Local LLM inference";
       roots = [
         "myLlamaCpp"

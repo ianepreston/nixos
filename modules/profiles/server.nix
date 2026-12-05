@@ -41,6 +41,7 @@
         preservation-server
         recovery
         runtime-credentials
+        sandbox-observe
         service-endpoints
         server-backups
         server-users
