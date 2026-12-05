@@ -226,6 +226,71 @@ tasks:
           --fixtures "{{.FIXTURES}}" --repo . \
           --work "${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-agent-eval" "${args[@]}"
 
+  # Tier 3, `pairwise` (#614): blinded human review of challenger vs
+  # incumbent on the synthetic prompts under ../nix-eval-fixtures/pairwise,
+  # for what has no key or grader (conversation, summaries, schema
+  # adherence). `pairwise` generates both models' responses into the
+  # fixtures repo's results/pairwise/ under neutral names; a person decides
+  # each presentation with `pairwise:review`; `pairwise:report` reveals the
+  # mapping only once every presentation is decided. No LLM judge.
+  pairwise:
+    desc: 'Tier-3 blinded pairwise responses on HOST. Vars: HOST (default terra), ALIAS (default text), MODEL (challenger router name, required), INCUMBENT (default the alias), CATEGORY, FIXTURES (default ../nix-eval-fixtures)'
+    silent: true
+    requires:
+      vars: [MODEL]
+    vars:
+      HOST: '{{.HOST | default "terra"}}'
+      # See the ALIAS note above `gate`.
+      PAIR_ALIAS: '{{if eq .ALIAS .TASK}}text{{else}}{{.ALIAS}}{{end}}'
+      INCUMBENT: '{{.INCUMBENT | default ""}}'
+      CATEGORY: '{{.CATEGORY | default ""}}'
+      FIXTURES: '{{.FIXTURES | default "../nix-eval-fixtures"}}'
+    cmds:
+      - |
+        set -euo pipefail
+        fixtures="{{.FIXTURES}}"
+        if [ ! -d "$fixtures/pairwise" ]; then
+          echo "warning: no pairwise cases at $fixtures/pairwise; skipping" >&2
+          exit 0
+        fi
+        incumbent="{{.INCUMBENT}}"
+        category="{{.CATEGORY}}"
+        LLM_EVAL_SCRIPT=scripts/llm-pairwise-eval.py scripts/llm-eval-connect.sh "{{.HOST}}" run \
+          --fixtures "$fixtures" --alias "{{.PAIR_ALIAS}}" --model "{{.MODEL}}" \
+          ${incumbent:+--incumbent "$incumbent"} ${category:+--category "$category"}
+
+  # For a person at a terminal, never an agent: it refuses piped input.
+  # Resumable; REDO="p03 p07" reviews decided presentations again.
+  pairwise:review:
+    desc: 'Review a tier-3 run blind, A/B/tie per rubric check. Vars: RUN (run dir under ../nix-eval-fixtures/results/pairwise), REDO ("<presentation id> ..."), FIXTURES (default ../nix-eval-fixtures)'
+    silent: true
+    interactive: true
+    requires:
+      vars: [RUN]
+    vars:
+      REDO: '{{.REDO | default ""}}'
+      FIXTURES: '{{.FIXTURES | default "../nix-eval-fixtures"}}'
+    cmds:
+      - |
+        set -euo pipefail
+        run="{{.RUN}}"
+        case $run in /*) ;; *) run="{{.USER_WORKING_DIR}}/$run" ;; esac
+        args=()
+        for p in {{.REDO}}; do args+=(--redo "$p"); done
+        nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-pairwise-eval.py review \
+          --fixtures "{{.FIXTURES}}" "${args[@]}" "$run"
+
+  # Case IDs, rubric check IDs and counts only, so the output can go in an
+  # llm-candidate issue as printed. Refuses until every presentation has a
+  # decision; the first successful report marks the run revealed.
+  pairwise:report:
+    desc: 'Reveal and score tier-3 runs. Vars: RUNS="<run dir> ..." (under ../nix-eval-fixtures/results/pairwise)'
+    silent: true
+    requires:
+      vars: [RUNS]
+    cmds:
+      - nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-pairwise-eval.py report {{.RUNS}}
+
   models:
     desc: 'List cached GGUFs on HOST against the configured set (Darwin: local). Vars: HOST (default terra)'
     # The remote body is a heredoc; echoing it back drowns the listing.

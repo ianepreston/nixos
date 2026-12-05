@@ -3,9 +3,10 @@
 #
 #   scripts/llm-eval-connect.sh <host> <llm-eval.py subcommand> [args...]
 #
-# Shared by `task llm:eval`, `task llm:gate` and `task llm:agent-eval`; the
-# last sets LLM_EVAL_SCRIPT=scripts/llm-agent-eval.py (#613), which takes the
-# same trailing --endpoint/--host. On the target host itself it
+# Shared by `task llm:eval`, `task llm:gate`, `task llm:agent-eval` and
+# `task llm:pairwise`; the last two set LLM_EVAL_SCRIPT to
+# scripts/llm-agent-eval.py (#613) or scripts/llm-pairwise-eval.py (#614),
+# which take the same trailing --endpoint/--host. On the target host itself it
 # talks to loopback. Elsewhere it adds a port forward to the existing ssh
 # master, failing fast without one rather than prompting for a FIDO touch,
 # and removes the forward on exit. The API key is read with sudo from the

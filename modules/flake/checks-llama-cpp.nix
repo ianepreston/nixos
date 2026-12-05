@@ -54,6 +54,21 @@ _: {
               python3 llm-agent-eval-test.py
               touch "$out"
             '';
+
+        # Blinding, swapped-order consistency, review resume/refusal and
+        # report checks for `task llm:pairwise` (#614), against a fake
+        # router and synthetic cases.
+        llm-pairwise-eval =
+          pkgs.runCommand "llm-pairwise-eval-tests"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+            }
+            ''
+              cp ${../../scripts/llm-pairwise-eval.py} llm-pairwise-eval.py
+              cp ${../../scripts/llm-pairwise-eval-test.py} llm-pairwise-eval-test.py
+              python3 llm-pairwise-eval-test.py
+              touch "$out"
+            '';
       };
     };
 }

@@ -63,11 +63,11 @@ failing stage ends the evaluation, and its failure becomes the verdict.
 | [Gates](#3-tier-0-gates) | 0 | `task llm:gate` | no | available |
 | [Replay](#4-tier-1-replay) | 1 | `task llm:eval` + `llm:eval:compare` | yes | available |
 | [Agentic coding](#5-tier-2-agentic-coding) | 2 | `task llm:agent-eval` + `llm:agent-eval:report` | yes | available |
-| judged review | 3 | — | yes | not built: #614 |
+| [Blinded pairwise review](#6-tier-3-blinded-pairwise-review) | 3 | `task llm:pairwise` + `llm:pairwise:review` (the user) + `llm:pairwise:report` | yes | available |
 
 Adding a tier means adding a row and a numbered section between *Replay* and
 *Verdict*. Use the same shape: what it runs, how to tell a pass from a fail,
-and what of its output is public. Sections 1, 2 and 6–8 stay tier-agnostic.
+and what of its output is public. Sections 1, 2 and 7–9 stay tier-agnostic.
 
 ## 1. Read the candidate
 
@@ -83,7 +83,7 @@ Pull out:
   that it was approved.
 - any decision rule the issue states
 
-The issue's own rule wins over the default in section 6. Also check whether
+The issue's own rule wins over the default in section 7. Also check whether
 an earlier evaluation already posted a verdict on it, and whether the issue
 asks for work this skill doesn't do. #966's residency sweep, `llama-bench`
 throughput and KLD are examples. Say which parts are out of scope rather
@@ -178,7 +178,7 @@ Both print a markdown table and exit non-zero on any failed gate.
   verdict. Don't lower `ctxSize` below the target to make it fit: the gate
   measures against the target on purpose.
 - **Any other failure** (tool-call, round trip, modalities, image) is a
-  verdict, not something to tune. Go to section 6.
+  verdict, not something to tune. Go to section 7.
 
 ## 4. Tier 1: replay
 
@@ -254,7 +254,52 @@ alongside the tier-1 runs.
   Read the private trace before calling it a model problem. A model that
   loops on one tool call is a finding, but an endpoint that stalled is not.
 
-## 6. Verdict
+## 6. Tier 3: blinded pairwise review
+
+For aliases that pairwise cases target (find them with
+`grep -l 'alias = "<alias>"' "$fixtures_path"/pairwise/*/*/meta.toml`). It
+covers what tiers 1 and 2 can't score: conversation quality, summary and
+tagging prose, and schema adherence. **A person is the judge, not you and not
+another model.** Generate the responses:
+
+```sh
+task llm:pairwise HOST=<host> ALIAS=<alias> MODEL=<alias>-next FIXTURES="$fixtures_path"
+```
+
+It prints the run directory. Then hand over to the user: they run
+`task llm:pairwise:review RUN=<run dir> FIXTURES="$fixtures_path"` in their
+own terminal. Until the report has run:
+
+- Never answer review prompts or feed it input. It refuses piped input for
+  that reason.
+- Don't open the run's `mapping.json`, and don't describe, summarize or
+  compare the responses to the user. Either one unblinds the review.
+- A rubric or prompt edit invalidates the run. Review refuses afterwards, so
+  generate a new run.
+
+When the user says the review is done:
+
+```sh
+task llm:pairwise:report RUNS="<run dir>"
+```
+
+It refuses while any presentation lacks a decision, and keeps the mapping
+hidden until then. The report is public as printed: case IDs, rubric check
+IDs and win/tie counts. The run directory isn't. Its responses and decisions
+are private fixture material. Commit it in the fixtures checkout alongside
+the other runs.
+
+- A check counts for a model only when the reviewer picked it in both
+  swapped showings. `split` means the two showings disagreed, so the check
+  counts as a tie. Many splits mean the pair was too close to call or the
+  rubric is ambiguous. That is a finding about the rubric, not a reason to
+  redo decisions until they agree.
+- The case set is small and the judge is one person, so this is the least
+  certain tier. Use it to break a tie from the lower tiers and to catch a
+  prose or schema regression they can't see. It doesn't overrule a
+  tier-1 or tier-2 result.
+
+## 7. Verdict
 
 Weigh the evidence and recommend one of the four outcomes below. **The user
 decides.** Wait for their answer before posting or changing anything.
@@ -268,10 +313,12 @@ decides.** Wait for their answer before posting or changing anything.
 
 Treat a tier-1 difference inside the ±3-checks-per-case spread as a tie. For
 tier 2, treat a difference of one task as a tie at `TRIALS=1`: there is no
-measured spread yet. A tie leaves the incumbent in place unless speed or
-residency makes the case.
+measured spread yet. For tier 3, treat a difference of one case as a tie.
+Where the lower tiers tie, a tier-3 win beyond that can make the case for
+adopt, and a tier-3 loss beyond it argues for peer or reject. A tie leaves
+the incumbent in place unless speed or residency makes the case.
 
-## 7. Post the verdict
+## 8. Post the verdict
 
 Draft the comment in the scratchpad. Use the shape below, and stick to the
 facts the stages produced:
@@ -291,6 +338,9 @@ facts the stages produced:
 ### Tier 2
 <the llm:agent-eval:report output, when the alias has coding tasks>
 
+### Tier 3
+<the llm:pairwise:report output, when the alias has pairwise cases>
+
 ### Verdict
 <two to five sentences: the deciding numbers and the trade-off>
 ```
@@ -307,7 +357,7 @@ gh issue comment <N> --body-file <draft>
 For an issue with several targets, post one comment per target. Leave the
 issue open until the last one is decided.
 
-## 8. Adopt or drop
+## 9. Adopt or drop
 
 Once the user has confirmed the verdict, open the config PR from the serving
 worktree (the `resolve-issue` self-review, commit, push and PR conventions
