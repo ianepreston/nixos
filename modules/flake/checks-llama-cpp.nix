@@ -34,6 +34,22 @@ _: {
               touch "$out"
             '';
 
+        # Calibration, timings, /v1/vram, /proc accounting and memory-pressure
+        # checks for `task llm:bench` (#853), against a fake server and a
+        # fake /proc.
+        llm-bench =
+          pkgs.runCommand "llm-bench-tests"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+              __darwinAllowLocalNetworking = true;
+            }
+            ''
+              cp ${../../scripts/llm-bench.py} llm-bench.py
+              cp ${../../scripts/llm-bench-test.py} llm-bench-test.py
+              python3 llm-bench-test.py
+              touch "$out"
+            '';
+
         # Matrix, resume, timeout, isolation, sandbox and report checks for
         # `task llm:agent-eval` (#613, #1190), against a fake pi, a fake
         # `sandbox` launcher and synthetic tasks.
