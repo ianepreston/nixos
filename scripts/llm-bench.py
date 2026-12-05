@@ -366,7 +366,10 @@ def summarise_pressure(samples: list[dict], elapsed: float) -> dict:
         "samples": len(samples),
         "available_min_mib": min(s["available_mib"] for s in samples),
         "swap_used_max_mib": max(s["swap_used_mib"] for s in samples),
-        "swap_grew_mib": last["swap_used_mib"] - first["swap_used_mib"],
+        # peak over the starting point: swap the game forces out and then frees
+        # still counts, where an end-minus-start delta would net it to zero.
+        "swap_rise_mib": max(s["swap_used_mib"] for s in samples)
+        - first["swap_used_mib"],
         "mlocked_max_mib": max(s["mlocked_mib"] for s in samples),
         "psi_some_s": round((last["psi"]["some"] - first["psi"]["some"]) / 1e6, 2),
         "psi_full_s": round(
@@ -566,10 +569,10 @@ def render(kind: str, label: str, result: dict) -> str:
             )
         return out
     else:
-        head = ("| run | minutes | MemAvailable low MiB | swap max MiB | swap grew MiB "
+        head = ("| run | minutes | MemAvailable low MiB | swap max MiB | swap rise MiB "
                 f"| PSI some s | PSI full s | OOM kills | {RES_HEAD} |")  # fmt: skip
         rows = [[label, fmt(result["elapsed_s"] / 60), fmt(result["available_min_mib"]),
-                 fmt(result["swap_used_max_mib"]), fmt(result["swap_grew_mib"]),
+                 fmt(result["swap_used_max_mib"]), fmt(result["swap_rise_mib"]),
                  fmt(result["psi_some_s"], 2), fmt(result["psi_full_s"], 2),
                  fmt(result["oom_kills"]), *resource_cells(result)]]  # fmt: skip
     return table(head, rows)

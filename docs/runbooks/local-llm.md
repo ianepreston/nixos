@@ -602,7 +602,7 @@ non-zero exit.
   decoding, and records whether it was refused and whether that request
   survived.
 - **`watch`**: system memory pressure over a time window. It records the low
-  point of `MemAvailable`, swap growth, PSI stall seconds and OOM kills. Run
+  point of `MemAvailable`, the swap rise from the start to its peak, PSI stall seconds and OOM kills. Run
   it for the same game session twice, once with the server resident and once
   without.
 

@@ -340,7 +340,7 @@ class PressureTest(unittest.TestCase):
         s = llm_bench.summarise_pressure(samples, 600.4)
         self.assertEqual(s["available_min_mib"], 1500)
         self.assertEqual(s["swap_used_max_mib"], 4100)
-        self.assertEqual(s["swap_grew_mib"], 2900)
+        self.assertEqual(s["swap_rise_mib"], 4000)
         self.assertEqual(s["psi_some_s"], 5.0)
         self.assertEqual(s["psi_full_s"], 2.0)
         self.assertEqual(s["oom_kills"], 1)
@@ -382,7 +382,7 @@ class RenderTest(unittest.TestCase):
                 "elapsed_s": 600,
                 "available_min_mib": 1500,
                 "swap_used_max_mib": 0,
-                "swap_grew_mib": 0,
+                "swap_rise_mib": 0,
                 "psi_some_s": 0.0,
                 "psi_full_s": 0.0,
                 "oom_kills": 0,
