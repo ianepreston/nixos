@@ -573,6 +573,20 @@ it drives, each taking one host and one router name:
   the model that won more of its checks. It prints case IDs, check IDs and
   counts only, so its output can be pasted into an issue. It also writes
   `report.md` and `report.json` into the run directory.
+- **`task llm:wealthfolio-eval HOST=<host> MODEL=<router name> [TRIALS=3] [THINKING=on|off] [FILTER=…]`**
+  runs Wealthfolio's upstream live-model suite (#982), the feature runner
+  for its AI assistant next to the private `wealthfolio-assistant`
+  fixtures. The runner is the flake's `wealthfolio-ai-eval` package, built
+  from the deployed `wealthfolio-server` source, so its cases always match
+  the running version. It drives the real chat service on mock data the way
+  the app reaches the router (the `openai` provider, a custom base URL, the
+  model ticked tool-capable through `CAPABILITIES`) and asserts on the tool
+  calls. The results JSON lands in the fixtures repo's
+  `results/wealthfolio-upstream/`. It holds model replies, so post only the
+  pass^k summary it prints. Rubric cases (`expected_response`) are graded
+  by the model under test, which #614 rejected as evidence, so they are not a
+  gate. `task llm:wealthfolio-eval -- compare <a.json> <b.json>` diffs two
+  runs case by case.
 
 ### Benchmarking another engine
 

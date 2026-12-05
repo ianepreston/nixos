@@ -175,6 +175,60 @@ tasks:
         nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-bench.py \
           "$@" "${endpoint_args[@]}"
 
+  # Wealthfolio's own live-model suite (#982), the feature runner for its AI
+  # assistant beside the private `wealthfolio-assistant` fixtures. Upstream
+  # authored the cases on mock data, so they're public; the results JSON
+  # still holds model replies and goes to the fixtures repo's
+  # results/wealthfolio-upstream/, never into this one. The runner is the
+  # flake's `wealthfolio-ai-eval` package, built from the deployed
+  # wealthfolio-server source. It talks to HOST's router the way the app
+  # does: the `openai` provider with a custom base URL, the model marked with
+  # the capability overrides the app saves (CAPABILITIES, default what amos1's
+  # Wealthfolio saves for gpt-oss-20b, terra's `text` incumbent). Titles are
+  # off: the app titles with OpenAI's own title model, which no router
+  # serves. Rubric cases (`expected_response`) are graded by the model under
+  # test, which #614 rejected as evidence; read them as informational, not as
+  # a gate. Like upstream's runner, the task exits non-zero when a P0 case
+  # fails any trial; the results file is written either way.
+  # Arguments after `--` go to the runner (`compare <a.json> <b.json>`
+  # needs no HOST and runs it directly).
+  wealthfolio-eval:
+    desc: 'Run Wealthfolio''s upstream AI-assistant eval suite against MODEL on HOST. Vars: HOST (default terra), MODEL (default text), TRIALS (default 3), THINKING (on|off, default the app''s choice), FILTER (case id substring), CAPABILITIES (JSON), FIXTURES (default ../nix-eval-fixtures). Args after --: compare <a.json> <b.json>'
+    silent: true
+    vars:
+      HOST: '{{.HOST | default "terra"}}'
+      MODEL: '{{.MODEL | default "text"}}'
+      TRIALS: '{{.TRIALS | default "3"}}'
+      THINKING: '{{.THINKING | default ""}}'
+      FILTER: '{{.FILTER | default ""}}'
+      CAPABILITIES: '{{.CAPABILITIES | default "{\"tools\":true,\"thinking\":true,\"vision\":false}"}}'
+      FIXTURES: '{{.FIXTURES | default "../nix-eval-fixtures"}}'
+    cmds:
+      - |
+        set -euo pipefail
+        runner=$(nix build --no-link --print-out-paths .#wealthfolio-ai-eval)/bin/wealthfolio-ai-eval
+        set -- {{.CLI_ARGS}}
+        if [ "${1:-}" = compare ]; then
+          exec "$runner" "$@"
+        fi
+        fixtures="{{.FIXTURES}}"
+        if [ ! -d "$fixtures" ]; then
+          echo "warning: no fixtures checkout at $fixtures; skipping" >&2
+          exit 0
+        fi
+        out="$(realpath "$fixtures")/results/wealthfolio-upstream"
+        mkdir -p "$out"
+        model="{{.MODEL}}"
+        thinking="{{.THINKING}}"
+        filter="{{.FILTER}}"
+        export WF_EVAL_PROVIDER=openai WF_EVAL_MODEL="$model" WF_EVAL_TRIALS="{{.TRIALS}}" \
+          WF_EVAL_TITLES=off WF_EVAL_CAPABILITIES='{{.CAPABILITIES}}' \
+          WF_EVAL_RESULTS="$out/$(date -u +%Y-%m-%dT%H%MZ)-{{.HOST}}-${model//\//_}${thinking:+-think-$thinking}.json"
+        if [ -n "$thinking" ]; then export WF_EVAL_THINKING="$thinking"; fi
+        if [ -n "$filter" ]; then export WF_EVAL_FILTER="$filter"; fi
+        scripts/llm-eval-connect.sh "{{.HOST}}" -- sh -c \
+          'WF_EVAL_PROVIDER_URL="$LLM_EVAL_ENDPOINT/v1" OPENAI_API_KEY="$LLAMA_API_KEY" exec "$0"' "$runner"
+
   # Tier 2, `agent-eval` (#613): pi attempts the private coding tasks in
   # ../nix-eval-fixtures/coding against each of MODELS, one scratch workspace
   # per (task, model, trial) cell, and each task's hidden grader decides.

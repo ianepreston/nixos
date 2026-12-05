@@ -8,6 +8,20 @@
 # forward-auth is the sole login boundary and the listener is loopback-only.
 # `secret_key` still protects encrypted broker credentials/API keys at rest and
 # signs the app's JWTs, so losing it makes those encrypted values unrecoverable.
+#
+# ## AI assistant (#982)
+#
+# The assistant talks to the fleet's llama-server router, configured in the UI
+# rather than here: the catalog has no OpenAI-compatible provider, so it is
+# the `openai` provider with a custom base URL (`https://llm-<host>.<domain>/v1`
+# or `https://llm.<domain>/v1`) and the `llama-cpp/api_key` from
+# sops/shared.yaml as its key. The app stores the key in its secret store,
+# encrypted under `secret_key` above. The catalog only knows OpenAI's own
+# models, so a router model has no capabilities until it is ticked as
+# tool-capable in the provider settings; without that it chats with no tools.
+# All of it is UI state in the profile database, covered by the state and
+# backup declarations below. `task llm:wealthfolio-eval` runs upstream's
+# live-model suite against a host's router with the same settings.
 _: {
   flake.modules.nixos.wealthfolio =
     {
