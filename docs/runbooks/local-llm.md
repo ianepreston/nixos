@@ -574,6 +574,60 @@ it drives, each taking one host and one router name:
   counts only, so its output can be pasted into an issue. It also writes
   `report.md` and `report.json` into the run directory.
 
+### Benchmarking another engine
+
+The tiers above go through the router. A different inference engine, such as
+Strata (#853), runs as its own server outside `myLlamaCpp`. To compare it with
+the incumbent on equal terms, use `task llm:bench`. It runs on the serving host
+itself, because it reads `/proc` and `nvidia-smi` for the server's process
+tree. Without `ENDPOINT` it targets this host's router on loopback, using the
+operator key. With `ENDPOINT` it targets the other server. Every prompt is
+synthetic filler, so its tables can be pasted into an issue. A failed request,
+a VRAM call that didn't run, or a server that never came up all give a
+non-zero exit.
+
+- **`speed`**: prefill and decode tok/s on a fixed-size prompt. The default
+  is 16,701 tokens, the size #518 measured, with 128 generated tokens. The
+  prompt is calibrated against the server's own tokenizer. Each request
+  starts with a unique nonce, so a prefix-cache hit can't fake the prefill.
+  #518's exact prompt wasn't kept, so re-measure the incumbent with
+  this command rather than comparing against the old table.
+- **`load`**: seconds from the server process starting until `/health`
+  returns 200. Start the server, then run this right away. The router's
+  `/health` answers before any model is loaded, so this measures
+  single-model servers only.
+- **`vram`**: Strata's `POST /v1/vram`. It measures decode with the full
+  expert cache, again shrunk to leave `--reserve-mib` free, and again after
+  growing back. `--during-decode` also sends the shrink while a request is
+  decoding, and records whether it was refused and whether that request
+  survived.
+- **`watch`**: system memory pressure over a time window. It records the low
+  point of `MemAvailable`, the swap rise from the start to its peak, PSI stall seconds and OOM kills. Run
+  it for the same game session twice, once with the server resident and once
+  without.
+
+`--pid` or `--process <regex>` names the server. Its descendants are counted
+too, because Strata's Python server spawns its engine as a child and the router
+spawns one llama-server per loaded model. The resource
+columns show the server's VRAM, then RAM split into anonymous memory, file page
+cache, shared memory and pinned/locked memory, then the system's
+`MemAvailable`. File page cache comes from mmap'd weights, and the kernel can
+reclaim it under pressure. CUDA's pinned host buffers (`cudaHostAlloc`, which
+Strata uses for experts) are a shared `/dev/zero` mapping. They show up as
+`RssShmem` and system `Shmem`, not `VmPin`, and can't be reclaimed, so a game
+can't take that memory back. The bench skips its own launching shell and
+`task` when matching `--process`.
+
+```sh
+task llm:bench -- speed --model code --process 'llama-server.*--models-preset' --label 'router code'
+ENDPOINT=http://127.0.0.1:8090 task llm:bench -- speed --process 'serve/server.py' --label 'strata Q2_0'
+ENDPOINT=http://127.0.0.1:8090 task llm:bench -- vram --reserve-mib 6144 --during-decode --process 'serve/server.py'
+task llm:bench -- watch --duration 1200 --process 'serve/server.py' --label 'game + strata'
+```
+
+Stop or idle `llama-cpp.service` before benchmarking another engine, so the two
+don't compete for the card. On a workstation, that's the operator's decision.
+
 ## Driving it from a coding agent
 
 ### Coding sandboxes

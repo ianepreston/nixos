@@ -141,6 +141,40 @@ tasks:
         nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-eval.py audit \
           --fixtures "{{.FIXTURES}}" "$file"
 
+  # Engine-neutral throughput/memory bench (#853). Runs on the host that
+  # serves the model, since it reads /proc and nvidia-smi for the server's
+  # process tree. Without ENDPOINT it targets this host's own router over
+  # loopback with the operator key (the incumbent baseline); with ENDPOINT it
+  # targets another server (Strata, a scratch llama-server) and any key comes
+  # from the env var named by --key-env. Arguments after `--` go to the
+  # script: `speed`, `load`, `vram` or `watch`, and their flags.
+  bench:
+    desc: 'Throughput, memory and GPU-coexistence bench on this host. Vars: ENDPOINT (default this host''s router). Args after --: speed|load|vram|watch and flags (see scripts/llm-bench.py)'
+    silent: true
+    vars:
+      ENDPOINT: '{{.ENDPOINT | default ""}}'
+    cmds:
+      - |
+        set -euo pipefail
+        set -- {{.CLI_ARGS}}
+        sub=${1:-}
+        endpoint="{{.ENDPOINT}}"
+        if [ "$sub" = watch ]; then
+          endpoint_args=()
+        else
+          if [ -z "$endpoint" ]; then
+            host=$(hostname)
+            port=$(nix eval --raw --apply toString ".#nixosConfigurations.$host.config.myLlamaCpp.operator.port")
+            key_file=$(nix eval --raw ".#nixosConfigurations.$host.config.myLlamaCpp.operator.apiKeyFile")
+            endpoint="http://127.0.0.1:$port"
+            LLAMA_API_KEY=$(sudo grep -oP 'LLAMA_API_KEY=\K[^,]*' "$key_file")
+            export LLAMA_API_KEY
+          fi
+          endpoint_args=(--endpoint "$endpoint")
+        fi
+        nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-bench.py \
+          "$@" "${endpoint_args[@]}"
+
   # Tier 2, `agent-eval` (#613): pi attempts the private coding tasks in
   # ../nix-eval-fixtures/coding against each of MODELS, one scratch workspace
   # per (task, model, trial) cell, and each task's hidden grader decides.
