@@ -39,6 +39,7 @@ _: {
         flakeIgnore = [
           "E501"
           "E203"
+          "W503"
         ];
       } (builtins.readFile ./_sandbox-observe/broker.py);
       brokerConfig = pkgs.writeText "sandbox-observe.json" (
