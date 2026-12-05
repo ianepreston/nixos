@@ -496,19 +496,45 @@ it drives, each taking one host and one router name:
   body names any expected value. Run it before anything eval-derived
   goes on GitHub, since hand-written prose is the one path `PUBLIC=true`
   doesn't cover.
-- **`task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<router name> …" [TRIALS=…] [TASKS="<id> …"]`**
+- **`task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<router name> …" [TRIALS=…] [TASKS="<id> …"] [SANDBOX=0]`**
   is tier 2. pi attempts the private coding tasks (each a change a merged
   PR made here, seeded at its base commit) once per model and trial, and each
   task's hidden grader decides pass or fail. It defaults to `ALIAS=code` and
   `MODELS` of that alias, so a challenger is `MODELS="code-next code"`.
-  - pi and the graders run on the machine you invoke it from; only
-    inference goes to `HOST`.
+  - pi runs inside a [coding sandbox](../coding-sandbox.md) VM on the
+    machine you invoke it from (#1190), one VM per invocation, destroyed when
+    it ends however it ends. The guest has no host home, credentials or SSH
+    agent, and its agent account has no sudo. Its network is `restricted`:
+    the only internal destination is `HOST`'s router, through its caddy
+    route (`llm-terra.amos.ipreston.net` for terra) with the sandbox's own
+    key, `llama-cpp/sandbox_api_key`, from the sandbox's `llm` session
+    secret. Revoking that key never touches the fleet's key.
+  - The VM sees only the cell being run: the host seeds each workspace into
+    the one mounted directory, then stages, diffs and grades it once pi
+    exits, and removes it before the next cell. A cell's timeout is applied
+    inside the guest, because killing `sandbox exec` on the host leaves pi
+    running in the VM. Anything the agent account still runs afterwards is
+    killed.
+  - `SANDBOX=0` runs pi on the host as you instead, for a machine without
+    KVM. That path only isolates the task (scrubbed environment, no git
+    history), not the machine. A run is resumed the way it started.
+  - Graders run on the host, as you, and several execute workspace code
+    (`python3`, `sh`, `zsh` against what the agent left) outside the Nix
+    sandbox. The agent can't touch the host while it runs, but a patch
+    written to attack the grader would run at grading time. The runner
+    replaces the workspace's `.git` with its own copy before host-side git
+    or the grader touch it, so a planted git config or `gitdir:` pointer
+    does nothing.
+  - Restricted mode still allows its fixed bootstrap domains, `github.com`
+    among them, and this repo is public. The empty git history keeps the
+    merged PR out of the workspace, but an agent that went looking could
+    still fetch it.
   - The pi build is the flake's pinned one, the harness the fleet ships, and
-    it runs with no extensions, skills, MCP or pi config.
-  - The agent's environment has no GitHub token, and its workspace has no
-    git history, so it can't read the PR it is re-deriving. This isolates the
-    task, not the machine. pi's bash runs as you, so run it where that's
-    acceptable.
+    it runs with no extensions, skills, MCP or pi config. In the sandbox it
+    is the `agent-pi` bundle, the same package. `run.json` records the
+    guest's pins, bundle store paths and endpoint, and the report header
+    says where the agent ran. Compare pass counts across sandboxed and host
+    runs, not timings: the caddy hop shifts them.
   - A cell can take up to 40 minutes, and a full sweep takes hours. Every
     finished cell is appended to the run's `results.jsonl`, so after an
     interrupt `RESUME=<run dir>` finishes the same matrix. A cell where
