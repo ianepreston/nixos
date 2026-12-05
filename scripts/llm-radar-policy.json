@@ -1,0 +1,208 @@
+{
+  "_comment": "Shortlist policy for scripts/llm-radar.py (#779). It decides which leaderboard rows earn exact Hugging Face artifact/config resolution; it never claims a model fits. The fit calculator, evidence materializer and GitHub ledger decide what happens after. Facts below were read from the cited sources on 2026-12-04.",
+  "sources": {
+    "livebench": {
+      "role": "generalist",
+      "limit": 5,
+      "scoreFloor": 50.0,
+      "minImprovement": 1.0,
+      "semantics": "Category-weighted global average of the site's default release; contamination-limited, refreshed monthly. Only the current release's models are listed."
+    },
+    "aider-polyglot": {
+      "role": "coding",
+      "limit": 5,
+      "scoreFloor": 50.0,
+      "minImprovement": 1.0,
+      "semantics": "Percent of 225 Exercism exercises solved in two attempts through Aider's edit formats; measures edit-format compliance as well as coding."
+    },
+    "swe-bench-verified": {
+      "role": "coding",
+      "limit": 5,
+      "scoreFloor": 10.0,
+      "minImprovement": 1.0,
+      "semantics": "Resolved percentage of 500 human-validated GitHub issues for one agent harness plus one model; the same model differs by several points across harnesses."
+    },
+    "bfcl": {
+      "role": "generalist",
+      "limit": 5,
+      "scoreFloor": 50.0,
+      "minImprovement": 1.0,
+      "semantics": "BFCL v4 overall accuracy across single-turn, multi-turn, agentic and hallucination categories; FC and prompting variants of one model are separate rows."
+    },
+    "ocrbench-v2": {
+      "role": "vision",
+      "limit": 5,
+      "scoreFloor": 50.0,
+      "minImprovement": 1.0,
+      "semantics": "English-subset average over eight OCR task families (recognition, spotting, parsing, reasoning)."
+    },
+    "olmocr-bench": {
+      "role": "vision",
+      "limit": 5,
+      "scoreFloor": 50.0,
+      "minImprovement": 1.0,
+      "semantics": "Unit-test pass rate on PDF-to-text conversion; rows are document pipelines, not necessarily a single model revision."
+    }
+  },
+  "openWeightTokens": [
+    "aya",
+    "deepseek",
+    "devstral",
+    "falcon",
+    "gemma",
+    "glm",
+    "gpt-oss",
+    "internvl",
+    "kimi",
+    "llama",
+    "minimax",
+    "mistral",
+    "mixtral",
+    "nemotron",
+    "olmo",
+    "phi",
+    "qwen",
+    "yi"
+  ],
+  "reviewEnvelope": {
+    "paramsBPerBudgetGiB": 4,
+    "rationale": "A lead is worth artifact resolution only if a ~4-5 bit quant could plausibly be held across the card plus host-RAM MoE offload. Q4-class GGUFs cost ~0.55-0.65 GiB per billion parameters (Qwen3.6-27B Q4_K_M 15.7 GiB; Qwen3-Coder-30B-A3B UD-Q4_K_XL 16.5 GiB), so 2 B/GiB covers the card alone and the second factor of 2 covers offloaded experts: terra's code incumbent runs 1.1x its budget that way against ~30 GB of host RAM. This gives terra (15 GiB) 60B and amos1 (7.5 GiB) 30B. gpt-oss-120b (117B, ~61 GiB MXFP4, 4x terra's budget and 2x its RAM) and every 229B+ frontier MoE fall outside; a lead outside the envelope is excluded from review, not rejected as not fitting."
+  },
+  "families": [
+    {
+      "match": "deepseek (?:v3(?: 0324)?|r1(?: 0528)?)",
+      "repo": "deepseek-ai/DeepSeek-V3-0324",
+      "totalParamsB": 684,
+      "evidence": "HF safetensors total for DeepSeek-V3-0324 and DeepSeek-R1-0528 (684.5B incl. MTP); Aider's 'DeepSeek Chat V3 (prev)' row is the same architecture."
+    },
+    {
+      "match": "deepseek v3 2(?: exp)?",
+      "repo": "deepseek-ai/DeepSeek-V3.2-Exp",
+      "totalParamsB": 685,
+      "evidence": "HF safetensors total for DeepSeek-V3.2 and DeepSeek-V3.2-Exp."
+    },
+    {
+      "match": "deepseek v4 pro",
+      "repo": "deepseek-ai/DeepSeek-V4-Pro",
+      "totalParamsB": 1599,
+      "evidence": "HF safetensors total."
+    },
+    {
+      "match": "deepseek v4 flash",
+      "repo": "deepseek-ai/DeepSeek-V4-Flash",
+      "totalParamsB": 291,
+      "evidence": "HF safetensors total."
+    },
+    {
+      "match": "(?:moonshotai )?kimi k2(?: 0711 preview| 0905 preview| instruct| 5| 6| 7 code)?",
+      "repo": "moonshotai/Kimi-K2-Instruct",
+      "totalParamsB": 1026,
+      "evidence": "HF safetensors totals for Kimi-K2-Instruct, -0905, -Thinking, K2.5, K2.6 and K2.7-Code are all 1026B."
+    },
+    {
+      "match": "glm 4 [56]",
+      "repo": "zai-org/GLM-4.6",
+      "totalParamsB": 357,
+      "evidence": "HF safetensors totals for GLM-4.5 (358B) and GLM-4.6 (357B); the Air/V/Flash variants have their own names and are not matched."
+    },
+    {
+      "match": "glm 5(?: 2)?",
+      "repo": "zai-org/GLM-5",
+      "totalParamsB": 754,
+      "evidence": "HF safetensors totals for GLM-5 and GLM-5.2."
+    },
+    {
+      "match": "minimax m2(?: 5)?",
+      "repo": "MiniMaxAI/MiniMax-M2",
+      "totalParamsB": 229,
+      "evidence": "HF safetensors totals for MiniMax-M2 and MiniMax-M2.5."
+    },
+    {
+      "match": "minimax m3",
+      "repo": "MiniMaxAI/MiniMax-M3",
+      "totalParamsB": 427,
+      "evidence": "HF safetensors total."
+    },
+    {
+      "match": "llama 4 maverick(?: 17b 128e instruct(?: fp8)?)?",
+      "repo": "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
+      "totalParamsB": 402,
+      "evidence": "HF safetensors total; the name's 17B is the active parameter count."
+    },
+    {
+      "match": "deepseek ocr",
+      "repo": "deepseek-ai/DeepSeek-OCR",
+      "totalParamsB": 3.3,
+      "evidence": "HF safetensors total."
+    },
+    {
+      "match": "qwen3 7 max|qwen3 6 plus",
+      "repo": null,
+      "openWeights": false,
+      "evidence": "Qwen's Max/Plus tiers are Alibaba Cloud API models; the HF API serves no public Qwen/Qwen3.7-Max or Qwen/Qwen3.6-Plus repository."
+    }
+  ],
+  "comparators": {
+    "terra": {
+      "code": {
+        "incumbent": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:UD-Q4_K_XL",
+        "sources": {
+          "swe-bench-verified": {
+            "rows": ["qwen3 coder 30b a3b instruct"],
+            "note": "Best of the incumbent's open-model submissions (60.4, 52.2 and 51.6 across harnesses on 2026-12-04). Taking the best keeps the bar honest: a challenger must beat what this model has shown it can do."
+          },
+          "aider-polyglot": {
+            "absent": "Qwen3-Coder-30B-A3B has no Aider Polyglot row; Qwen3 32B (40.0) is a different dense model and is not substituted."
+          }
+        }
+      },
+      "text": {
+        "incumbent": "ggml-org/gpt-oss-20b-GGUF:MXFP4",
+        "sources": {
+          "livebench": {
+            "absent": "gpt-oss-20b is not in LiveBench's current default release; LiveBench lists only the current release's models."
+          },
+          "bfcl": {
+            "absent": "gpt-oss-20b has no BFCL v4 row."
+          }
+        }
+      },
+      "vision": {
+        "incumbent": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M",
+        "sources": {
+          "ocrbench-v2": {
+            "absent": "Qwen3-VL is not on the OCRBench v2 English table; its nearest relative, Qwen2.5-VL-7B (46.7), is a predecessor and is not substituted."
+          },
+          "olmocr-bench": {
+            "absent": "olmOCR-Bench ranks document pipelines; Qwen3-VL has no row."
+          }
+        }
+      }
+    },
+    "amos1": {
+      "text": {
+        "incumbent": "Qwen/Qwen3-8B-GGUF:Q4_K_M",
+        "sources": {
+          "bfcl": {
+            "rows": ["qwen3 8b"],
+            "note": "Best of the FC (42.57) and prompting (40.43) rows on 2026-12-04; the alias serves tool calls through llama-server's native function calling."
+          },
+          "livebench": {
+            "absent": "Qwen3-8B is not in LiveBench's current default release."
+          }
+        }
+      },
+      "vision": {
+        "incumbent": "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M",
+        "sources": {
+          "ocrbench-v2": {
+            "absent": "Qwen3-VL is not on the OCRBench v2 English table."
+          },
+          "olmocr-bench": {
+            "absent": "olmOCR-Bench ranks document pipelines; Qwen3-VL has no row."
+          }
+        }
+      }
+    }
+  }
+}

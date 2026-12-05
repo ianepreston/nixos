@@ -37,13 +37,38 @@ The collector uses these publisher sources and scores:
   are document-processing system results; the olmOCR row identifies a pipeline
   release, not necessarily a unique model revision.
 
-The collector applies the existing likely-open-weight name heuristic and score
-floors, deduplicates family/template variants, and keeps the top five per
-source and role. These are leads, not proof that a model is open or runnable:
-verify the exact weights, revision, availability, and benchmark setup before
-promotion. `unavailable` means a fetch failed; `unsupported` means the source
-format or scored rows changed; `no-shortlist` means it parsed but no row passed
-the existing filters. These states and reasons appear in both local reports.
+The collector reviews every scored row against the tracked shortlist policy
+in `scripts/llm-radar-policy.json` and the exported fleet targets, and
+records a status and reason for each. After deduplicating family/template
+variants (`variant`) and dropping names that match no open-weight family
+token (`not-open-weight`), a row is shortlisted only if, for at least one
+alias of its role on some host, it:
+
+- beats that alias's incumbent on the same source by the source's
+  `minImprovement` (`incumbent-suppressed` otherwise). Where the policy
+  records the incumbent's absence from a source, it must instead reach the
+  source's `scoreFloor` (`below-threshold` otherwise);
+- is not known to exceed the host's review-size envelope
+  (`outside-envelope`). Size comes from cited policy entries or the row's
+  name. An unknown size is shortlisted with a note to confirm the primary
+  repository, never treated as too large.
+
+Rows the policy cites as API-only are `no-public-weights`. The best five
+eligible rows per source are shortlisted; the rest are `over-cap`. Each
+shortlisted row lists the host/alias pairs it `challenges`. A row's per-alias
+verdicts carry the comparator score or the recorded reason it has none.
+
+These are leads, not proof that a model is open or runnable: verify the
+exact weights, revision, availability, and benchmark setup before promotion.
+The envelope is a review screen, not a fit claim. `unavailable` means a fetch
+failed; `unsupported` means the source format or scored rows changed;
+`no-shortlist` means it parsed but no row passed the filters above. These
+states and reasons appear in both local reports.
+
+When an alias's incumbent changes, update its comparator entry in the policy:
+the `llm-radar` flake check fails until every alias has a comparator or a
+recorded absence for each source of its role. Until then, a stale comparator
+falls back to the source floor rather than suppressing leads.
 
 Place the reviewed records in a local, disposable JSON file. Its top level is
 an array; each record uses this shape:
@@ -64,17 +89,32 @@ an array; each record uses this shape:
 
 Run `task llm:radar CANDIDATES=/absolute/path/to/candidates.json`. The script
 fetches the primary `config.json` and exact declared GGUF/shard sizes itself,
-then does the reproducible policy work: standard KV sizing, explicit 1-GiB
-compute-buffer reserve, manual-review classification for sliding-window/MoE
-architectures, target/runtime fingerprints, and GitHub deduplication across
-open and closed `llm-candidate` issues. The role list restricts a coding lead
-to the `code` alias rather than drafting an irrelevant generalist comparison.
-It writes drafts only.
+then does the reproducible policy work: target/runtime fingerprints, GitHub
+deduplication across open and closed `llm-candidate` issues, and the fit
+classification below. It reads the language model's dimensions from a
+multimodal repo's nested `text_config`/`llm_config`. The role list restricts a
+coding lead to the `code` alias rather than drafting an irrelevant generalist
+comparison. It writes drafts only.
+
+The fit classification, all with an explicit 1-GiB compute-buffer reserve:
+
+- MoE (any positive expert count) is `manual-review`: residency depends on an
+  offload plan.
+- Dense weights that cannot be resident on their own are `reject`; no
+  attention design shrinks weights.
+- Active sliding-window, hybrid linear/recurrent, latent (MLA) and any
+  `model_type` outside the script's standard-attention set are
+  `manual-review`. Qwen-style `sliding_window: null` is plain attention.
+- Otherwise the standard KV estimate decides `draft` or `reject`.
 
 Read every draft. In particular, `manual-review` means the configuration is
 not enough to claim it fits; it is a retained candidate, not an approval.
 Reject missing/ambiguous artifact evidence instead of guessing a quant or
-shard set. Re-run the same inputs once and confirm there are no new drafts.
+shard set. To confirm a replay makes no duplicate without publishing, save
+`gh issue list --label llm-candidate --state all --json number,body`, append
+the drafts' bodies, and re-run the same inputs with
+`python3 scripts/llm-radar.py radar --target ... --candidates ... --ledger <file>`.
+The drafts move to `duplicates`.
 
 For a human-approved draft, create exactly one issue labelled `llm-candidate`
 with the rendered title/body. Do not add a model to `myLlamaCpp.models`,
