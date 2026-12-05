@@ -3,6 +3,10 @@
 
 import http.client
 import importlib.util
+import json
+import os
+import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -20,6 +24,132 @@ TARGET = {
     "contextTokens": 131072,
     "incumbent": "old",
 }
+
+
+def alias_target(role, incumbent, context=131072, modalities=("text",)):
+    return TARGET | {
+        "role": role,
+        "incumbent": incumbent,
+        "contextTokens": context,
+        "modalities": list(modalities),
+        "nCpuMoeLayers": 0,
+        "nGpuLayers": 99,
+    }
+
+
+# The fleet's evalTargets shape and incumbents, so the policy's comparators
+# engage exactly as they do against the real export.
+CONTRACTS = {
+    "terra": {
+        "residentBudgetMiB": 15360,
+        "targets": {
+            "code": alias_target(
+                "coding", "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:UD-Q4_K_XL"
+            ),
+            "text": alias_target("generalist", "ggml-org/gpt-oss-20b-GGUF:MXFP4"),
+            "vision": alias_target(
+                "vision",
+                "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M",
+                98304,
+                ("text", "image"),
+            ),
+        },
+    },
+    "amos1": {
+        "residentBudgetMiB": 7680,
+        "targets": {
+            "text": alias_target("generalist", "Qwen/Qwen3-8B-GGUF:Q4_K_M", 16384),
+            "vision": alias_target(
+                "vision",
+                "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M",
+                32768,
+                ("text", "image"),
+            ),
+        },
+    },
+}
+
+# Real configs, trimmed to the keys the classifier reads (HF, 2026-12-04).
+QWEN3_8B = {
+    "model_type": "qwen3",
+    "num_hidden_layers": 36,
+    "num_key_value_heads": 8,
+    "head_dim": 128,
+    "sliding_window": None,
+    "use_sliding_window": False,
+    "max_window_layers": 36,
+}
+GPT_OSS_20B = {
+    "model_type": "gpt_oss",
+    "num_hidden_layers": 24,
+    "num_key_value_heads": 8,
+    "head_dim": 64,
+    "sliding_window": 128,
+    "layer_types": ["sliding_attention", "full_attention"],
+    "num_local_experts": 32,
+}
+QWEN3_CODER_30B = {
+    "model_type": "qwen3_moe",
+    "num_hidden_layers": 48,
+    "num_key_value_heads": 4,
+    "head_dim": 128,
+    "sliding_window": None,
+    "use_sliding_window": False,
+    "num_experts": 128,
+}
+QWEN36_27B = {
+    "model_type": "qwen3_5",
+    "text_config": {
+        "model_type": "qwen3_5_text",
+        "num_hidden_layers": 64,
+        "num_key_value_heads": 4,
+        "head_dim": 256,
+        "full_attention_interval": 4,
+        "linear_num_key_heads": 16,
+        "layer_types": ["linear_attention"] * 3 + ["full_attention"],
+    },
+}
+QWEN3_VL_8B = {
+    "model_type": "qwen3_vl",
+    "text_config": {
+        "model_type": "qwen3_vl_text",
+        "num_hidden_layers": 36,
+        "num_key_value_heads": 8,
+        "head_dim": 128,
+    },
+}
+DEEPSEEK_V3 = {
+    "model_type": "deepseek_v3",
+    "num_hidden_layers": 61,
+    "num_key_value_heads": 128,
+    "hidden_size": 7168,
+    "num_attention_heads": 128,
+    "kv_lora_rank": 512,
+}
+
+
+def scored(source, family, score):
+    return {
+        "source": source,
+        "sourceUrl": "https://example.invalid/scores",
+        "family": family,
+        "canonicalFamily": radar.canonical_family(family),
+        "role": radar.SOURCE_POLICIES[source]["role"],
+        "publishedScores": {source: score},
+    }
+
+
+def shortlisted(leads, contracts=CONTRACTS):
+    return [
+        lead
+        for lead in radar.review_leads(leads, contracts)
+        if lead["status"] == "shortlisted"
+    ]
+
+
+def by_family(reviewed):
+    return {lead["family"]: lead for lead in reviewed}
+
 
 # Small, non-sensitive excerpts from the publishers' exports. Kept here so
 # the existing Nix check copies the fixtures alongside the test module.
@@ -155,9 +285,12 @@ class RadarTest(unittest.TestCase):
             leads = radar.source_leads("bfcl", radar.SOURCES["bfcl"])
         self.assertEqual(2, len(leads))
         self.assertTrue(leads[0]["sourceUrl"].endswith("data_overall.csv"))
-        selected = radar.shortlist(leads)
-        self.assertEqual(1, len(selected))
-        self.assertEqual("GLM-4.6 (FC thinking)", selected[0]["family"])
+        reviewed = by_family(radar.review_leads(leads, CONTRACTS))
+        self.assertEqual("variant", reviewed["GLM-4.6 (Prompt)"]["reason"])
+        # The kept variant is a 357B MoE: outside both hosts' review envelope.
+        self.assertEqual(
+            "outside-envelope", reviewed["GLM-4.6 (FC thinking)"]["reason"]
+        )
 
     def test_fetch_failure_identifies_failing_dependency(self):
         with (
@@ -177,7 +310,7 @@ class RadarTest(unittest.TestCase):
             patch.object(radar, "SOURCES", {"swe-bench-verified": url}),
             patch("urllib.request.urlopen", return_value=response),
         ):
-            result = radar.collect()
+            result = radar.collect(CONTRACTS)
         response.read.assert_called_once_with(17)
         self.assertEqual(1, len(result))
         self.assertEqual("swe-bench-verified", result[0]["source"])
@@ -207,7 +340,7 @@ class RadarTest(unittest.TestCase):
             patch.object(radar, "SOURCES", {"bfcl": url}),
             patch("urllib.request.urlopen", return_value=response),
         ):
-            result = radar.collect()
+            result = radar.collect(CONTRACTS)
         self.assertEqual(1, len(result))
         self.assertEqual(
             ("bfcl", "unavailable"), (result[0]["source"], result[0]["status"])
@@ -235,7 +368,7 @@ class RadarTest(unittest.TestCase):
             patch.object(radar, "SOURCES", {"ocrbench-v2": "https://example.invalid"}),
             patch.object(radar, "fetch", return_value="<html>changed</html>"),
         ):
-            leads = radar.collect()
+            leads = radar.collect(CONTRACTS)
         self.assertEqual("unsupported", leads[0]["status"])
         self.assertEqual("ocrbench-v2", leads[0]["source"])
         self.assertIn("missing columns", leads[0]["detail"])
@@ -243,7 +376,7 @@ class RadarTest(unittest.TestCase):
             patch.object(radar, "SOURCES", {"bfcl": "https://example.invalid"}),
             patch.object(radar, "fetch", side_effect=OSError("offline")),
         ):
-            leads = radar.collect()
+            leads = radar.collect(CONTRACTS)
         self.assertEqual(
             ("unavailable", "offline"), (leads[0]["status"], leads[0]["detail"])
         )
@@ -261,7 +394,7 @@ class RadarTest(unittest.TestCase):
                 patch.object(radar, "SOURCES", {name: "https://example.invalid"}),
                 patch.object(radar, "fetch", return_value="changed"),
             ):
-                result = radar.collect()
+                result = radar.collect(CONTRACTS)
                 self.assertEqual(
                     (name, "unsupported"), (result[0]["source"], result[0]["status"])
                 )
@@ -272,7 +405,7 @@ class RadarTest(unittest.TestCase):
             patch.object(radar, "SOURCES", {"ocrbench-v2": "https://example.invalid"}),
             patch.object(radar, "fetch", return_value=OCR_CSV.replace("51.4", "41.4")),
         ):
-            result = radar.collect()
+            result = radar.collect(CONTRACTS)
         self.assertEqual("no-shortlist", result[0]["status"])
 
     def test_shortlist_keeps_top_open_weight_family_per_source_and_role(self):
@@ -290,7 +423,7 @@ class RadarTest(unittest.TestCase):
                 "publishedScores": {"Aider Polyglot": 55.0},
             },
         ]
-        selected = radar.shortlist(leads)
+        selected = shortlisted(leads)
         self.assertEqual(1, len(selected))
         self.assertEqual("Qwen3 32B (diff)", selected[0]["family"])
         self.assertEqual(
@@ -311,9 +444,13 @@ class RadarTest(unittest.TestCase):
         self.assertEqual(
             ["deepseek r1", "deepseek r1"], [x["canonicalFamily"] for x in leads]
         )
-        selected = radar.shortlist(leads)
-        self.assertEqual(["DeepSeek R1 (0528)"], [x["family"] for x in selected])
-        candidate = selected[0] | {"revision": "v1", "artifact": "Q4.gguf"}
+        reviewed = by_family(radar.review_leads(leads, CONTRACTS))
+        self.assertEqual("variant", reviewed["DeepSeek R1 (0120)"]["reason"])
+        kept = reviewed["DeepSeek R1 (0528)"]
+        self.assertEqual(
+            ("outside-envelope", 684), (kept["reason"], kept["size"]["totalParamsB"])
+        )
+        candidate = kept | {"revision": "v1", "artifact": "Q4.gguf"}
         result = {"host": "terra", "alias": "code", "fingerprint": "abc"}
         marker = "<!-- llm-radar identity=DeepSeek R1 (0528)|v1|Q4.gguf|terra|code fingerprint=abc -->"
         self.assertEqual(marker, radar.issue_marker(candidate, result))
@@ -413,6 +550,314 @@ class RadarTest(unittest.TestCase):
                 radar.issue_marker(candidate, changed), [{"body": marker}]
             )
         )
+
+
+class ShortlistPolicyTest(unittest.TestCase):
+    """#779: which scored leads earn artifact resolution, and why."""
+
+    def test_incumbent_comparator_suppresses_a_weaker_challenger(self):
+        leads = [
+            scored("swe-bench-verified", "Qwen3-Coder-30B-A3B-Instruct", 60.4),
+            scored("swe-bench-verified", "Qwen3-Coder-30B-A3B-Instruct", 51.6),
+            scored("swe-bench-verified", "devstral-small-2512", 56.4),
+            scored("swe-bench-verified", "Qwen-Example-Coder-24B", 61.5),
+        ]
+        reviewed = radar.review_leads(leads, CONTRACTS)
+        devstral = next(x for x in reviewed if x["family"] == "devstral-small-2512")
+        self.assertEqual("incumbent-suppressed", devstral["reason"])
+        code = devstral["aliases"][0]
+        # The best of the incumbent's rows is the bar, plus the margin.
+        self.assertEqual((60.4, 61.4), (code["comparator"]["score"], code["threshold"]))
+        incumbent = next(
+            x
+            for x in reviewed
+            if x["family"] == "Qwen3-Coder-30B-A3B-Instruct"
+            and x["reason"] != "variant"
+        )
+        self.assertEqual("the incumbent's own row", incumbent["detail"].split(": ")[1])
+        challenger = next(
+            x for x in reviewed if x["family"] == "Qwen-Example-Coder-24B"
+        )
+        self.assertEqual(
+            ("shortlisted", ["terra/code"]),
+            (challenger["status"], challenger["challenges"]),
+        )
+
+    def test_a_composite_row_cannot_hide_the_open_row_of_its_family(self):
+        leads = radar.aider_leads(
+            [["", "Qwen3 32B (+ claude)", "70.0%"], ["", "Qwen3 32B", "55.0%"]],
+            "aider-polyglot",
+            "https://example.invalid/leaderboard",
+        )
+        reviewed = by_family(radar.review_leads(leads, CONTRACTS))
+        self.assertEqual("not-open-weight", reviewed["Qwen3 32B (+ claude)"]["reason"])
+        self.assertEqual("shortlisted", reviewed["Qwen3 32B"]["status"])
+
+    def test_source_floor_applies_where_no_comparator_exists(self):
+        reviewed = by_family(
+            radar.review_leads(
+                [
+                    scored("aider-polyglot", "Qwen3 32B", 40.0),
+                    scored("aider-polyglot", "Qwen Example 14B", 52.0),
+                ],
+                CONTRACTS,
+            )
+        )
+        below = reviewed["Qwen3 32B"]
+        self.assertEqual("below-threshold", below["reason"])
+        self.assertIn(
+            "no Aider Polyglot row", below["aliases"][0]["comparator"]["note"]
+        )
+        self.assertEqual("shortlisted", reviewed["Qwen Example 14B"]["status"])
+
+    def test_known_frontier_size_is_outside_the_review_envelope(self):
+        reviewed = by_family(
+            radar.review_leads(
+                [
+                    scored("aider-polyglot", "Kimi K2", 59.1),
+                    scored("aider-polyglot", "Qwen3 235B A22B", 59.6),
+                ],
+                CONTRACTS,
+            )
+        )
+        self.assertEqual({"outside-envelope"}, {x["reason"] for x in reviewed.values()})
+        self.assertEqual("policy", reviewed["Kimi K2"]["size"]["basis"])
+        self.assertEqual("name", reviewed["Qwen3 235B A22B"]["size"]["basis"])
+
+    def test_envelope_is_per_host(self):
+        # 27B is inside terra's 60B envelope and amos1's 30B; 32B only terra's.
+        lead = scored("livebench", "qwen-example-32b", 70.0)
+        result = shortlisted([lead])[0]
+        verdicts = {
+            f"{a['host']}/{a['alias']}": a["verdict"] for a in result["aliases"]
+        }
+        self.assertEqual(
+            {"terra/text": "eligible", "amos1/text": "outside-envelope"}, verdicts
+        )
+        self.assertEqual(["terra/text"], result["challenges"])
+
+    def test_unknown_size_is_retained_not_rejected(self):
+        result = shortlisted([scored("livebench", "glm-6-unreleased", 70.0)])
+        self.assertEqual(1, len(result))
+        self.assertEqual("unknown", result[0]["size"]["basis"])
+        self.assertIn("parameter count not established", result[0]["reason"])
+
+    def test_api_only_tier_is_excluded_with_its_evidence(self):
+        result = radar.review_leads(
+            [scored("livebench", "qwen3.7-max", 73.1)], CONTRACTS
+        )
+        self.assertEqual("no-public-weights", result[0]["reason"])
+
+    def test_cap_reports_the_overflow(self):
+        leads = [scored("ocrbench-v2", f"Qwen-VL-{n}B", 60.0 + n) for n in range(1, 8)]
+        reviewed = radar.review_leads(leads, CONTRACTS)
+        over = [x for x in reviewed if x["reason"] == "over-cap"]
+        self.assertEqual(2, len(over))
+        self.assertEqual({"Qwen-VL-1B", "Qwen-VL-2B"}, {x["family"] for x in over})
+
+    def test_stale_comparator_falls_back_to_the_floor(self):
+        contracts = {
+            "terra": {
+                "residentBudgetMiB": 15360,
+                "targets": {"code": alias_target("coding", "org/new-incumbent:Q4")},
+            }
+        }
+        result = shortlisted(
+            [
+                scored("swe-bench-verified", "Qwen3-Coder-30B-A3B-Instruct", 60.4),
+                scored("swe-bench-verified", "Qwen-Example-Coder-14B", 20.0),
+            ],
+            contracts,
+        )
+        # With no trustworthy bar the source floor (10) applies, so both stay.
+        self.assertEqual(2, len(result))
+        self.assertIn(
+            "now serves org/new-incumbent",
+            result[0]["aliases"][0]["comparator"]["note"],
+        )
+
+    def test_name_size_distinguishes_active_and_expert_counts(self):
+        cases = {
+            "qwen3.6-27b": 27.0,
+            "Qwen3-Coder-480B-A35B-Instruct": 480.0,
+            "Kimi-VL-A3-16B": 16.0,
+            "Llama-4-Scout-17B-16E-Instruct": None,
+            "glm-5.2": None,
+        }
+        for name, total in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(total, radar.name_size(name))
+
+    def test_policy_family_patterns_are_valid_and_cited(self):
+        for entry in radar.POLICY["families"]:
+            with self.subTest(match=entry["match"]):
+                re.compile(entry["match"])
+                self.assertTrue(entry["evidence"])
+                self.assertTrue(
+                    entry.get("totalParamsB") or entry.get("openWeights") is False
+                )
+
+    def test_policy_covers_every_fleet_alias(self):
+        """Every alias has a comparator or recorded absence for each source of its role.
+
+        The flake check passes the real `myLlamaCpp.evalTargets` exports; a run
+        without them checks the fixture contract instead.
+        """
+        path = os.environ.get("LLM_RADAR_FLEET_TARGETS")
+        contracts = json.loads(Path(path).read_text()) if path else CONTRACTS
+        self.assertTrue(contracts)
+        for host, contract in contracts.items():
+            for alias, target in contract["targets"].items():
+                entry = radar.POLICY["comparators"].get(host, {}).get(alias)
+                with self.subTest(host=host, alias=alias):
+                    self.assertIsNotNone(entry, "no comparator policy for this alias")
+                    self.assertEqual(target["incumbent"], entry["incumbent"])
+                    sources = {
+                        s
+                        for s, p in radar.SOURCE_POLICIES.items()
+                        if p["role"] == target["role"]
+                    }
+                    self.assertEqual(sources, set(entry["sources"]))
+                    for rule in entry["sources"].values():
+                        self.assertTrue(
+                            rule.get("absent") or (rule["rows"] and rule["note"])
+                        )
+
+
+class FitClassifierTest(unittest.TestCase):
+    def assess(self, config, gib, host="terra", alias="text", target=TARGET):
+        budget = CONTRACTS[host]["residentBudgetMiB"]
+        return radar.assess(
+            {"config": config, "weightBytes": int(gib * 1024**3)},
+            host,
+            alias,
+            target,
+            budget,
+        )
+
+    def test_dense_qwen3_with_a_null_sliding_window_gets_a_standard_estimate(self):
+        result = self.assess(
+            QWEN3_8B, 4.7, "amos1", target=TARGET | {"contextTokens": 16384}
+        )
+        # 36 x 8 x 128 x (1 + 1) bytes/token at q8_0.
+        self.assertEqual(73728, result["bytesPerToken"])
+        self.assertEqual("draft", result["disposition"])
+        # Regression: the estimate is compared in bytes, not against MiB.
+        self.assertLess(result["estimatedResidentMiB"], 7680)
+
+    def test_standard_kv_estimate_over_budget_is_rejected(self):
+        result = self.assess(QWEN3_8B, 4.7, "amos1", target=TARGET)
+        self.assertEqual("reject", result["disposition"])
+        self.assertIn("standard estimate", result["reason"])
+
+    def test_dense_weights_over_budget_reject_whatever_the_attention(self):
+        result = self.assess(QWEN36_27B, 12.65, "amos1")
+        self.assertEqual("reject", result["disposition"])
+        self.assertIn("dense weights", result["reason"])
+
+    def test_gpt_oss_20b_is_retained_for_review(self):
+        result = self.assess(GPT_OSS_20B, 11.3)
+        self.assertEqual("manual-review", result["disposition"])
+
+    def test_qwen3_coder_30b_beyond_the_card_is_retained_for_review(self):
+        result = self.assess(QWEN3_CODER_30B, 16.5, alias="code")
+        self.assertEqual("manual-review", result["disposition"])
+        self.assertIn("offload plan", result["reason"])
+
+    def test_hybrid_linear_attention_in_a_nested_config_needs_review(self):
+        result = self.assess(QWEN36_27B, 12.65)
+        self.assertEqual("manual-review", result["disposition"])
+        self.assertIn("hybrid", result["reason"])
+
+    def test_nested_vision_text_config_is_sized(self):
+        result = self.assess(
+            QWEN3_VL_8B, 4.7, alias="vision", target=TARGET | {"contextTokens": 98304}
+        )
+        self.assertEqual(73728, result["bytesPerToken"])
+        self.assertEqual("draft", result["disposition"])
+
+    def test_latent_attention_and_unfamiliar_types_need_review(self):
+        self.assertIn("latent", radar.attention_needs_review(DEEPSEEK_V3))
+        self.assertIn(
+            "unfamiliar architecture 'newarch'",
+            radar.attention_needs_review(QWEN3_8B | {"model_type": "newarch"}),
+        )
+
+
+class EndToEndDryRunTest(unittest.TestCase):
+    """A shortlisted lead through evidence, fit, drafting and ledger replay."""
+
+    def run_radar(self, tmp, candidates, ledger=None):
+        targets = []
+        for host, contract in CONTRACTS.items():
+            path = tmp / f"{host}.json"
+            path.write_text(json.dumps(contract))
+            targets.append(path)
+        cand = tmp / "candidates.json"
+        cand.write_text(json.dumps(candidates))
+        tree = [
+            {"type": "file", "path": "Qwen3.6-27B-Q3_K_M.gguf", "size": 13586217184},
+            {"type": "file", "path": "Qwen3.6-27B-IQ4_XS.gguf", "size": 15440005344},
+        ]
+
+        def fetch_json(url):
+            return QWEN36_27B if url.endswith("config.json") else tree
+
+        with patch.object(radar, "fetch_json", side_effect=fetch_json):
+            return radar.radar(targets, cand, "unused/repo", True, ledger)
+
+    def candidate(self, artifact="Qwen3.6-27B-Q3_K_M.gguf"):
+        lead = shortlisted([scored("livebench", "qwen3.6-27b", 64.03)])[0]
+        return lead | {
+            "revision": "main",
+            "roles": ["generalist"],
+            "primaryRepo": "Qwen/Qwen3.6-27B",
+            "artifactRepo": "unsloth/Qwen3.6-27B-GGUF",
+            "artifactFiles": [artifact],
+        }
+
+    def test_replay_makes_no_duplicate_and_a_new_quant_is_reconsidered(self):
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            excluded = radar.review_leads(
+                [scored("livebench", "glm-5.2", 73.18)], CONTRACTS
+            )
+            first = self.run_radar(tmp, [self.candidate(), self.candidate(), *excluded])
+            self.assertEqual(
+                [("terra", "text", "manual-review")],
+                [
+                    (
+                        d["result"]["host"],
+                        d["result"]["alias"],
+                        d["result"]["disposition"],
+                    )
+                    for d in first["drafts"]
+                ],
+            )
+            self.assertEqual(
+                [("amos1", "text")],
+                [(r["host"], r["alias"]) for r in first["rejected"]],
+            )
+            # The same lead twice in one run drafts once.
+            self.assertEqual(1, len(first["duplicates"]))
+            self.assertEqual("outside-envelope", first["excluded"][0]["reason"])
+
+            ledger = tmp / "ledger.json"
+            ledger.write_text(
+                json.dumps([{"body": d["body"]} for d in first["drafts"]])
+            )
+            replay = self.run_radar(tmp, [self.candidate()], ledger)
+            self.assertEqual([], replay["drafts"])
+            self.assertEqual(1, len(replay["duplicates"]))
+
+            # IQ4_XS: 14.4 GiB of dense weights + 1 GiB reserve > terra's 15 GiB.
+            requant = self.run_radar(
+                tmp, [self.candidate("Qwen3.6-27B-IQ4_XS.gguf")], ledger
+            )
+            self.assertEqual([], requant["drafts"])
+            self.assertEqual(
+                {"terra", "amos1"}, {r["host"] for r in requant["rejected"]}
+            )
 
 
 if __name__ == "__main__":

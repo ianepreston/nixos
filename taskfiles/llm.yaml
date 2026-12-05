@@ -30,9 +30,11 @@ tasks:
         set -euo pipefail
         radar_dir="${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-radar"
         mkdir -p "$radar_dir"
-        python3 scripts/llm-radar.py collect >"$radar_dir/leads.json"
         nix eval --json .#nixosConfigurations.terra.config.myLlamaCpp.evalTargets >"$radar_dir/terra.json"
         nix eval --json .#nixosConfigurations.amos1.config.myLlamaCpp.evalTargets >"$radar_dir/amos1.json"
+        python3 scripts/llm-radar.py collect \
+          --target "$radar_dir/terra.json" \
+          --target "$radar_dir/amos1.json" >"$radar_dir/leads.json"
         candidates="{{.CANDIDATES}}"
         [ -n "$candidates" ] || candidates="$radar_dir/leads.json"
         python3 scripts/llm-radar.py radar \
