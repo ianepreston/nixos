@@ -2,6 +2,7 @@
 # Reach HOST's llama-server and run `llm-eval.py <args>` against it (#555).
 #
 #   scripts/llm-eval-connect.sh <host> <llm-eval.py subcommand> [args...]
+#   scripts/llm-eval-connect.sh <host> -- <command> [args...]
 #
 # Shared by `task llm:eval`, `task llm:gate`, `task llm:agent-eval` and
 # `task llm:pairwise`; the last two set LLM_EVAL_SCRIPT to
@@ -14,6 +15,11 @@
 #
 # Sets LLM_EVAL_SSH=<host> when the host is remote, so `gate` runs its
 # nvidia-smi/ps probes over the same master instead of locally.
+#
+# The `--` form runs any command with the connection open instead, for a
+# runner that isn't ours (`task llm:wealthfolio-eval`, #982): the endpoint is
+# in LLM_EVAL_ENDPOINT and the key in LLAMA_API_KEY. It runs as a child, not
+# exec'd, so the trap still removes the forward.
 set -euo pipefail
 
 host=$1
@@ -39,6 +45,12 @@ else
   export LLM_EVAL_SSH=$host
 fi
 export LLAMA_API_KEY
+
+if [ "${1:-}" = -- ]; then
+  shift
+  LLM_EVAL_ENDPOINT=$endpoint "$@"
+  exit
+fi
 
 nix shell --inputs-from . nixpkgs#python3 -c \
   python3 "${LLM_EVAL_SCRIPT:-scripts/llm-eval.py}" "$@" --endpoint "$endpoint" --host "$host"

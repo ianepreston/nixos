@@ -1,0 +1,28 @@
+--- a/crates/ai/src/live_evals/runner.rs
++++ b/crates/ai/src/live_evals/runner.rs
+@@ -136,13 +136,24 @@
+             }
+         });
+
++        // Local patch (ianepreston/nixos#982): the capability overrides the
++        // app saves when a user ticks a custom model's capabilities, as JSON
++        // (`{"tools":true}`). Without it an OpenAI-compatible model the
++        // catalog doesn't list runs with no tools.
++        let listed_capabilities = var("WF_EVAL_CAPABILITIES")
++            .map(|json| {
++                serde_json::from_str(&json)
++                    .map_err(|e| format!("WF_EVAL_CAPABILITIES must be capability JSON: {e}"))
++            })
++            .transpose()?;
++
+         Ok(Self {
+             provider,
+             model,
+             provider_url,
+             thinking,
+             titles,
+-            listed_capabilities: None,
++            listed_capabilities,
+             judge: JudgeConfig {
+                 provider: judge_provider,
+                 model: judge_model,
