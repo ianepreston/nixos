@@ -76,6 +76,12 @@ A [secrets] table grants named secrets from this workstation's catalog (see
 variables; nothing during provisioning or startup scripts has them. A secret
 grants no network reach: its service still needs a network grant.
 
+An [ssh] table grants named read-only observation targets from this
+workstation's catalog (see `sandbox plan`). Each shell or exec session then
+receives a fresh one-hour SSH certificate per target, and the VM gets an exact
+address-and-port network exception for each; `ssh <target> units` lists what
+the target publishes. The guest can never mint or renew a certificate.
+
 The default storage.nix_store = "instance" keeps /nix only for the lifetime of
 one VM. storage.nix_store = "persistent" keeps a separate 50 GiB Lima disk
 for this project and network mode; inspect it with `sandbox cache status` and
@@ -244,8 +250,78 @@ session_secret_summary() {
   jq -r '.secrets // [] | map("\(.name) (\(.env))") | join(", ")' <<<"$policy_json"
 }
 
+# --- SSH observation certificates ([ssh]) ------------------------------------
+#
+# Named read-only targets from coding-sandbox.nix's catalog, each a target
+# host's published manifest (modules/system/sandbox-observe.nix). Before each
+# shell/exec the launcher generates a fresh Ed25519 key per granted target
+# and signs it with the sandbox user CA: that target's principal only, one
+# hour, a random serial, and no permissions (no pty, forwarding or user rc).
+# The key and certificate cross into the guest the way the other session
+# credentials do; the CA never leaves this host.
+
+ssh_grants_declared() {
+  jq -e '(.ssh // []) | length > 0' <<<"$policy_json" >/dev/null
+}
+
+ssh_catalog_names() {
+  if [[ -n "${SANDBOX_SSH_CATALOG:-}" ]]; then
+    jq -r 'keys | join(", ") | if . == "" then "none" else . end' "$SANDBOX_SSH_CATALOG"
+  else
+    printf 'none'
+  fi
+}
+
+# Prints why this host cannot sign certificates, returning non-zero; prints
+# a short description when it can.
+ssh_signer_status() {
+  if [[ -z "${SANDBOX_SSH_CA_KEY_FILE:-}" ]]; then
+    printf 'this host does not provision the sandbox SSH user CA (NixOS workstations with sops only)'
+    return 1
+  fi
+  if [[ ! -r "$SANDBOX_SSH_CA_KEY_FILE" ]]; then
+    printf 'SSH user CA not readable at %s; apply the Home Manager configuration' "$SANDBOX_SSH_CA_KEY_FILE"
+    return 1
+  fi
+  printf 'sandbox SSH user CA is provisioned'
+}
+
+# "amos1-observe, ..." — shared by the confirmation and session notices.
+ssh_grant_summary() {
+  jq -r '.ssh // [] | map(.name) | join(", ")' <<<"$policy_json"
+}
+
+# Sets ssh_issue_dir to a private host directory holding, per granted target,
+# <target> (private key) and <target>-cert.pub, and ssh_issued to one
+# "target serial validity" line each.
+issue_ssh_certificates() {
+  local status name principal serial validity
+  status=$(ssh_signer_status) || die "$status, but $(jq -r '.config_path' <<<"$policy_json") declares [ssh]"
+  ssh_issue_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/coding-sandbox-ssh.XXXXXXXX")
+  chmod 0700 "$ssh_issue_dir"
+  ssh_issued=''
+  while IFS=$'\t' read -r name principal; do
+    serial=$(($(od -An -N8 -tu8 /dev/urandom | tr -d ' ') & 0x7fffffffffffffff))
+    ssh-keygen -q -t ed25519 -N '' -C '' -f "$ssh_issue_dir/$name" </dev/null ||
+      die "cannot generate an SSH key for $name"
+    # -V spans one hour in total, starting 5 minutes back for clock skew.
+    ssh-keygen -q -s "$SANDBOX_SSH_CA_KEY_FILE" -I "coding-sandbox:$instance:$name" \
+      -n "$principal" -V -5m:+55m -z "$serial" -O clear "$ssh_issue_dir/$name.pub" </dev/null ||
+      die "cannot sign an SSH certificate for $name"
+    validity=$(ssh-keygen -L -f "$ssh_issue_dir/$name-cert.pub" | sed -n 's/^[[:space:]]*Valid: //p')
+    ssh_issued+="sandbox: SSH certificate for $name: serial $serial, valid $validity"$'\n'
+  done < <(jq -r '.ssh // [] | .[] | [.name, .principal] | @tsv' <<<"$policy_json")
+}
+
+remove_ssh_issue_dir() {
+  [[ -n "${ssh_issue_dir:-}" ]] || return 0
+  rm -rf -- "$ssh_issue_dir"
+}
+
 # The NUL-delimited NAME, VALUE stream the guest stages. Values pass only
-# through builtins (printf, $(<file)), never a process argument.
+# through builtins (printf, $(<file)), never a process argument. An
+# `ssh/<file>` name is an SSH credential file rather than an environment
+# variable.
 session_credentials_stream() {
   local name env file
   if [[ -n "${github_token:-}" ]]; then
@@ -255,13 +331,23 @@ session_credentials_stream() {
     file=$(session_secret_file "$name")
     printf '%s\0%s\0' "$env" "$(<"$file")"
   done < <(jq -r '.secrets // [] | .[] | [.name, .env] | @tsv' <<<"$policy_json")
+  if [[ -n "${ssh_issue_dir:-}" ]]; then
+    while IFS= read -r name; do
+      # $(<file) drops the trailing newline that OpenSSH needs at the end
+      # of a private key, so add it back.
+      printf '%s\0%s\n\0' "ssh/$name" "$(<"$ssh_issue_dir/$name")"
+      printf '%s\0%s\n\0' "ssh/$name-cert.pub" "$(<"$ssh_issue_dir/$name-cert.pub")"
+    done < <(jq -r '.ssh // [] | .[].name' <<<"$policy_json")
+  fi
 }
 
 # Writes each credential as one file named for its environment variable in a
 # fresh 0700 tmpfs directory owned by agent, over stdin, and sets
 # session_stage to its path. The session deletes it before running anything
 # else; the launcher deletes it again afterwards in case the session never
-# started.
+# started. SSH key and certificate files go to the sibling "$stage.ssh"
+# instead, which outlives the prelude because ssh reads them for the whole
+# session; the launcher deletes it when the session ends.
 stage_session_credentials() {
   # The command below is evaluated by the guest shell, not this launcher.
   # shellcheck disable=SC2016
@@ -270,20 +356,27 @@ stage_session_credentials() {
       umask 077
       stage=$(mktemp -d "$1/coding-sandbox-session.XXXXXXXX")
       while IFS= read -r -d "" name && IFS= read -r -d "" value; do
-        [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { rm -rf -- "$stage"; exit 1; }
+        if [[ "$name" =~ ^ssh/([a-z0-9][a-z0-9-]*(-cert\.pub)?)$ ]]; then
+          [[ -d "$stage.ssh" ]] || mkdir -m 0700 -- "$stage.ssh" || { rm -rf -- "$stage"; exit 1; }
+          printf "%s" "$value" >"$stage.ssh/${BASH_REMATCH[1]}"
+          continue
+        fi
+        [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { rm -rf -- "$stage" "$stage.ssh"; exit 1; }
         printf "%s" "$value" >"$stage/$name"
       done
       printf "%s\n" "$stage"' \
     sandbox-session-stage /dev/shm) || die 'could not stage the session credentials in the guest'
   unset github_token
+  remove_ssh_issue_dir
   [[ "$session_stage" =~ ^/dev/shm/coding-sandbox-session\.[A-Za-z0-9]{8}$ ]] ||
     die 'could not stage the session credentials in the guest'
 }
 
 remove_session_stage() {
+  remove_ssh_issue_dir
   [[ -n "${session_stage:-}" ]] || return 0
   limactl shell --workdir "$transport_workdir" "$instance" sudo -H -u agent -- \
-    rm -rf -- "$session_stage" >/dev/null 2>&1 || true
+    rm -rf -- "$session_stage" "$session_stage.ssh" >/dev/null 2>&1 || true
 }
 
 # Guest-side prelude shared by shell and exec. "$2" is the staged credential
@@ -294,6 +387,11 @@ remove_session_stage() {
 # shellcheck disable=SC2016
 session_prelude='
 if [[ -n "$2" ]]; then
+  # The guest ssh_config (/etc/ssh/ssh_config.d/50-coding-sandbox.conf)
+  # names the key and certificate of each target beneath this directory.
+  if [[ -d "$2.ssh" ]]; then
+    export SANDBOX_SSH_DIR="$2.ssh"
+  fi
   github_credential=false
   [[ -f "$2/GH_TOKEN" ]] && github_credential=true
   for credential in "$2"/*; do
@@ -511,6 +609,12 @@ doctor() {
       printf '  INFO  Session secret %s unavailable: %s.\n' "$name" "$result"
     fi
   done < <(if [[ -n "${SANDBOX_SECRET_CATALOG:-}" ]]; then jq -r 'keys[]' "$SANDBOX_SECRET_CATALOG"; fi)
+  # Optional as well: only a policy with [ssh] needs the certificate signer.
+  if result=$(ssh_signer_status); then
+    printf '  PASS  SSH observation targets: %s.\n' "$(ssh_catalog_names)"
+  else
+    printf '  INFO  [ssh] grants unavailable: %s.\n' "$result"
+  fi
 
   printf '\n'
   if ((failures)); then
@@ -570,6 +674,7 @@ EOF
 
   show_github_grant
   show_session_secrets
+  show_ssh_grants
   show_callbacks
 
   case "$nix_store_mode" in
@@ -675,6 +780,9 @@ EOF
     else
       jq -r '.internal_cidrs[] | "    CIDR: \(.)"' <<<"$policy_json"
     fi
+    if ssh_grants_declared; then
+      jq -r '.ssh[] | "    SSH: \(.address) TCP port \(.port) only (\(.name))"' <<<"$policy_json"
+    fi
     cat <<'EOF'
 
   Lima infrastructure: DHCP only; DNS only to the discovered NAT resolver(s) on
@@ -687,12 +795,13 @@ EOF
     jq -r '.strict_domains[] | "    \(.name) -> \(.addresses | join(", "))"' <<<"$policy_json"
   fi
 
-  if github_grant_declared || secrets_declared; then
+  if github_grant_declared || secrets_declared || ssh_grants_declared; then
     cat <<'EOF'
 
 No SSH agent, host credential file, or directory outside the declared mounts is
 available in the VM. The only credentials are the session grants above, held
-in the environment of each shell/exec process. Git mount worktrees are
+by each shell/exec process (SSH certificates in a session-private tmpfs
+directory, deleted when the session ends). Git mount worktrees are
 retained under the launcher-owned directory above after VM deletion so
 uncommitted guest work is never discarded.
 EOF
@@ -737,6 +846,27 @@ show_session_secrets() {
     ' <<<"$policy_json"
     status=$(session_secret_status "$name") || printf '      host: NOT READY: %s\n' "$status"
   done < <(jq -r '.secrets[].name' <<<"$policy_json")
+}
+
+show_ssh_grants() {
+  if ! ssh_grants_declared; then
+    printf '%s\n' '  SSH observation: none'
+    return
+  fi
+  local status
+  printf '%s\n' '  SSH observation (read-only; a fresh certificate for each shell/exec session):'
+  jq -r '.ssh[] |
+    "    \(.name):",
+    "      endpoint: \(.address) port \(.port)\(if .host != "" then " (host \(.host))" else "" end)",
+    "      host key: \(.host_key_fingerprint) (pinned; strict checking)",
+    "      account: \(.account), certificate principal: \(.principal)",
+    "      commands: \(.capability) units | status <unit> | logs <unit> [--since <N>s|m|h] [--lines <N>]",
+    "      published units: \(if (.units | length) == 0 then "none" else (.units | join(", ")) end)",
+    "      network: exactly \(.address) TCP port \(.port)"' <<<"$policy_json"
+  printf '%s\n' \
+    '    certificate: one hour (5 minutes back for clock skew), random serial, no pty or forwarding' \
+    '    renewal: none in the guest; re-enter through sandbox shell/exec'
+  status=$(ssh_signer_status) || printf '    host: NOT READY: %s\n' "$status"
 }
 
 show_callbacks() {
@@ -1006,8 +1136,58 @@ policy_nft_set() {
   ' <<<"$policy_json"
 }
 
+# [ssh] grants: a root-owned client configuration and pinned known_hosts, so
+# `ssh <target> ...` works in any agent session that holds a certificate.
+# Nothing here is secret. Each value comes from this workstation's catalog,
+# validated by the policy helper; the per-session key and certificate are
+# found through SANDBOX_SSH_DIR, which only a granted session sets.
+append_ssh_client_provision() {
+  ssh_grants_declared || return 0
+  local client_config known_hosts
+  # Literal ${SANDBOX_SSH_DIR}: ssh expands it per connection.
+  # shellcheck disable=SC2016
+  client_config=$(jq -r '.ssh[] |
+    "Host \(.name)",
+    "  HostName \(.address)",
+    "  Port \(.port)",
+    "  User \(.account)",
+    "  HostKeyAlias \(.name)",
+    "  IdentityFile ${SANDBOX_SSH_DIR}/\(.name)",
+    "  CertificateFile ${SANDBOX_SSH_DIR}/\(.name)-cert.pub",
+    "  IdentitiesOnly yes",
+    "  IdentityAgent none",
+    "  UserKnownHostsFile /etc/ssh/coding-sandbox-known-hosts",
+    "  GlobalKnownHostsFile /dev/null",
+    "  StrictHostKeyChecking yes",
+    "  UpdateHostKeys no",
+    "  CheckHostIP no",
+    "  ForwardAgent no",
+    "  ForwardX11 no",
+    "  ClearAllForwardings yes",
+    "  RequestTTY no",
+    "  ControlMaster no",
+    "  ControlPath none",
+    "  BatchMode yes"' <<<"$policy_json" | sed 's/^/    /')
+  known_hosts=$(jq -r '.ssh[] | "\(.name) \(.host_key)"' <<<"$policy_json" | sed 's/^/    /')
+  cat >>"$template" <<YAML
+- mode: system
+  script: |
+    #!/bin/bash
+    set -euxo pipefail
+    install -d -m 0755 /etc/ssh/ssh_config.d
+    cat >/etc/ssh/ssh_config.d/50-coding-sandbox.conf <<'SSH_CONFIG'
+$client_config
+    SSH_CONFIG
+    cat >/etc/ssh/coding-sandbox-known-hosts <<'KNOWN_HOSTS'
+$known_hosts
+    KNOWN_HOSTS
+    chmod 0644 /etc/ssh/ssh_config.d/50-coding-sandbox.conf /etc/ssh/coding-sandbox-known-hosts
+YAML
+}
+
 append_profile_provision() {
   local use_proxy="$1" profile_state environment_exports
+  append_ssh_client_provision
   profile_state=$(jq -c '{ profile, startup, environment }' <<<"$policy_json")
   environment_exports=$(jq -r '.environment | to_entries[] | "export \(.key)=\(.value | @sh)"' <<<"$policy_json")
   {
@@ -1169,9 +1349,11 @@ YAML
 }
 
 append_protected_provision() {
-  local mode="$1" packages strict_domains strict_hosts granted_v4 granted_v6 strict_v4 strict_v6 use_proxy=false
+  local mode="$1" packages strict_domains strict_hosts granted_v4 granted_v6 strict_v4 strict_v6 ssh_v4 ssh_v6 use_proxy=false
   granted_v4=$(policy_nft_set grants_v4)
   granted_v6=$(policy_nft_set grants_v6)
+  ssh_v4=$(policy_nft_set ssh_endpoints_v4)
+  ssh_v6=$(policy_nft_set ssh_endpoints_v6)
   strict_v4=$(policy_nft_set strict_v4)
   strict_v6=$(policy_nft_set strict_v6)
   packages='ca-certificates curl git jq nftables unzip'
@@ -1332,6 +1514,15 @@ YAML
         flags interval
         $granted_v6
       }
+      # [ssh] grants: one exact address and TCP port per target.
+      set ssh_v4 {
+        type ipv4_addr . inet_service
+        $ssh_v4
+      }
+      set ssh_v6 {
+        type ipv6_addr . inet_service
+        $ssh_v6
+      }
       set strict_v4 {
         type ipv4_addr
         flags interval
@@ -1361,6 +1552,8 @@ YAML
         ip6 daddr ff02::1:2 udp sport 546 udp dport 547 accept
         ip daddr @granted_v4 accept
         ip6 daddr @granted_v6 accept
+        ip daddr . tcp dport @ssh_v4 accept
+        ip6 daddr . tcp dport @ssh_v6 accept
         ip daddr @protected_v4 drop
         ip6 daddr @protected_v6 drop
         ip daddr 224.0.0.0/4 drop
@@ -1518,6 +1711,15 @@ EOF
     printf '\nSession secrets: every shell/exec session receives %s.\nCode in the guest can read and copy them; rotate a secret to revoke it.\n' \
       "$(session_secret_summary)"
   fi
+  if ssh_grants_declared; then
+    if github_grant_declared || secrets_declared; then
+      confirmation+=' AND SSH'
+    else
+      confirmation+=' WITH SSH'
+    fi
+    printf '\nSSH observation: every shell/exec session receives a one-hour certificate for\n%s (read-only status and bounded logs of published units).\nCode in the guest can copy it; the target accepts it only until it expires.\n' \
+      "$(ssh_grant_summary)"
+  fi
 
   show_previous_policy_changes
 
@@ -1534,7 +1736,8 @@ EOF
 policy_contract='
   del(.strict_domains, .strict_v4, .strict_v6, .guest_pins)
   | if .profile.bundles then .profile.bundles |= map(del(.packages)) else . end
-  | if .secrets then .secrets |= map({ name, env }) else . end'
+  | if .secrets then .secrets |= map({ name, env }) else . end
+  | if .ssh then .ssh |= map({ name, address, port, host_key, account, principal, capability }) else . end'
 
 # policy_contract_diff OLD NEW: one line per changed leaf of the compared
 # contract, "+ path: value", "- path: value" or "~ path: old -> new". An
@@ -1781,19 +1984,25 @@ instance_action() {
       # Every granted secret must be readable before anything is minted or
       # staged: the credential stream runs in a pipeline, where a failure
       # could not stop the launcher.
-      local with_github=false with_secrets=false
+      local with_github=false with_secrets=false with_ssh=false
       github_grant_declared && with_github=true
       secrets_declared && with_secrets=true
+      ssh_grants_declared && with_ssh=true
       if "$with_secrets"; then
         check_session_secrets
+      fi
+      if "$with_ssh" || "$with_github" || "$with_secrets"; then
+        # Before issuing or staging, so an interrupt or failure after a key
+        # exists on this host or in the guest still removes it.
+        trap remove_session_stage EXIT
+      fi
+      if "$with_ssh"; then
+        issue_ssh_certificates
       fi
       if "$with_github"; then
         mint_github_token
       fi
-      if "$with_github" || "$with_secrets"; then
-        # Before staging, so an interrupt or failure after the guest has
-        # written a credential still removes it.
-        trap remove_session_stage EXIT
+      if "$with_github" || "$with_secrets" || "$with_ssh"; then
         stage_session_credentials
       fi
       if "$with_github"; then
@@ -1802,6 +2011,11 @@ instance_action() {
       fi
       if "$with_secrets"; then
         printf 'sandbox: session secrets: %s\n' "$(session_secret_summary)" >&2
+      fi
+      if "$with_ssh"; then
+        printf '%s' "$ssh_issued" >&2
+        printf 'sandbox: try "ssh %s units"; re-enter through sandbox %s for a fresh certificate\n' \
+          "$(jq -r '.ssh[0].name' <<<"$policy_json")" "$action" >&2
       fi
       ;;
   esac

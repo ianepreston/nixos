@@ -28,6 +28,23 @@
       example = [ "podman-example" ];
     };
 
+    sandboxInspectableUnits = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9@:._-]*\\.(service|timer)");
+      default = [ ];
+      description = ''
+        Exact systemd unit names (with their `.service` or `.timer`
+        suffix) whose status and bounded journal a coding sandbox with
+        this host's SSH observation grant may read
+        (modules/system/sandbox-observe.nix, #782). The module that owns a
+        unit contributes it, and doing so is a deliberate decision that the
+        unit's logs are fit for an untrusted sandbox to read. A unit
+        nobody lists stays withheld. This is not
+        `monitoredSystemdUnits`: those are collector regular expressions,
+        while these are literal command authorizations.
+      '';
+      example = [ "nixos-upgrade.service" ];
+    };
+
     metricRuleGroups = lib.mkOption {
       type = lib.types.attrsOf (
         lib.types.submodule {

@@ -8,6 +8,7 @@ standard library plus Git: a project-owned TOML file is data, never shell input.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import ipaddress
 import json
@@ -70,9 +71,24 @@ GITHUB_RESERVED_ENVIRONMENT = (
 )
 
 
+# The session prelude exports the staged SSH credential directory under this
+# name; a project literal or a session secret of the same name would
+# redirect every granted target's identity.
+SSH_RESERVED_ENVIRONMENT = ("SANDBOX_SSH_DIR",)
+SSH_TARGET_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+SSH_ACCOUNT_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
+SSH_HOST_KEY_RE = re.compile(r"ssh-ed25519 ([A-Za-z0-9+/]+={0,2})\Z")
+SSH_UNIT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9@:._-]*\.(?:service|timer)\Z")
+SSH_CAPABILITIES = ("observe",)
+
+
 def credential_reserved(name: str) -> bool:
-    """Names a session secret may never set: the GitHub credential's."""
-    return name in GITHUB_RESERVED_ENVIRONMENT or name.startswith("GIT_CONFIG")
+    """Names a session secret may never set: the session credentials'."""
+    return (
+        name in GITHUB_RESERVED_ENVIRONMENT
+        or name.startswith("GIT_CONFIG")
+        or name in SSH_RESERVED_ENVIRONMENT
+    )
 
 
 class PolicyError(Exception):
@@ -543,6 +559,113 @@ def parse_secrets(value: Any, catalog: dict[str, Any]) -> list[dict[str, Any]] |
     return resolved or None
 
 
+def load_ssh_catalog(path: str | None) -> dict[str, Any]:
+    """Read the workstation's SSH observation targets (coding-sandbox.nix).
+
+    Each entry is a target host's published manifest
+    (modules/system/sandbox-observe.nix): public facts only.
+    """
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as catalog_file:
+            catalog = json.load(catalog_file)
+    except (OSError, json.JSONDecodeError) as error:
+        fail(f"cannot read SSH target catalog {path}: {error}")
+    if not isinstance(catalog, dict):
+        fail(f"SSH target catalog {path} must be an object")
+    return catalog
+
+
+def host_key_fingerprint(host_key: str) -> str:
+    """OpenSSH's SHA256 fingerprint of a public key line."""
+    blob = base64.b64decode(host_key.split()[1], validate=True)
+    digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+    return f"SHA256:{digest}"
+
+
+def ssh_target(name: str, entry: Any) -> dict[str, Any]:
+    """Validate one trusted catalog entry before it reaches the template."""
+
+    def bad(detail: str) -> None:
+        fail(f"SSH target catalog entry {name!r} {detail}")
+
+    if not isinstance(entry, dict):
+        bad("must be an object")
+    if entry.get("name") != name or not SSH_TARGET_RE.fullmatch(name):
+        bad("has an invalid name")
+    try:
+        address = ipaddress.ip_address(entry.get("address"))
+    except ValueError:
+        bad("has no literal IP address")
+    if not is_protected(address):
+        bad(f"address {address} is not in a protected range")
+    port = entry.get("port")
+    if type(port) is not int or not 1 <= port <= 65535:
+        bad("has an invalid port")
+    host_key = entry.get("host_key")
+    if not isinstance(host_key, str) or not SSH_HOST_KEY_RE.fullmatch(host_key):
+        bad("needs an Ed25519 host key without a comment")
+    for field in ("account", "principal"):
+        value = entry.get(field)
+        if not isinstance(value, str) or not (
+            SSH_ACCOUNT_RE if field == "account" else SSH_TARGET_RE
+        ).fullmatch(value):
+            bad(f"has an invalid {field}")
+    if entry.get("capability") not in SSH_CAPABILITIES:
+        bad("has an unsupported capability")
+    units = entry.get("units", [])
+    if not isinstance(units, list) or not all(
+        isinstance(unit, str) and SSH_UNIT_RE.fullmatch(unit) for unit in units
+    ):
+        bad("has an invalid unit list")
+    return {
+        "name": name,
+        "host": str(entry.get("host", "")),
+        "address": str(address),
+        "port": port,
+        "host_key": host_key,
+        "host_key_fingerprint": host_key_fingerprint(host_key),
+        "account": entry["account"],
+        "principal": entry["principal"],
+        "capability": entry["capability"],
+        "units": units,
+    }
+
+
+def parse_ssh(value: Any, catalog: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Resolve project-selected SSH grants to this workstation's targets.
+
+    A name is the whole interface: the worktree can never supply a host,
+    address, port, account, principal, host key or command set.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        fail("ssh must be a table")
+    unknown = set(value) - {"grants"}
+    if unknown:
+        fail(f"unknown ssh key(s): {', '.join(sorted(unknown))}")
+    grants = value.get("grants", [])
+    if not isinstance(grants, list):
+        fail("ssh.grants must be an array of target names")
+    resolved: list[dict[str, Any]] = []
+    for index, name in enumerate(grants):
+        field = f"ssh.grants[{index}]"
+        if not isinstance(name, str):
+            fail(f"{field} must be a target name string")
+        if name not in catalog:
+            fail(
+                f"{field} {name!r} is not an SSH target on this host"
+                f" (available: {', '.join(sorted(catalog)) or 'none'})"
+            )
+        if any(entry["name"] == name for entry in resolved):
+            fail(f"{field} {name!r} duplicates another SSH grant")
+        resolved.append(ssh_target(name, catalog[name]))
+    # An empty table grants nothing; record it as undeclared.
+    return resolved or None
+
+
 def parse_callbacks(value: Any) -> dict[str, list[list[int]]]:
     if value is None:
         return {"port_ranges": []}
@@ -581,7 +704,10 @@ def parse_callbacks(value: Any) -> dict[str, list[list[int]]]:
 
 
 def parse_config(
-    project: Path, catalog: dict[str, Any], secret_catalog: dict[str, Any]
+    project: Path,
+    catalog: dict[str, Any],
+    secret_catalog: dict[str, Any],
+    ssh_catalog: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     config_path = find_config_path(project)
     if config_path is None:
@@ -599,6 +725,7 @@ def parse_config(
             "startup": [],
             "github": None,
             "secrets": None,
+            "ssh": None,
             "config_path": None,
             "config_root": project,
         }
@@ -620,6 +747,7 @@ def parse_config(
         "startup",
         "github",
         "secrets",
+        "ssh",
     }
     if unknown:
         fail(f"unknown top-level key(s): {', '.join(sorted(unknown))}")
@@ -661,6 +789,15 @@ def parse_config(
             + ", ".join(reserved)
             + " when [secrets] grants it as a session secret"
         )
+    ssh = parse_ssh(config.get("ssh"), ssh_catalog or {})
+    if ssh is not None:
+        reserved = [name for name in environment if name in SSH_RESERVED_ENVIRONMENT]
+        if reserved:
+            fail(
+                "environment must not set "
+                + ", ".join(reserved)
+                + " when [ssh] grants a session credential"
+            )
     storage = config.get("storage", {})
     if not isinstance(storage, dict):
         fail("storage must be a table")
@@ -693,6 +830,7 @@ def parse_config(
         "startup": startup,
         "github": github,
         "secrets": secrets,
+        "ssh": ssh,
         "config_path": config_path,
         "config_root": config_path.parent,
     }
@@ -739,9 +877,10 @@ def render_policy(
     catalog: dict[str, Any] | None = None,
     secret_catalog: dict[str, Any] | None = None,
     coverage: bool = False,
+    ssh_catalog: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     catalog = catalog or {"pins": None, "bundles": {}}
-    config = parse_config(project, catalog, secret_catalog or {})
+    config = parse_config(project, catalog, secret_catalog or {}, ssh_catalog or {})
     network = config["network"]
     requested_mode = network.get("mode", "public")
     if requested_mode not in {"public", "restricted", "open"}:
@@ -921,6 +1060,23 @@ def render_policy(
             }
             for secret in config["secrets"]
         ]
+    # Likewise only when declared. Each grant derives its own exact network
+    # exception: one address and one TCP port, never a CIDR, so selecting a
+    # target opens nothing else on that host or its network. The published
+    # unit list is display-only: the target enforces it, so a unit added or
+    # withheld there needs no VM recreation.
+    if config["ssh"] is not None:
+        policy["ssh"] = config["ssh"]
+        policy["ssh_endpoints_v4"] = [
+            f"{grant['address']} . {grant['port']}"
+            for grant in config["ssh"]
+            if ipaddress.ip_address(grant["address"]).version == 4
+        ]
+        policy["ssh_endpoints_v6"] = [
+            f"{grant['address']} . {grant['port']}"
+            for grant in config["ssh"]
+            if ipaddress.ip_address(grant["address"]).version == 6
+        ]
     # The guest flake's locked revisions, recorded for display. Like the
     # strict-domain addresses, they are excluded from the compared contract.
     if catalog["pins"] is not None:
@@ -945,6 +1101,7 @@ def main() -> None:
             load_catalog(os.environ.get("SANDBOX_BUNDLE_CATALOG")),
             load_secret_catalog(os.environ.get("SANDBOX_SECRET_CATALOG")),
             arguments.coverage,
+            load_ssh_catalog(os.environ.get("SANDBOX_SSH_CATALOG")),
         )
     except PolicyError as error:
         print(f"sandbox policy: {error}", file=sys.stderr)

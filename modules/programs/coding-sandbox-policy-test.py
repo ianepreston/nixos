@@ -1365,6 +1365,392 @@ esac
         ).stdout
         self.assertIn("host: NOT READY: this host does not provision it", plan)
 
+    # --- [ssh] observation grants (#782) ----------------------------------
+
+    SSH_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIJqNe/BopHpxw5OpeODXy0j8kvZ62yWTyY2wWrP4ZdF"
+
+    def ssh_catalog(self, **overrides: object) -> dict:
+        """The shape coding-sandbox.nix renders into SANDBOX_SSH_CATALOG."""
+        entry = {
+            "name": "amos1-observe",
+            "host": "amos1",
+            "address": "192.168.10.11",
+            "port": 22,
+            "host_key": self.SSH_HOST_KEY,
+            "account": "sandbox-observe",
+            "principal": "amos1-observe",
+            "capability": "observe",
+            "units": ["nixos-upgrade.service", "llama-cpp.service"],
+        }
+        entry.update(overrides)
+        return {"amos1-observe": entry}
+
+    def test_ssh_grants_resolve_only_from_the_host_catalog(self) -> None:
+        catalog = self.ssh_catalog()
+        root = self.config('[ssh]\ngrants = ["amos1-observe"]\n')
+        policy = POLICY.render_policy(root, None, None, None, False, catalog)
+        (grant,) = policy["ssh"]
+        self.assertEqual(grant["address"], "192.168.10.11")
+        self.assertEqual(grant["account"], "sandbox-observe")
+        self.assertEqual(grant["principal"], "amos1-observe")
+        self.assertEqual(
+            grant["host_key_fingerprint"],
+            subprocess.run(
+                ["ssh-keygen", "-lf", "-"],
+                input=self.SSH_HOST_KEY + "\n",
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.split()[1],
+        )
+        # One exact address and port; no CIDR or general address grant.
+        self.assertEqual(policy["ssh_endpoints_v4"], ["192.168.10.11 . 22"])
+        self.assertEqual(policy["ssh_endpoints_v6"], [])
+        self.assertEqual(policy["grants_v4"], [])
+        self.assertEqual(policy["internal_cidrs"], [])
+
+        for text in ("", "[ssh]\n", "[ssh]\ngrants = []\n"):
+            with self.subTest(text=text):
+                policy = POLICY.render_policy(
+                    self.config(text), None, None, None, False, catalog
+                )
+                self.assertNotIn("ssh", policy)
+                self.assertNotIn("ssh_endpoints_v4", policy)
+
+        for text, message in (
+            ('[ssh]\ngrants = ["hpp-1-observe"]\n', "not an SSH target"),
+            ('[ssh]\ngrants = ["amos1-observe", "amos1-observe"]\n', "duplicates"),
+            ("[ssh]\ngrants = [1]\n", "target name string"),
+            ('[ssh]\ngrants = "amos1-observe"\n', "array of target names"),
+            ('[ssh]\nhost = "192.168.10.11"\n', "unknown ssh key"),
+            ('[ssh]\ngrants = ["amos1-observe"]\nuser = "root"\n', "unknown ssh key"),
+            (
+                '[ssh]\ngrants = ["amos1-observe"]\n\n[environment]\nSANDBOX_SSH_DIR = "/tmp/x"\n',
+                "environment must not set SANDBOX_SSH_DIR",
+            ),
+        ):
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(POLICY.PolicyError, message),
+            ):
+                POLICY.render_policy(
+                    self.config(text), None, None, None, False, catalog
+                )
+        # Without the catalog (the work Mac) no name resolves.
+        with self.assertRaisesRegex(POLICY.PolicyError, "available: none"):
+            POLICY.render_policy(root, None)
+
+        # A session secret may never claim the SSH directory variable either.
+        bad_secrets = self.secret_catalog()
+        bad_secrets["llm"]["env"] = "SANDBOX_SSH_DIR"
+        with self.assertRaisesRegex(POLICY.PolicyError, "may not set SANDBOX_SSH_DIR"):
+            POLICY.render_policy(
+                self.config('[secrets]\ngrants = ["llm"]\n'), None, None, bad_secrets
+            )
+
+        for overrides, message in (
+            ({"address": "203.0.113.5"}, "not in a protected range"),
+            ({"address": "amos1.example"}, "literal IP"),
+            ({"port": "22"}, "invalid port"),
+            ({"port": 0}, "invalid port"),
+            ({"host_key": self.SSH_HOST_KEY + " root@amos1"}, "Ed25519 host key"),
+            ({"host_key": "ssh-rsa AAAAB3"}, "Ed25519 host key"),
+            ({"account": "root; id"}, "invalid account"),
+            ({"principal": "Amos1"}, "invalid principal"),
+            ({"capability": "admin"}, "unsupported capability"),
+            ({"units": ["llama-cpp*"]}, "invalid unit list"),
+            ({"name": "other"}, "invalid name"),
+        ):
+            with (
+                self.subTest(overrides=overrides),
+                self.assertRaisesRegex(POLICY.PolicyError, message),
+            ):
+                POLICY.render_policy(
+                    root, None, None, None, False, self.ssh_catalog(**overrides)
+                )
+
+    def ssh_environment(self, base: Path, catalog: dict, **extra: str) -> dict:
+        catalog_file = base / "ssh-targets.json"
+        catalog_file.write_text(json.dumps(catalog))
+        return {
+            **os.environ,
+            "HOME": str(base),
+            "XDG_STATE_HOME": str(base / "state"),
+            "XDG_RUNTIME_DIR": str(base / "runtime"),
+            "SANDBOX_GUEST_PROFILE": "/nix/store/fixed-sandbox-profile",
+            "SANDBOX_POLICY_HELPER": str(POLICY_PATH),
+            "SANDBOX_SSH_CATALOG": str(catalog_file),
+            **QEMU_BACKEND,
+            **extra,
+        }
+
+    def test_ssh_grant_template_renders_exact_endpoint_and_pinned_client(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        project = base / "project"
+        project.mkdir()
+        environment = self.ssh_environment(base, self.ssh_catalog())
+
+        def render(command: str, *extra: str) -> str:
+            return subprocess.run(
+                ["bash", str(SANDBOX_PATH), command, *extra, str(project)],
+                check=True,
+                capture_output=True,
+                env=environment,
+                text=True,
+            ).stdout
+
+        (project / ".sandbox.toml").write_text("")
+        plain = render("template")
+        self.assertNotIn("192.168.10.11", plain)
+        self.assertNotIn("50-coding-sandbox.conf", plain)
+        self.assertIn("SSH observation: none", render("plan"))
+
+        (project / ".sandbox.toml").write_text('[ssh]\ngrants = ["amos1-observe"]\n')
+        template = render("template")
+        self.assertIn(
+            "type ipv4_addr . inet_service\n        elements = { 192.168.10.11 . 22 }",
+            template,
+        )
+        self.assertIn("ip daddr . tcp dport @ssh_v4 accept", template)
+        # The exact-endpoint accept precedes the protected drop.
+        self.assertLess(
+            template.index("ip daddr . tcp dport @ssh_v4 accept"),
+            template.index("ip daddr @protected_v4 drop"),
+        )
+        self.assertIn(
+            "    Host amos1-observe\n      HostName 192.168.10.11\n", template
+        )
+        self.assertIn("      IdentityFile ${SANDBOX_SSH_DIR}/amos1-observe\n", template)
+        self.assertIn("      StrictHostKeyChecking yes\n", template)
+        self.assertIn("      GlobalKnownHostsFile /dev/null\n", template)
+        self.assertIn(f"    amos1-observe {self.SSH_HOST_KEY}\n", template)
+        open_template = render("template", "--network", "open")
+        self.assertIn("Host amos1-observe", open_template)
+
+        plan = render("plan")
+        self.assertIn("amos1-observe:", plan)
+        self.assertIn("endpoint: 192.168.10.11 port 22 (host amos1)", plan)
+        self.assertIn("host key: SHA256:", plan)
+        self.assertIn(
+            "account: sandbox-observe, certificate principal: amos1-observe", plan
+        )
+        self.assertIn("published units: nixos-upgrade.service, llama-cpp.service", plan)
+        self.assertIn("SSH: 192.168.10.11 TCP port 22 only (amos1-observe)", plan)
+        self.assertIn("certificate: one hour", plan)
+        self.assertIn(
+            "host: NOT READY: this host does not provision the sandbox SSH user CA",
+            plan,
+        )
+
+    def test_ssh_session_certificate_is_scoped_short_and_removed(self) -> None:
+        bash = subprocess.run(
+            ["sh", "-c", "command -v bash"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        bin_dir, logs, shm, agent_home, project, runtime = (
+            base / "bin",
+            base / "logs",
+            base / "shm",
+            base / "agent",
+            base / "project",
+            base / "runtime",
+        )
+        for directory in (bin_dir, logs, shm, agent_home, project, runtime):
+            directory.mkdir()
+        (agent_home / ".config/coding-sandbox").mkdir(parents=True)
+        (agent_home / ".config/coding-sandbox/environment.sh").write_text("")
+        ca = base / "ca"
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(ca)],
+            check=True,
+        )
+        # The same limactl stand-in as the secrets test.
+        (bin_dir / "limactl").write_text(
+            f"""#!{bash}
+set -euo pipefail
+printf '%s\\n' "$*" >>"$FAKE_LOGS/argv"
+case "$1" in
+  list) printf '%s\\n' "${{FAKE_INSTANCE-}}" ;;
+  shell)
+    shift 3
+    while [[ "$1" != -- ]]; do shift; done
+    shift
+    args=()
+    for arg in "$@"; do
+      case "$arg" in
+        /dev/shm) arg=$FAKE_SHM ;;
+        /dev/shm/*) arg="$FAKE_SHM/${{arg#/dev/shm/}}" ;;
+        /home/agent) arg=$FAKE_AGENT_HOME ;;
+        /etc/profile) arg=/dev/null ;;
+      esac
+      args+=("$arg")
+    done
+    HOME=$FAKE_AGENT_HOME "${{args[@]}}" | sed "s#$FAKE_SHM#/dev/shm#g"
+    exit "${{PIPESTATUS[0]}}"
+    ;;
+  *) exit 1 ;;
+esac
+"""
+        )
+        (bin_dir / "limactl").chmod(0o755)
+        (project / ".sandbox.toml").write_text('[ssh]\ngrants = ["amos1-observe"]\n')
+        environment = self.ssh_environment(
+            base,
+            self.ssh_catalog(),
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            SANDBOX_SSH_CA_KEY_FILE=str(ca),
+            FAKE_LOGS=str(logs),
+            FAKE_SHM=str(shm),
+            FAKE_AGENT_HOME=str(agent_home),
+        )
+        harness = (
+            f"source <(sed '$d' \"{SANDBOX_PATH}\")\n"
+            "host_platform_check() { :; }\n"
+            'parse_target "$2"; export FAKE_INSTANCE="$instance"; record_policy\n'
+            'main "$@"\n'
+        )
+        # The "guest" checks what it was handed, as ssh would read it.
+        guest_command = [
+            "bash",
+            "-c",
+            (
+                'dir="${SANDBOX_SSH_DIR/#\\/dev\\/shm/$FAKE_SHM}"; '
+                'printf "dir=%s\\n" "$SANDBOX_SSH_DIR"; '
+                'stat -c "mode=%a" "$dir/amos1-observe"; '
+                'ssh-keygen -y -f "$dir/amos1-observe" >/dev/null && echo key-ok; '
+                'ssh-keygen -L -f "$dir/amos1-observe-cert.pub"; exit 5'
+            ),
+        ]
+        result = subprocess.run(
+            [
+                bash,
+                "-c",
+                harness,
+                "sandbox-test",
+                "exec",
+                str(project),
+                "--",
+                *guest_command,
+            ],
+            check=False,
+            capture_output=True,
+            env=environment,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 5, result.stderr + result.stdout)
+        self.assertRegex(
+            result.stdout, r"dir=/dev/shm/coding-sandbox-session\.[A-Za-z0-9]{8}\.ssh\n"
+        )
+        self.assertIn("mode=600\n", result.stdout)
+        self.assertIn("key-ok\n", result.stdout)
+        certificate = result.stdout
+        self.assertIn(
+            "Type: ssh-ed25519-cert-v01@openssh.com user certificate", certificate
+        )
+        self.assertRegex(
+            certificate,
+            r"Key ID: \"coding-sandbox:coding-sandbox-project-[0-9a-f]{12}:amos1-observe\"",
+        )
+        self.assertRegex(certificate, r"Principals: \n\s+amos1-observe\n\s+Critical")
+        self.assertRegex(certificate, r"Extensions: \(none\)")
+        valid = re.search(r"Valid: from (\S+) to (\S+)", certificate)
+        assert valid
+        from datetime import datetime
+
+        start, end = (datetime.fromisoformat(value) for value in valid.groups())
+        self.assertEqual((end - start).total_seconds(), 3600)
+        serial = re.search(r"Serial: (\d+)", certificate)
+        assert serial
+        self.assertIn(f"serial {serial[1]}", result.stderr)
+        self.assertIn("SSH certificate for amos1-observe", result.stderr)
+
+        # The session directory, the host-side issue directory, and every
+        # key are gone afterwards; no key material reached an argument or
+        # the recorded policy.
+        self.assertEqual(
+            list(shm.iterdir()), [], "staged SSH credential was not removed"
+        )
+        self.assertEqual(
+            list(runtime.iterdir()), [], "host-side SSH key was not removed"
+        )
+        argv = (logs / "argv").read_text()
+        self.assertNotIn("PRIVATE KEY", argv)
+        self.assertNotIn("cert-v01", argv)
+        for record in (base / "state/coding-sandbox").iterdir():
+            text = record.read_text()
+            self.assertNotIn("PRIVATE KEY", text)
+            self.assertNotIn(str(ca), text)
+
+        # Without a provisioned signer the session refuses before staging.
+        environment["SANDBOX_SSH_CA_KEY_FILE"] = ""
+        refused = subprocess.run(
+            [bash, "-c", harness, "sandbox-test", "exec", str(project), "--", "true"],
+            check=False,
+            capture_output=True,
+            env=environment,
+            text=True,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("does not provision the sandbox SSH user CA", refused.stderr)
+        self.assertEqual(list(shm.iterdir()), [])
+
+    def test_ssh_target_contract_changes_require_recreation(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        project = base / "project"
+        project.mkdir()
+        (project / ".sandbox.toml").write_text('[ssh]\ngrants = ["amos1-observe"]\n')
+        environment = self.ssh_environment(base, self.ssh_catalog())
+        catalog_file = Path(environment["SANDBOX_SSH_CATALOG"])
+
+        def run(step: str) -> subprocess.CompletedProcess[str]:
+            harness = (
+                f"source <(sed '$d' \"{SANDBOX_PATH}\")\n"
+                f'parse_target "{project}"\n{step}\n'
+            )
+            return subprocess.run(
+                ["bash", "-c", harness],
+                check=False,
+                capture_output=True,
+                env=environment,
+                text=True,
+            )
+
+        self.assertEqual(run("record_policy").returncode, 0)
+        # The target publishing or withholding a unit is enforced there.
+        catalog_file.write_text(
+            json.dumps(self.ssh_catalog(units=["llama-cpp.service"]))
+        )
+        self.assertEqual(run("policy_matches_instance").returncode, 0)
+        for overrides, line in (
+            (
+                {
+                    "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPN8rQy4QyY5J8FdOLsv31mJ2dVsmPfmHowAgGf/IJjN"
+                },
+                "  ~ ssh[amos1-observe].host_key: ",
+            ),
+            (
+                {"address": "192.168.10.12"},
+                "  ~ ssh[amos1-observe].address: 192.168.10.11 -> 192.168.10.12",
+            ),
+            ({"port": 2222}, "  ~ ssh[amos1-observe].port: 22 -> 2222"),
+        ):
+            with self.subTest(overrides=overrides):
+                catalog_file.write_text(json.dumps(self.ssh_catalog(**overrides)))
+                refused = run("policy_matches_instance")
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn(line, refused.stderr)
+        catalog_file.write_text(json.dumps(self.ssh_catalog()))
+        (project / ".sandbox.toml").write_text("")
+        removed = run("policy_matches_instance")
+        self.assertNotEqual(removed.returncode, 0)
+        self.assertIn("  - ssh[amos1-observe].name: amos1-observe", removed.stderr)
+
     def test_policy_changes_are_listed_on_refusal_and_next_start(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

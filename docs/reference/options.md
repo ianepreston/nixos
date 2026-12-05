@@ -29,6 +29,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Single sign-on](#single-sign-on): `myAuthentik`
 - [Routing and dashboard](#routing-and-dashboard): `myCaddy`, `myHomepage`
 - [Observability](#observability): `myObservability`
+- [Coding-sandbox SSH observation](#coding-sandbox-ssh-observation): `mySandboxObserve`
 - [Local LLM inference](#local-llm-inference): `myLlamaCpp`, `myLlmMetrics`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
@@ -1337,6 +1338,46 @@ literals. Read-only: this is a shared contract, not a per-host knob.
 - **Default:** `"/var/lib/node-exporter-textfile-collector"`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.sandboxInspectableUnits`
+
+Exact systemd unit names (with their `.service` or `.timer`
+suffix) whose status and bounded journal a coding sandbox with
+this host's SSH observation grant may read
+(modules/system/sandbox-observe.nix, #782). The module that owns a
+unit contributes it, and doing so is a deliberate decision that the
+unit's logs are fit for an untrusted sandbox to read. A unit
+nobody lists stays withheld. This is not
+`monitoredSystemdUnits`: those are collector regular expressions,
+while these are literal command authorizations.
+
+- **Type:** `list of string matching the pattern [A-Za-z0-9][A-Za-z0-9@:._-]*\.(service|timer)`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "nixos-upgrade.service"
+  ]
+  ```
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+## Coding-sandbox SSH observation
+
+The read-only target a host publishes when its hostSpec sets `sandboxObserveHostKey`, read by the workstation `sandbox` launcher; see [SSH observation grants](../coding-sandbox.md#ssh-observation-grants). Apps choose which of their units it exposes with `myObservability.sandboxInspectableUnits`.
+
+### `mySandboxObserve.manifest`
+
+The public, non-secret description of this host's sandbox SSH
+observation target, or null when it publishes none. The
+workstation `sandbox` launcher (modules/programs/coding-sandbox.nix)
+reads it to render `[ssh]` grants: endpoint, pinned host key,
+account, certificate principal and published units.
+
+- **Type:** `null or (attribute set)`
+- **Default:** derived from hostSpec and `myObservability.sandboxInspectableUnits`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/sandbox-observe.nix`](../../modules/system/sandbox-observe.nix)
 
 ## Local LLM inference
 

@@ -152,6 +152,10 @@ in
     # Child model processes are not units; their state is collected by
     # llm-metrics. The router itself is a normal service worth monitoring.
     myObservability.monitoredSystemdUnits = [ "llama-cpp" ];
+    # At llama-server's default verbosity its journal is load/serve
+    # diagnostics (model, slot, timing, auth failures), never prompt text, so a sandbox with this host's observation grant may
+    # read it (#782).
+    myObservability.sandboxInspectableUnits = [ "llama-cpp.service" ];
 
     assertions = [
       {
