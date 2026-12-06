@@ -521,7 +521,7 @@ class OpencodeTest(EvalFixture):
         self.assertEqual(meta["opencode_flags"], list(lae.OPENCODE_FLAGS))
         self.assertNotIn("pi_version", meta)
         report = (run / "report.md").read_text()
-        self.assertIn("opencode opencode v0.0.0-fake", report)
+        self.assertIn(", opencode v0.0.0-fake, 1 trial(s)", report)
         self.assertIn("| `code` (org/coder:Q4) | opencode |", report)
 
     def test_environment_is_scrubbed_and_no_state_escapes_the_cell(self):
