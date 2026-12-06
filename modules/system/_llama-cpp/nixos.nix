@@ -71,7 +71,13 @@ let
     ) cfg.evaluation.targets;
   };
 
-  pkgsCuda = import inputs.nixpkgs {
+  # From nixpkgs-unstable, not the stable channel: llama.cpp ships a release
+  # every week or two and new model architectures land only in new releases,
+  # while stable freezes the package for the release cycle (26.11 stayed on
+  # 1.0.0 with no backports of 1.1.x). nixpkgs master follows upstream
+  # releases within a day or two; a scoped `nixpkgs-unstable` lock bump picks
+  # one up. Only the package moves; `services.llama-cpp` stays on stable.
+  pkgsCuda = import inputs.nixpkgs-unstable {
     inherit (pkgs.stdenv.hostPlatform) system;
     config = pkgs.config // {
       cudaSupport = true;
