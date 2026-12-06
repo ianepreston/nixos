@@ -58,6 +58,9 @@ _: {
       # in intent — partial downloads aren't worth keeping across reboots
       # except for in-flight resume. See #276.
       incompleteDir = "/var/lib/sabnzbd-incomplete";
+      # Where finished downloads land on the NFS share. Importers (the *arrs,
+      # mylar3, bindery, shelfmark) copy or move them out; nothing prunes it.
+      completeDir = "/mnt/content/Downloads/complete";
       # Shared node_exporter textfile-collector drop dir; see
       # modules/system/observability-options.nix.
       textfileDir = config.myObservability.nodeExporterTextfileDirectory;
@@ -121,6 +124,19 @@ _: {
               annotations = {
                 summary = "sabnzbd incomplete dir over 200 GiB on {{ $labels.instance }}";
                 description = "sabnzbd_incomplete_dir_bytes = {{ $value | humanize1024 }}B for 30m. Either a release got stuck in post-processing or multiple downloads are piling up faster than they're finishing.";
+              };
+            }
+            {
+              # Fed by downloads-complete-metrics below (hourly). Nothing
+              # prunes complete/ (#1001): every importer should have taken
+              # its files within days, so a month-old file was orphaned.
+              alert = "DownloadsCompleteStale";
+              expr = "downloads_complete_oldest_seconds > 30 * 86400";
+              for = "1h";
+              labels.severity = "warning";
+              annotations = {
+                summary = "Files older than 30 days in Downloads/complete/{{ $labels.category }} on {{ $labels.instance }}";
+                description = "The oldest file under {{ $labels.category }} has sat in the sabnzbd complete dir for {{ $value | humanizeDuration }}. Its importer never took it or never cleaned up; check the import, then delete the job folders by hand. downloads_complete_bytes{category=\"{{ $labels.category }}\"} has the size.";
               };
             }
           ];
@@ -311,6 +327,37 @@ _: {
             '';
           };
 
+          # Per-category age and size of what is left in the NFS complete
+          # dir, for DownloadsCompleteStale. The scan runs as the share's
+          # owner because root is squashed on the NAS; the script (and why
+          # a failed scan keeps the previous file) is documented inline.
+          downloads-complete-metrics = {
+            description = "publish sabnzbd complete-dir staleness metrics to node_exporter textfile collector";
+            unitConfig.RequiresMountsFor = [ completeDir ];
+            serviceConfig = {
+              Type = "oneshot";
+              User = "root";
+              # A hung NFS mount must fail the unit (SystemdUnitFailed)
+              # rather than wedge the timer.
+              TimeoutStartSec = "10m";
+              Environment = [
+                "COMPLETE_DIR=${completeDir}"
+                "OUT=${textfileDir}/downloads-complete.prom"
+                "RUN_UID=${toString serverUid}"
+                "RUN_GID=${toString serverGid}"
+                "PATH=${
+                  pkgs.lib.makeBinPath [
+                    pkgs.coreutils
+                    pkgs.findutils
+                    pkgs.gawk
+                    pkgs.util-linux
+                  ]
+                }"
+              ];
+            };
+            script = builtins.readFile ./_sabnzbd/complete-metrics.sh;
+          };
+
           apprise-sabnzbd-config = {
             description = "Render apprise stateful config for sabnzbd";
             wantedBy = [ "multi-user.target" ];
@@ -364,6 +411,17 @@ _: {
             OnBootSec = "2m";
             OnUnitActiveSec = "5m";
             AccuracySec = "30s";
+          };
+        };
+
+        timers.downloads-complete-metrics = {
+          description = "Periodic sabnzbd complete-dir staleness refresh";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            # Hourly: the threshold is 30 days, and the NFS walk is not free.
+            OnBootSec = "10m";
+            OnUnitActiveSec = "1h";
+            AccuracySec = "1m";
           };
         };
       };
