@@ -94,7 +94,7 @@ in
       extension = "zip";
       stripRoot = false;
       # regen-hash: nixosConfigurations.hpp-1.config.myValheim.availablePlugins.firesGhettoNetworking.src
-      hash = "sha256-7s72mIucGetSC+qdz43/hjTF+Bf7N4KwdQ3mOEUscWA=";
+      hash = "sha256-AiWj/NeOryjc6r8WGe0PR8xdNwhJzqXozAS2gBSaKKY=";
     };
     install = ''cp ${src}/plugins/FiresGhettoNetworking/VAGhettoNetworking.dll "$plugin/"'';
   };
