@@ -1283,6 +1283,8 @@ def render(runs: list[tuple[dict, dict[str, dict]]]) -> str:
         )
         name = run_agent_name(run)
         version = run.get("agent_version") or run.get(f"{name}_version")
+        # opencode prints "opencode v2.3.0"; pi prints a bare version.
+        version = str(version).removeprefix(f"{name} ")
         out.append(
             f"- run {run['started']}: fixtures `{run.get('fixtures_commit')}`, "
             f"harness `{run.get('harness_commit')}`, {name} {version}, "
