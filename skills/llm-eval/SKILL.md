@@ -216,7 +216,10 @@ reasoning model that ran out of context. Don't re-run until it goes away.
 
 Only for aliases that coding tasks target (`code` and `text`). pi attempts
 each private task in a scratch workspace, and the task's hidden grader
-decides pass or fail. Run both models as one matrix, so they share the
+decides pass or fail. The verdict always uses pi, the default `AGENT`, so
+verdicts stay comparable over time; tier 2 can also drive opencode
+(`AGENT=opencode`, #1189), but run that only when the operator asks for both
+harnesses, as a separate run reported beside the pi one. Run both models as one matrix, so they share the
 fixtures commit, llama.cpp build and pi version, and the interleaved order
 spreads host conditions evenly:
 

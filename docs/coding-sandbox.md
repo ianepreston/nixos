@@ -957,7 +957,8 @@ the output.
 The tier-2 agentic coding eval (`task llm:agent-eval`, #1190) is the
 in-repo consumer. `scripts/llm-agent-eval.py` writes a `.sandbox.toml`
 into each run's cache directory, with one read-write non-Git mount, the
-`agent-pi` bundle, the `llm` session secret, and a `restricted` network
+run's agent bundle (`agent-pi`, or `agent-opencode` for `AGENT=opencode`), the
+`llm` session secret, and a `restricted` network
 whose only internal domain is the router's caddy route. It starts the VM
 with `--yes`, runs every cell through `sandbox exec`, and destroys the VM
 when the run ends, on error or interrupt included. Two things it relies
