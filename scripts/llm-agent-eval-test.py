@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/llm-agent-eval.py (#613).
 
-Synthetic tasks and a fake pi only: the real tasks are private, and no model
-is called. The fake reads a one-word instruction from the prompt, so each test
-controls what the "agent" does.
+Synthetic tasks and fake agents (pi, and opencode for #1189) only: the real
+tasks are private, and no model is called. Each fake reads a one-word
+instruction from the prompt, so each test controls what the "agent" does.
 """
 
 from __future__ import annotations
@@ -95,6 +95,63 @@ FAKE_PI = textwrap.dedent(
     """
 )
 
+# opencode 2.x's `run --format json` events, as probed on 2.3.0 and 2.4.1
+# (#1189): `step_start`/`tool_use`/`step_finish`/`text`, and for an
+# unreachable endpoint ten `retry` events, a final `error` and exit 1. It
+# keeps a session database under XDG_DATA_HOME as the real one does, so a
+# test can see where state lands. FAKE_OPENCODE_DOWN makes the endpoint
+# unreachable whatever the prompt.
+FAKE_OPENCODE = textwrap.dedent(
+    """\
+    import json, os, sys, time
+    if sys.argv[1:] == ["--version"]:
+        print("opencode v0.0.0-fake"); sys.exit(0)
+    argv = sys.argv[1:]
+    assert argv[:5] == ["run", "--standalone", "--format", "json", "--auto"], argv
+    provider, model = argv[argv.index("--model") + 1].split("/", 1)
+    assert provider == "eval", argv
+    prompt = argv[argv.index("--") + 1].strip()
+    def emit(ev):
+        print(json.dumps(ev), flush=True)
+    home = os.environ["HOME"]
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    os.makedirs(os.path.join(data, "opencode", "snapshot"), exist_ok=True)
+    open(os.path.join(data, "opencode", "opencode.db"), "w").write("sessions\\n")
+    emit({"type": "step_start", "part": {"type": "step-start"}})
+    if os.environ.get("FAKE_OPENCODE_DOWN"):
+        err = {"type": "provider.transport", "message": "ECONNREFUSED: Unable to connect."}
+        for _ in range(10):
+            emit({"type": "retry", "error": err})
+        emit({"type": "error", "error": err})
+        sys.exit(1)
+    tool = {"type": "tool", "tool": "execute", "state": {"status": "completed"}}
+    emit({"type": "tool_use", "part": tool})
+    if prompt.startswith("WRITE "):
+        name, text = prompt[6:].split("=", 1)
+        os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
+        open(name, "w").write(text.replace("{model}", model) + "\\n")
+    elif prompt == "SLEEP":
+        open("started", "w").write("")
+        time.sleep(60)
+    elif prompt == "ENV":
+        config = json.load(open(os.environ["OPENCODE_CONFIG"]))
+        ref = config["provider"]["eval"]["options"]["apiKey"]
+        key_file = ref[len("{file:"):-1] if ref.startswith("{file:") else None
+        seen = {
+            "env": dict(os.environ),
+            "config": config,
+            "key": open(key_file).read() if key_file else None,
+            "key_mode": os.stat(key_file).st_mode & 0o777 if key_file else None,
+        }
+        open("env.json", "w").write(json.dumps(seen))
+    tokens = {"input": 100, "output": 5, "reasoning": 2, "cache": {"read": 0, "write": 0}}
+    emit({"type": "step_finish", "part": {"reason": "tool-calls", "tokens": tokens}})
+    emit({"type": "text", "part": {"type": "text", "text": "done"}})
+    tokens = {"input": 120, "output": 3, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+    emit({"type": "step_finish", "part": {"reason": "stop", "tokens": tokens}})
+    """
+)
+
 # Stands in for the coding-sandbox launcher: logs each call, keeps a marker
 # file for "the VM exists", writes the policy record the runner reads pins
 # from, and emulates the guest wrapper for `exec ... bash -s -- run` by
@@ -127,7 +184,9 @@ FAKE_SANDBOX = textwrap.dedent(
         state = pathlib.Path(os.environ["XDG_STATE_HOME"]) / "coding-sandbox"
         state.mkdir(parents=True, exist_ok=True)
         pins = json.loads(os.environ.get("FAKE_SANDBOX_PINS", '{"nixpkgs-unstable": {"rev": "abc"}}'))
-        bundle = {"name": "agent-pi", "packages": [{"path": "/nix/store/x-pi-1"}]}
+        agent = "opencode" if '"agent-opencode"' in spec else "pi"
+        path = f"/nix/store/x-{agent}-1"
+        bundle = {"name": f"agent-{agent}", "packages": [{"path": path}]}
         policy = {"guest_pins": pins, "profile": {"bundles": [bundle]}}
         record = {"instance": "coding-sandbox-fake-0", "policy": policy}
         (state / "coding-sandbox-fake-0.policy.json").write_text(json.dumps(record))
@@ -140,15 +199,28 @@ FAKE_SANDBOX = textwrap.dedent(
     pi = os.environ["FAKE_PI"]
     if command == ["bash", "-lc", "pi --version"]:
         os.execv(pi, [pi, "--version"])
+    if command == ["bash", "-lc", "opencode --version"]:
+        oc = os.environ["FAKE_OPENCODE"]
+        os.execv(oc, [oc, "--version"])
     assert command[:3] == ["bash", "-s", "--"], command
     assert "reap" in sys.stdin.read()
     if command[3] == "reap":
         sys.exit(0)
     _, cell, timeout, exe, *rest = command[3:]
-    assert exe == "pi", command
     host_cell = pathlib.Path(cell.replace("/eval", str(project / "cells"), 1))
     prompt = (host_cell / "prompt.md").read_text()
-    env = dict(os.environ, PI_CODING_AGENT_DIR=str(host_cell / "pi-agent"))
+    if exe == "pi":
+        env = dict(os.environ, PI_CODING_AGENT_DIR=str(host_cell / "pi-agent"))
+    else:
+        # The guest agent's own home, and the key the `llm` grant injects.
+        assert exe == "opencode", command
+        pi = os.environ["FAKE_OPENCODE"]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        env.update(
+            HOME=str(project / "guest-home"),
+            LLAMA_API_KEY="sandbox-key",
+            OPENCODE_CONFIG=str(host_cell / "opencode-config" / "config.json"),
+        )
     if os.environ.get("FAKE_SANDBOX_HANG"):
         timeout = "600"  # a guest whose own deadline never fires
     try:
@@ -403,6 +475,132 @@ class AgentEvalTest(EvalFixture):
         self.assertFalse(marker.exists())
 
 
+class OpencodeTest(EvalFixture):
+    """--agent opencode on the host (#1189), against the fake opencode."""
+
+    def setUp(self):
+        super().setUp()
+        self.oc = self.tmp / "opencode"
+        self.oc.write_text(f"#!{sys.executable}\n" + FAKE_OPENCODE)
+        self.oc.chmod(0o755)
+        # A stand-in for the operator's home: nothing may land in it.
+        self.real_home = self.tmp / "real-home"
+        self.real_home.mkdir()
+        self._env = dict(os.environ)
+        for k in [k for k in os.environ if k.startswith("XDG_")]:
+            del os.environ[k]
+        os.environ["HOME"] = str(self.real_home)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+        super().tearDown()
+
+    def run_oc(self, *extra: str) -> tuple[int, str]:
+        return self.run_eval("--agent", "opencode", "--opencode", str(self.oc), *extra)
+
+    def test_grader_decides_and_run_records_the_agent(self):
+        write_task(
+            self.fixtures, "answer", self.commit, "WRITE out/answer.txt={model}",
+            '[ "$(cat out/answer.txt)" = code ] && [ ! -e FUTURE ]',
+        )  # fmt: skip
+        rc, _ = self.run_oc()
+        self.assertEqual(rc, 0)
+        run = self.only_run()
+        self.assertTrue(run.name.endswith("-terra-code-opencode"), run.name)
+        (rec,) = lae.read_results(run).values()
+        self.assertEqual(rec["status"], "pass")
+        self.assertEqual(
+            (rec["turns"], rec["tool_calls"], rec["output_tokens"], rec["stop_reason"]),
+            (2, 1, 10, "stop"),
+        )
+        meta = json.loads((run / "run.json").read_text())
+        self.assertEqual(meta["agent"], "opencode")
+        self.assertEqual(meta["agent_version"], "opencode v0.0.0-fake")
+        self.assertEqual(meta["opencode_version"], "opencode v0.0.0-fake")
+        self.assertEqual(meta["opencode_flags"], list(lae.OPENCODE_FLAGS))
+        self.assertNotIn("pi_version", meta)
+        report = (run / "report.md").read_text()
+        self.assertIn("opencode opencode v0.0.0-fake", report)
+        self.assertIn("| `code` (org/coder:Q4) | opencode |", report)
+
+    def test_environment_is_scrubbed_and_no_state_escapes_the_cell(self):
+        write_task(self.fixtures, "env", self.commit, "ENV", "true")
+        os.environ["GH_TOKEN"] = "gh-secret"
+        os.environ["LLAMA_API_KEY"] = "llama-secret"
+        self.run_oc("--keep-workspaces")
+        meta = json.loads((self.only_run() / "run.json").read_text())
+        work = Path(meta["work_dir"])
+        seen = json.loads((work / "env" / "code" / "t1" / "env.json").read_text())
+        env = seen["env"]
+        self.assertNotIn("GH_TOKEN", env)
+        self.assertNotIn("LLAMA_API_KEY", env)
+        # Its own HOME and XDG dirs, under the run's work dir, per cell.
+        home = work / ".agent-home" / "env" / "code" / "t1"
+        self.assertEqual(env["HOME"], str(home))
+        self.assertEqual(env["XDG_DATA_HOME"], str(home / ".local" / "share"))
+        for k, v in lae.OPENCODE_ENV.items():
+            self.assertEqual(env[k], v)
+        config = seen["config"]
+        self.assertEqual(config["tools"], {"websearch": False, "webfetch": False})
+        self.assertEqual(config["permission"]["webfetch"], "deny")
+        self.assertNotIn("mcp", config)
+        provider = config["provider"][lae.PROVIDER]
+        self.assertEqual(provider["options"]["baseURL"], "http://127.0.0.1:1/v1")
+        self.assertTrue(provider["options"]["apiKey"].startswith("{file:"))
+        self.assertEqual(provider["models"]["code"]["limit"]["context"], 4096)
+        self.assertEqual((seen["key"], seen["key_mode"]), ("llama-secret", 0o600))
+        # The session it kept went with the cell; the operator's home is
+        # untouched; the key does not outlive the run; the workspace stays.
+        self.assertEqual(list(self.real_home.iterdir()), [])
+        self.assertFalse((work / ".agent-home").exists())
+        self.assertFalse((work / "opencode-config").exists())
+        self.assertTrue((work / "env" / "code" / "t1").is_dir())
+
+    def test_unreachable_endpoint_is_an_error_and_resume_reruns_it(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x=1", "[ -e x ]")
+        os.environ["FAKE_OPENCODE_DOWN"] = "1"
+        self.run_oc()
+        run = self.only_run()
+        (rec,) = lae.read_results(run).values()
+        self.assertEqual((rec["status"], rec["agent_exit"]), ("error", 1))
+        self.assertTrue(rec["provider_error"].startswith("provider.transport: "))
+        del os.environ["FAKE_OPENCODE_DOWN"]
+        rc, out = self.run_oc("--resume", str(run))
+        self.assertEqual(rc, 0)
+        self.assertIn("0/1 cells done", out)
+        (rec,) = lae.read_results(run).values()
+        self.assertEqual(rec["status"], "pass")
+
+    def test_timeout_is_a_fail_not_an_error(self):
+        write_task(self.fixtures, "slow", self.commit, "SLEEP", "false", timeout=2)
+        self.run_oc()
+        (rec,) = lae.read_results(self.only_run()).values()
+        self.assertTrue(rec["timed_out"])
+        self.assertLess(rec["agent_s"], 30)
+        self.assertEqual(rec["status"], "fail")
+
+    def test_resume_needs_the_same_agent(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
+        self.run_oc()
+        run = self.only_run()
+        with self.assertRaisesRegex(SystemExit, "ran opencode, not pi"):
+            self.run_eval("--resume", str(run))
+        # A run dir from before #1189 has no agent key: it was pi.
+        shutil.rmtree(self.fixtures / "results")
+        self.run_eval()
+        run = self.only_run()
+        meta = json.loads((run / "run.json").read_text())
+        self.assertEqual((meta["agent"], meta["agent_version"]), ("pi", "9.9.9-fake"))
+        for k in ("agent", "agent_version"):
+            del meta[k]
+        (run / "run.json").write_text(json.dumps(meta))
+        with self.assertRaisesRegex(SystemExit, "ran pi, not opencode"):
+            self.run_oc("--resume", str(run))
+        rc, _ = self.run_eval("--resume", str(run))
+        self.assertEqual(rc, 0)
+
+
 class SandboxTest(EvalFixture):
     """The --sandbox path (#1190) against a fake launcher; no VM, no model."""
 
@@ -413,9 +611,13 @@ class SandboxTest(EvalFixture):
         self.sandbox.chmod(0o755)
         self.log = self.tmp / "sandbox.log"
         self._env = dict(os.environ)
+        self.oc = self.tmp / "opencode"
+        self.oc.write_text(f"#!{sys.executable}\n" + FAKE_OPENCODE)
+        self.oc.chmod(0o755)
         os.environ.update(
             FAKE_SANDBOX_LOG=str(self.log),
             FAKE_PI=str(self.pi),
+            FAKE_OPENCODE=str(self.oc),
             XDG_STATE_HOME=str(self.tmp / "state"),
         )
         self._grace = lae.SANDBOX_GRACE
@@ -589,6 +791,38 @@ class SandboxTest(EvalFixture):
         with self.assertRaisesRegex(SystemExit, "ran its agent on the host"):
             self.run_sandboxed("--resume", str(self.only_run()))
 
+    def test_opencode_runs_from_its_guest_bundle(self):
+        write_task(self.fixtures, "env", self.commit, "ENV", "true")
+        os.environ["LLAMA_API_KEY"] = "operator-key"
+        rc, _ = self.run_sandboxed("--agent", "opencode", "--keep-workspaces")
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            self.calls(),
+            [
+                ["status"],
+                ["start", "--yes"],
+                ["exec", "bash", "-lc", "opencode --version"],
+                ["exec", "bash", "-s", "--", "run"],
+                ["destroy", "--yes"],
+            ],
+        )
+        meta = json.loads((self.only_run() / "run.json").read_text())
+        self.assertEqual(
+            meta["sandbox"]["bundles"], {"agent-opencode": ["/nix/store/x-opencode-1"]}
+        )
+        self.assertEqual(meta["sandbox"]["opencode_version"], "opencode v0.0.0-fake")
+        self.assertEqual(meta["agent_version"], "opencode v0.0.0-fake")
+        (rec,) = lae.read_results(self.only_run()).values()
+        self.assertEqual((rec["status"], rec["turns"]), ("pass", 2))
+        seen = json.loads(
+            (Path(meta["work_dir"]) / "env" / "code" / "t1" / "env.json").read_text()
+        )
+        options = seen["config"]["provider"][lae.PROVIDER]["options"]
+        # The grant's key, read from the guest environment; none written.
+        self.assertEqual(options["apiKey"], "{env:LLAMA_API_KEY}")
+        self.assertEqual(options["baseURL"], "https://llm-test.example/v1")
+        self.assertIsNone(seen["key"])
+
     def test_spec_grants_only_the_router(self):
         spec = lae.Sandbox("sandbox", self.tmp, "https://llm-terra.example/").spec()
         parsed = tomllib.loads(spec)
@@ -597,6 +831,10 @@ class SandboxTest(EvalFixture):
         })  # fmt: skip
         self.assertEqual(parsed["secrets"], {"grants": ["llm"]})
         self.assertEqual(parsed["profile"], {"bundles": ["agent-pi"]})
+        spec = lae.Sandbox("sandbox", self.tmp, "https://x.example", "opencode").spec()
+        self.assertEqual(
+            tomllib.loads(spec)["profile"], {"bundles": ["agent-opencode"]}
+        )
         self.assertEqual(
             parsed["mounts"],
             [{"path": "./cells", "mount_point": "/eval", "access": "rw"}],
@@ -649,7 +887,36 @@ class RenderTest(unittest.TestCase):
         self.assertIn("Task sets differ", out)
         self.assertIn("| t1 | easy | 1/1 | 0/1 |", out)
         self.assertIn("| t2 | easy | 0/0 (1 not run) | — |", out)
-        self.assertIn("| `code` A | 1.0 min | 0 | 3 | 10 |", out)
+        self.assertIn("| `code` A | pi | 1.0 min | 0 | 3 | 10 |", out)
+        self.assertNotIn("Different agents", out)
+
+    def test_agents_side_by_side_are_labelled(self):
+        def run(started, agent, version):
+            meta = {
+                "host": "terra", "alias": "code", "started": started, "trials": 1,
+                "models": ["code"], "resolved": {"code": "org/coder:Q4"},
+                "tasks": [{"id": "t1", "difficulty": "easy"}],
+            }  # fmt: skip
+            if agent:  # a run dir from before #1189 has no agent keys
+                meta |= {"agent": agent, "agent_version": version}
+            else:
+                meta["pi_version"] = version
+            rec = {
+                "task": "t1", "model": "code", "trial": 1, "status": "pass",
+                "agent_s": 60, "timed_out": False, "turns": 3, "output_tokens": 10,
+            }  # fmt: skip
+            return meta, {"t1/code/t1": rec}
+
+        out = lae.render([run("A", None, "1.0"), run("B", "opencode", "v2.3.0")])
+        self.assertIn("pi 1.0, 1 trial(s)", out)
+        self.assertIn("opencode v2.3.0, 1 trial(s)", out)
+        self.assertIn("Different agents side by side", out)
+        self.assertIn(
+            "| task | difficulty | `code` (org/coder:Q4) A · pi "
+            "| `code` (org/coder:Q4) B · opencode |",
+            out,
+        )
+        self.assertIn("| `code` (org/coder:Q4) B | opencode | 1.0 min |", out)
 
 
 if __name__ == "__main__":

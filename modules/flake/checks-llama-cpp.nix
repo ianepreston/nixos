@@ -51,8 +51,8 @@ _: {
             '';
 
         # Matrix, resume, timeout, isolation, sandbox and report checks for
-        # `task llm:agent-eval` (#613, #1190), against a fake pi, a fake
-        # `sandbox` launcher and synthetic tasks.
+        # `task llm:agent-eval` (#613, #1190, #1189), against a fake pi, a
+        # fake opencode, a fake `sandbox` launcher and synthetic tasks.
         llm-agent-eval =
           pkgs.runCommand "llm-agent-eval-tests"
             {

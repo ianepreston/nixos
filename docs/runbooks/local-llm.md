@@ -504,12 +504,20 @@ it drives, each taking one host and one router name:
   body names any expected value. Run it before anything eval-derived
   goes on GitHub, since hand-written prose is the one path `PUBLIC=true`
   doesn't cover.
-- **`task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<router name> …" [TRIALS=…] [TASKS="<id> …"] [SANDBOX=0]`**
-  is tier 2. pi attempts the private coding tasks (each a change a merged
-  PR made here, seeded at its base commit) once per model and trial, and each
-  task's hidden grader decides pass or fail. It defaults to `ALIAS=code` and
-  `MODELS` of that alias, so a challenger is `MODELS="code-next code"`.
-  - pi runs inside a [coding sandbox](../coding-sandbox.md) VM on the
+- **`task llm:agent-eval HOST=<host> ALIAS=<alias> MODELS="<router name> …" [TRIALS=…] [TASKS="<id> …"] [AGENT=opencode] [SANDBOX=0]`**
+  is tier 2. A coding agent attempts the private coding tasks (each a change
+  a merged PR made here, seeded at its base commit) once per model and trial,
+  and each task's hidden grader decides pass or fail. It defaults to
+  `ALIAS=code` and `MODELS` of that alias, so a challenger is
+  `MODELS="code-next code"`.
+  - `AGENT` picks the harness (#1189): `pi` (the default) or `opencode`, the
+    two agents the workstations point at the local models. A run holds one
+    harness, so comparing them is two runs of the same models, then
+    `agent-eval:report RUNS="<pi run> <opencode run>"`, which labels each
+    column with its agent. Tasks and graders are the same either way. A
+    model evaluation (the `llm-eval` skill) stays on pi so its verdicts
+    compare over time; a harness comparison is a separate question.
+  - The agent runs inside a [coding sandbox](../coding-sandbox.md) VM on the
     machine you invoke it from (#1190), one VM per invocation, destroyed when
     it ends however it ends. The guest has no host home, credentials or SSH
     agent, and its agent account has no sudo. Its network is `restricted`:
@@ -518,13 +526,13 @@ it drives, each taking one host and one router name:
     key, `llama-cpp/sandbox_api_key`, from the sandbox's `llm` session
     secret. Revoking that key never touches the fleet's key.
   - The VM sees only the cell being run: the host seeds each workspace into
-    the one mounted directory, then stages, diffs and grades it once pi
-    exits, and removes it before the next cell. A cell's timeout is applied
-    inside the guest, because killing `sandbox exec` on the host leaves pi
-    running in the VM. Anything the agent account still runs afterwards is
+    the one mounted directory, then stages, diffs and grades it once the
+    agent exits, and removes it before the next cell. A cell's timeout is
+    applied inside the guest, because killing `sandbox exec` on the host
+    leaves the agent running in the VM. Anything the agent account still runs afterwards is
     killed.
-  - `SANDBOX=0` runs pi on the host as you instead, for a machine without
-    KVM. That path only isolates the task (scrubbed environment, no git
+  - `SANDBOX=0` runs the agent on the host as you instead, for a machine
+    without KVM. That path only isolates the task (scrubbed environment, no git
     history), not the machine. A run is resumed the way it started.
   - Graders run on the host, as you, and several execute workspace code
     (`python3`, `sh`, `zsh` against what the agent left) outside the Nix
@@ -537,19 +545,34 @@ it drives, each taking one host and one router name:
     among them, and this repo is public. The empty git history keeps the
     merged PR out of the workspace, but an agent that went looking could
     still fetch it.
-  - The pi build is the flake's pinned one, the harness the fleet ships, and
-    it runs with no extensions, skills, MCP or pi config. In the sandbox it
-    is the `agent-pi` bundle, the same package. `run.json` records the
-    guest's pins, bundle store paths and endpoint, and the report header
-    says where the agent ran. Compare pass counts across sandboxed and host
+  - On the host the agent is the flake's pinned nixpkgs-unstable build, the
+    one the fleet ships. pi runs with no extensions, skills, MCP or pi
+    config. opencode runs from a generated config with one provider, web
+    search and fetch off, no MCP, and no project config
+    (`OPENCODE_DISABLE_PROJECT_CONFIG`, which also stops an `opencode.json`
+    in any parent directory of the workspace from being merged in), with a
+    HOME and XDG directories of each cell's own, removed after the cell.
+    Both keep AGENTS.md discovery. In the sandbox each comes from its
+    bundle: `agent-pi` is the same package, but `agent-opencode` is
+    *stable* nixpkgs' opencode (2.3.0 against the fleet's 2.4.1 at the
+    time of #1189; the bundle says why), so a sandboxed opencode run
+    measures the older version. `run.json` records the agent and its
+    version, the guest's pins, bundle store paths and endpoint, and the
+    report header says which agent ran where. Compare pass counts across sandboxed and host
     runs, not timings: the caddy hop shifts them.
   - A cell can take up to 40 minutes, and a full sweep takes hours. Every
     finished cell is appended to the run's `results.jsonl`, so after an
     interrupt `RESUME=<run dir>` finishes the same matrix. A cell where
     the model never answered counts as an error, not a fail, and a resume
-    runs it again. That covers pi failing before any reply, and every reply
-    being a provider error, which is what an unreachable endpoint looks
-    like.
+    runs it again. For pi that covers failing before any reply, and every
+    reply being a provider error, which is what an unreachable endpoint
+    looks like (pi exits 0). opencode exits 1 with a final `error` event
+    instead; no completed step makes the cell an error. A timeout is a fail
+    for both.
+  - Tool-call counts aren't comparable across agents: from 2.4.1 opencode
+    routes tools through one `execute` snippet, where 2.3.0 and pi call
+    each tool separately. The report shows turns and tokens per agent and
+    notes they count differently.
 - **`task llm:agent-eval:report RUNS="<run dir> …"`** renders runs side by
   side. It prints task IDs, pass counts and timings only, so its output can be
   pasted into an issue.

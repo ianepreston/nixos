@@ -3,9 +3,15 @@
 
 Each task is a change this repo already made: a merged PR's base commit, a
 prompt written like the issue that asked for it, and a hidden `test.sh` that
-passes only once the change is in. The agent (pi, the harness the fleet ships,
-held fixed) works in a scratch copy of the base commit with no git history,
-then the grader runs against what it left behind. Pass/fail per cell, no judge.
+passes only once the change is in. The agent (a harness the fleet ships, held
+fixed for the run) works in a scratch copy of the base commit with no git
+history, then the grader runs against what it left behind. Pass/fail per cell,
+no judge.
+
+--agent picks the harness (#1189): pi (the default) or opencode. A run holds one
+harness; comparing them is two runs side by side in `report`. Tasks and graders
+never see which harness ran, so a pi run and an opencode run of the same tasks
+measure the same thing through different agents.
 
 Tasks live in the private fixtures checkout under `coding/<task-id>/`; the
 fixtures README is the authority on their layout. Nothing here prints task
@@ -13,12 +19,13 @@ content. Run output goes to the fixtures repo's `results/agent/`, which is
 private for the same reason the tasks are; only `report` output (task IDs,
 pass counts, timings) is meant for public issues.
 
-With --sandbox (#1190) pi runs inside a coding-sandbox VM (docs/coding-sandbox.md),
-one per run: restricted network, no host home, credentials or SSH agent, and
+With --sandbox (#1190) the agent runs inside a coding-sandbox VM
+(docs/coding-sandbox.md), one per run: restricted network, no host home, credentials or SSH agent, and
 the router reached through its caddy route with the sandbox's own key. The
 host still seeds each workspace and grades it; only the cell directory
-crosses into the guest. Without it pi runs on the host as the operator, with
-only a scrubbed environment between it and everything the operator can reach.
+crosses into the guest. Without it the agent runs on the host as the operator,
+with only a scrubbed environment between it and everything the operator can
+reach.
 
 Subcommands:
   run     the (model, task, trial) matrix against --endpoint, one isolated
@@ -45,9 +52,11 @@ import sys
 import threading
 import time
 import tomllib
+import typing
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 PROVIDER = "eval"
@@ -74,11 +83,25 @@ PI_FLAGS = (
     "--no-approve",
     "--offline",
 )
+# opencode's equivalent (#1189): one headless run, JSON events on stdout, a
+# private server rather than a shared background one, and every permission
+# not denied in the config auto-approved (pi's --no-approve).
+OPENCODE_FLAGS = ("run", "--standalone", "--format", "json", "--auto")
+# No project-local config: besides the workspace's own, opencode merges an
+# opencode.json from any *parent* of the workspace over OPENCODE_CONFIG
+# (seen on 2.3.0 and 2.4.1), so this is what keeps the harness the one the
+# runner wrote. AGENTS.md discovery is separate and stays on. No models.dev
+# fetch at startup and no self-update, as pi's --offline. The guest wrapper
+# (llm-agent-eval-guest.sh) sets the same three.
+OPENCODE_ENV = {
+    "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+    "OPENCODE_DISABLE_MODELS_FETCH": "1",
+    "OPENCODE_DISABLE_AUTOUPDATE": "true",
+}
 # The sandbox path (#1190). The guest sees only the run's cells dir, at
 # SANDBOX_MOUNT; the in-guest wrapper applies each cell's timeout itself, and
 # the host gives `sandbox exec` SANDBOX_GRACE more before it gives up on it.
 SANDBOX_MOUNT = "/eval"
-SANDBOX_BUNDLES = ("agent-pi",)
 SANDBOX_GRACE = 60
 GUEST_SCRIPT = Path(__file__).with_name("llm-agent-eval-guest.sh")
 
@@ -205,6 +228,57 @@ def write_agent_dir(
     )
 
 
+def write_opencode_config(
+    config_dir: Path,
+    endpoint: str,
+    key: str | None,
+    models: list[str],
+    ctx: int,
+    key_ref: str | None = None,
+) -> None:
+    """opencode's config: one provider, the router, every model under test.
+
+    The key is handled as in write_agent_dir: a 0600 file read with
+    `{file:...}` on the host, `{env:LLAMA_API_KEY}` from the session grant
+    in the sandbox. `@ai-sdk/openai-compatible` is bundled in the binary, so
+    nothing is fetched (vibes.nix). Web search and fetch are off and no MCP
+    server is configured, as pi runs `--offline --no-mcp`: a fetch could
+    read the merged PR a task re-derives.
+    """
+    config_dir.mkdir(parents=True, exist_ok=True)
+    if key_ref is None:
+        key_file = config_dir / "api-key"
+        key_file.touch(mode=0o600)
+        key_file.chmod(0o600)
+        key_file.write_text(key or "none")
+        key_ref = f"{{file:{key_file}}}"
+    config = {
+        "$schema": "https://opencode.ai/config.json",
+        "autoupdate": False,
+        "share": "disabled",
+        "tools": {"websearch": False, "webfetch": False},
+        "permission": {"websearch": "deny", "webfetch": "deny"},
+        "provider": {
+            PROVIDER: {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": PROVIDER,
+                "options": {"baseURL": f"{endpoint}/v1", "apiKey": key_ref},
+                "models": {
+                    m: {
+                        "name": m,
+                        "tool_call": True,
+                        "reasoning": True,
+                        "limit": {"context": ctx, "output": DEFAULT_MAX_TOKENS},
+                        "cost": {"input": 0, "output": 0},
+                    }
+                    for m in models
+                },
+            }
+        },
+    }
+    (config_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+
+
 # --------------------------------------------------------------------------
 # One cell
 # --------------------------------------------------------------------------
@@ -259,12 +333,15 @@ def restore_git(ws: Path, saved: Path) -> None:
     shutil.copytree(saved, dot_git, symlinks=True)
 
 
-def pump(stream, path: Path) -> None:
-    """Save pi's JSONL events, less the per-token deltas: `message_end` is authoritative."""
+def pump(stream, path: Path, skip: frozenset = frozenset({"message_update"})) -> None:
+    """Save the agent's JSONL events, less `skip`.
+
+    For pi that is the per-token deltas: `message_end` is authoritative.
+    """
     with path.open("wb") as out:
         for line in stream:
             try:
-                if json.loads(line).get("type") == "message_update":
+                if json.loads(line).get("type") in skip:
                     continue
             except (json.JSONDecodeError, AttributeError):
                 pass
@@ -276,6 +353,11 @@ def pi_argv(pi: str, model: str) -> list[str]:
     return [pi, *PI_FLAGS, "--provider", PROVIDER, "--model", model]
 
 
+def opencode_argv(opencode: str, model: str) -> list[str]:
+    """opencode's command line, less the trailing `-- <prompt>`."""
+    return [opencode, *OPENCODE_FLAGS, "--model", f"{PROVIDER}/{model}"]
+
+
 def run_agent(
     argv: list[str],
     cwd: Path,
@@ -283,10 +365,11 @@ def run_agent(
     cell: Path,
     timeout: int,
     stdin: bytes | None = None,
+    skip: frozenset = frozenset({"message_update"}),
 ) -> dict:
     """Run one agent process, saving its events; `timed_out` if the host had to stop it.
 
-    On the host `argv` is pi itself. In the sandbox it is `sandbox exec`
+    On the host `argv` is the agent itself. In the sandbox it is `sandbox exec`
     running the guest wrapper, fed on stdin, and the wrapper's own deadline
     reports itself as exit 124 (see Sandbox.run_agent).
     """
@@ -301,7 +384,9 @@ def run_agent(
             stderr=err,
             start_new_session=True,
         )
-        reader = threading.Thread(target=pump, args=(proc.stdout, cell / "trace.jsonl"))
+        reader = threading.Thread(
+            target=pump, args=(proc.stdout, cell / "trace.jsonl", skip)
+        )
         reader.start()
         timed_out = False
         try:
@@ -316,7 +401,7 @@ def run_agent(
             timed_out = True
             rc = stop(proc)
         except BaseException:
-            stop(proc)  # Ctrl-C: pi is in its own session and would carry on
+            stop(proc)  # Ctrl-C: the agent is in its own session and would carry on
             raise
         reader.join()
     return {
@@ -333,7 +418,7 @@ def agent_env(**extra: str) -> dict:
 
 
 def stop(proc: subprocess.Popen) -> int:
-    """End pi and everything its bash tool started (its own process group)."""
+    """End the agent and everything its tools started (its own process group)."""
     for sig, grace in ((signal.SIGTERM, 10), (signal.SIGKILL, 10)):
         try:
             os.killpg(proc.pid, sig)
@@ -388,6 +473,166 @@ def trace_stats(path: Path) -> dict:
             if msg.get("errorMessage"):
                 stats["provider_error"] = str(msg["errorMessage"])[:300]
     return stats
+
+
+def pi_no_reply(stats: dict, agent: dict) -> bool:
+    """pi failed before any reply, or every reply was a provider error.
+
+    pi exits 0 after retrying an unreachable endpoint, with `stopReason:
+    error` messages, so its exit status alone can't say.
+    """
+    return (
+        not agent["timed_out"]
+        and stats["tool_calls"] == 0
+        and stats["assistant_errors"] == stats["assistant_messages"]
+        and (agent["agent_exit"] != 0 or stats["assistant_errors"] > 0)
+    )
+
+
+def opencode_trace_stats(path: Path) -> dict:
+    """The same fields as trace_stats, from a saved opencode event stream.
+
+    A turn is a completed step (`step_finish`, one model call). Tool calls
+    are `tool_use` events, which don't compare with pi's: from 2.4.1 the
+    model drives its tools through one `execute` snippet, so one event can
+    be many reads and edits (2.3.0 still calls them one by one). Output
+    tokens include `reasoning`, which opencode reports apart from `output`
+    (pi's usage counts them together). Compactions aren't tracked.
+    """
+    stats = {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_errors": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "compactions": 0,
+        "stop_reason": None,
+        "provider_error": None,
+        "assistant_messages": 0,
+        "assistant_errors": 0,
+    }
+    if not path.exists():
+        return stats
+    for line in path.read_bytes().splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        kind = ev.get("type")
+        part = ev.get("part") or {}
+        if kind == "step_finish":
+            stats["turns"] += 1
+            stats["assistant_messages"] += 1
+            tokens = part.get("tokens") or {}
+            stats["input_tokens"] += int(tokens.get("input") or 0)
+            stats["output_tokens"] += int(tokens.get("output") or 0) + int(
+                tokens.get("reasoning") or 0
+            )
+            stats["stop_reason"] = part.get("reason")
+        elif kind == "tool_use":
+            stats["tool_calls"] += 1
+            stats["tool_errors"] += (part.get("state") or {}).get("status") == "error"
+        elif kind == "error":
+            stats["assistant_errors"] += 1
+            err = ev.get("error") or {}
+            stats["provider_error"] = (
+                f"{err.get('type', 'error')}: {err.get('message', '')}"[:300]
+            )
+    return stats
+
+
+def opencode_no_reply(stats: dict, agent: dict) -> bool:
+    """opencode never completed a step: an `error` event, or a failed exit, before any reply.
+
+    Unlike pi it exits 1 when the endpoint is unreachable, after ten `retry`
+    events and a final `provider.transport` error.
+    """
+    return (
+        not agent["timed_out"]
+        and stats["turns"] == 0
+        and stats["tool_calls"] == 0
+        and (agent["agent_exit"] != 0 or stats["assistant_errors"] > 0)
+    )
+
+
+def pi_host_env(config_dir: Path, home: Path) -> dict:
+    """pi on the host keeps the operator's HOME; its agent dir is the runner's."""
+    return {
+        "PI_CODING_AGENT_DIR": str(config_dir),
+        "PI_OFFLINE": "1",
+        "PI_TELEMETRY": "0",
+    }
+
+
+def opencode_host_env(config_dir: Path, home: Path) -> dict:
+    """The cell's own HOME and XDG dirs: no user config is read, and the
+    sessions and snapshots opencode keeps under XDG_DATA_HOME go with the cell."""
+    xdg = {
+        "XDG_CONFIG_HOME": home / ".config",
+        "XDG_DATA_HOME": home / ".local" / "share",
+        "XDG_CACHE_HOME": home / ".cache",
+        "XDG_STATE_HOME": home / ".local" / "state",
+    }
+    for d in xdg.values():
+        d.mkdir(parents=True, exist_ok=True)
+    return {
+        "HOME": str(home),
+        **{k: str(v) for k, v in xdg.items()},
+        "OPENCODE_CONFIG": str(config_dir / "config.json"),
+        **OPENCODE_ENV,
+    }
+
+
+class Harness(typing.NamedTuple):
+    """What the runner needs from one agent (#1189); everything else is shared."""
+
+    name: str
+    flags: tuple[str, ...]
+    # Per run on the host; per cell in the guest, beside the workspace.
+    config_dir: str
+    write_config: Callable[..., None]
+    # How the guest's config reads the key the sandbox's `llm` grant injects.
+    guest_key: str
+    argv: Callable[[str, str], list[str]]
+    host_env: Callable[[Path, Path], dict]
+    skip_events: frozenset
+    trace_stats: Callable[[Path], dict]
+    no_reply: Callable[[dict, dict], bool]
+
+
+HARNESSES = {
+    "pi": Harness(
+        name="pi",
+        flags=PI_FLAGS,
+        config_dir="pi-agent",
+        write_config=write_agent_dir,
+        guest_key="!printenv LLAMA_API_KEY",
+        argv=pi_argv,
+        host_env=pi_host_env,
+        skip_events=frozenset({"message_update"}),
+        trace_stats=trace_stats,
+        no_reply=pi_no_reply,
+    ),
+    "opencode": Harness(
+        name="opencode",
+        flags=OPENCODE_FLAGS,
+        config_dir="opencode-config",
+        write_config=write_opencode_config,
+        guest_key="{env:LLAMA_API_KEY}",
+        argv=opencode_argv,
+        host_env=opencode_host_env,
+        skip_events=frozenset(),
+        trace_stats=opencode_trace_stats,
+        no_reply=opencode_no_reply,
+    ),
+}
+
+
+def run_agent_name(run: dict) -> str:
+    """The harness a run used; run dirs from before #1189 have no key and were pi."""
+    return run.get("agent") or "pi"
 
 
 def capture_diff(ws: Path, base: str, cell: Path) -> dict:
@@ -445,7 +690,7 @@ def grade(task: dict, ws: Path, cell: Path) -> dict:
 
 
 class Sandbox:
-    """The run's coding-sandbox VM: pi runs in it, the host seeds and grades.
+    """The run's coding-sandbox VM: the agent runs in it, the host seeds and grades.
 
     One VM per invocation of `run`, from a `.sandbox.toml` the runner writes
     into the run's work dir, destroyed when the invocation ends however it
@@ -454,8 +699,10 @@ class Sandbox:
     ever holds the cell being run.
     """
 
-    def __init__(self, cmd: str, work: Path, endpoint: str):
+    def __init__(self, cmd: str, work: Path, endpoint: str, agent: str = "pi"):
         self.cmd = cmd
+        # The guest's own build of the agent, from its `agent-<name>` bundle.
+        self.harness = HARNESSES[agent]
         # The launcher names the VM after this dir: coding-sandbox-agent-eval-<hash>.
         self.project = work / "agent-eval"
         self.cells = self.project / "cells"
@@ -467,7 +714,7 @@ class Sandbox:
         domain = urllib.parse.urlsplit(self.endpoint).hostname
         if not domain:
             raise SystemExit(f"--sandbox-endpoint {self.endpoint!r} has no hostname")
-        bundles = ", ".join(json.dumps(b) for b in SANDBOX_BUNDLES)
+        bundles = json.dumps(f"agent-{self.harness.name}")
         return (
             "# Written by scripts/llm-agent-eval.py for one tier-2 run (#1190).\n"
             "version = 1\n\n"
@@ -522,7 +769,7 @@ class Sandbox:
             "network": "restricted",
             "endpoint": self.endpoint,
             **self.recorded_policy(),
-            "pi_version": self.guest_pi_version(),
+            f"{self.harness.name}_version": self.guest_agent_version(),
         }
 
     def recorded_policy(self) -> dict:
@@ -546,10 +793,18 @@ class Sandbox:
             },
         }
 
-    def guest_pi_version(self) -> str | None:
-        # A login shell: a bare `exec` has no agent profile, so no pi on PATH.
+    def guest_agent_version(self) -> str | None:
+        # A login shell: a bare `exec` has no agent profile, so no agent on PATH.
         out = subprocess.run(
-            [self.cmd, "exec", str(self.project), "--", "bash", "-lc", "pi --version"],
+            [
+                self.cmd,
+                "exec",
+                str(self.project),
+                "--",
+                "bash",
+                "-lc",
+                f"{self.harness.name} --version",
+            ],
             check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -565,18 +820,19 @@ class Sandbox:
     def run_agent(self, model: str, cid: str, cell: Path, timeout: int) -> dict:
         """One cell through `sandbox exec`; the guest wrapper owns the deadline.
 
-        Killing `sandbox exec` only kills the local ssh client, never pi, so
+        Killing `sandbox exec` only kills the local ssh client, never the agent, so
         the wrapper applies `timeout` in the guest and reports it as exit
         124. The host waits SANDBOX_GRACE longer; if it has to stop the exec
         itself, a separate session reaps whatever the agent left running.
         """
         argv = [
             self.cmd, "exec", str(self.project), "--", "bash", "-s", "--",
-            "run", self.guest_cell(cid), str(timeout), *pi_argv("pi", model),
+            "run", self.guest_cell(cid), str(timeout),
+            *self.harness.argv(self.harness.name, model),
         ]  # fmt: skip
         result = run_agent(
             argv, self.project, agent_env(), cell, timeout + SANDBOX_GRACE,
-            stdin=GUEST_SCRIPT.read_bytes(),
+            stdin=GUEST_SCRIPT.read_bytes(), skip=self.harness.skip_events,
         )  # fmt: skip
         if result["timed_out"]:
             self.reap()
@@ -629,6 +885,7 @@ def run_cell(
     run_dir: Path,
     sandbox: Sandbox | None = None,
 ) -> dict:
+    harness = HARNESSES[run_agent_name(run)]
     cid = cell_id(task["id"], model, trial)
     cell = run_dir / "cells" / cid
     if cell.exists():
@@ -637,7 +894,7 @@ def run_cell(
     work = Path(run["work_dir"])
     kept = work / cid
     # In the sandbox the workspace sits in the one mounted dir, beside the
-    # prompt and agent dir the guest wrapper reads; on the host it is the
+    # prompt and agent config the guest wrapper reads; on the host it is the
     # kept path itself.
     guest_dir = sandbox.cells / cid if sandbox else None
     ws = guest_dir / "ws" if sandbox else kept
@@ -649,21 +906,24 @@ def run_cell(
     prompt = (task["dir"] / "prompt.md").read_text()
     if sandbox:
         (guest_dir / "prompt.md").write_text(prompt)
-        write_agent_dir(
-            guest_dir / "pi-agent", sandbox.endpoint, None, run["models"],
-            run["context_tokens"], key_command="!printenv LLAMA_API_KEY",
+        harness.write_config(
+            guest_dir / harness.config_dir, sandbox.endpoint, None, run["models"],
+            run["context_tokens"], harness.guest_key,
         )  # fmt: skip
         agent = sandbox.run_agent(model, cid, cell, task["timeout"])
     else:
-        env = agent_env(
-            PI_CODING_AGENT_DIR=str(work / "pi-agent"),
-            PI_OFFLINE="1",
-            PI_TELEMETRY="0",
-        )
-        agent = run_agent(
-            [*pi_argv(ns.pi, model), "--", prompt], ws, env, cell, task["timeout"]
-        )
-    stats = trace_stats(cell / "trace.jsonl")
+        # A HOME of the cell's own for an agent that keeps state there
+        # (opencode); pi keeps the operator's and never creates it.
+        home = work / ".agent-home" / cid
+        env = agent_env(**harness.host_env(work / harness.config_dir, home))
+        try:
+            agent = run_agent(
+                [*harness.argv(getattr(ns, harness.name), model), "--", prompt],
+                ws, env, cell, task["timeout"], skip=harness.skip_events,
+            )  # fmt: skip
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+    stats = harness.trace_stats(cell / "trace.jsonl")
     if sandbox and ws.resolve() != sandbox.cells.resolve() / cid / "ws":
         # The guest owns everything under the mount and could swap a parent
         # of its workspace for a link to a host path, which restore_git and
@@ -676,17 +936,10 @@ def run_cell(
     shutil.rmtree(saved_git)
     diff = capture_diff(ws, base, cell)
     graded = grade(task, ws, cell)
-    # The model never got a word in: pi failed before any reply, or every
-    # reply was a provider error (pi exits 0 after retrying an unreachable
-    # endpoint, with `stopReason: error` messages). The endpoint or harness
-    # broke, not the model, so the cell counts toward neither pass nor fail
-    # and a resume runs it again.
-    infra = (
-        not agent["timed_out"]
-        and stats["tool_calls"] == 0
-        and stats["assistant_errors"] == stats["assistant_messages"]
-        and (agent["agent_exit"] != 0 or stats["assistant_errors"] > 0)
-    )
+    # The model never got a word in (each harness says how it shows that).
+    # The endpoint or harness broke, not the model, so the cell counts
+    # toward neither pass nor fail and a resume runs it again.
+    infra = harness.no_reply(stats, agent)
     if graded["grader_status"] == "pass":
         status = "pass"
     elif infra:
@@ -758,10 +1011,14 @@ def append_result(run_dir: Path, rec: dict) -> None:
         os.fsync(f.fileno())
 
 
-def pi_version(pi: str) -> str | None:
+def agent_version(binary: str) -> str | None:
     try:
         out = subprocess.run(
-            [pi, "--version"], check=False, capture_output=True, text=True, timeout=30
+            [binary, "--version"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -779,6 +1036,11 @@ def new_run(ns, fixtures: Path) -> tuple[Path, dict]:
         raise SystemExit(f"no coding tasks target alias {ns.alias!r}")
     stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ")
     name = f"{stamp}-{slug(ns.host)}-{slug(ns.alias)}"
+    if ns.agent != "pi":
+        name += f"-{ns.agent}"
+    harness = HARNESSES[ns.agent]
+    # A sandboxed run records the guest's build once its VM is up.
+    version = None if ns.sandbox else agent_version(getattr(ns, ns.agent))
     run_dir = fixtures / "results" / "agent" / name
     run = {
         "tier": 2,
@@ -794,11 +1056,14 @@ def new_run(ns, fixtures: Path) -> tuple[Path, dict]:
         "started": stamp,
         "fixtures_commit": git_head(fixtures),
         "harness_commit": git_head(Path(__file__).resolve().parent),
-        # A sandboxed run records the guest's pi once its VM is up.
-        "pi_version": None if ns.sandbox else pi_version(ns.pi),
-        "pi_flags": list(PI_FLAGS),
+        # pi_version/pi_flags for pi (the keys runs had before #1189),
+        # opencode_version/opencode_flags for opencode.
+        f"{ns.agent}_version": version,
+        f"{ns.agent}_flags": list(harness.flags),
         "work_dir": str(Path(ns.work).resolve() / name),
         "sandbox": None,
+        "agent": ns.agent,
+        "agent_version": version,
     }
     return run_dir, run
 
@@ -835,6 +1100,13 @@ def cmd_run(ns: argparse.Namespace) -> int:
         run = json.loads((run_dir / "run.json").read_text())
         if run["host"] != ns.host:
             raise SystemExit(f"{run_dir} ran against {run['host']}, not {ns.host}")
+        recorded = run_agent_name(run)
+        if recorded != ns.agent:
+            raise SystemExit(
+                f"{run_dir} ran {recorded}, not {ns.agent}; resume it with "
+                f"--agent {recorded} (AGENT={recorded})"
+            )
+        run["agent"] = recorded
         if bool(run.get("sandbox")) != ns.sandbox:
             where = "in the sandbox" if run.get("sandbox") else "on the host"
             raise SystemExit(
@@ -869,20 +1141,24 @@ def cmd_run(ns: argparse.Namespace) -> int:
             )
         run["resolved"][model] = resolved
 
+    harness = HARNESSES[ns.agent]
     sandbox = None
     if ns.sandbox:
-        sandbox = Sandbox(ns.sandbox_cmd, Path(run["work_dir"]), ns.sandbox_endpoint)
+        sandbox = Sandbox(
+            ns.sandbox_cmd, Path(run["work_dir"]), ns.sandbox_endpoint, ns.agent
+        )
     signal.signal(signal.SIGTERM, terminate)
     try:
         if sandbox:
             current = sandbox.start()
             check_sandbox_resume(run, current)
             run["sandbox"] = current
-            run["pi_version"] = current["pi_version"]
+            version = current[f"{ns.agent}_version"]
+            run[f"{ns.agent}_version"] = run["agent_version"] = version
         else:
-            write_agent_dir(
-                Path(run["work_dir"]) / "pi-agent", endpoint, key, run["models"],
-                run["context_tokens"],
+            harness.write_config(
+                Path(run["work_dir"]) / harness.config_dir, endpoint, key,
+                run["models"], run["context_tokens"],
             )  # fmt: skip
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
@@ -894,14 +1170,16 @@ def cmd_run(ns: argparse.Namespace) -> int:
     run["finished"] = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ")
     (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     (run_dir / "report.md").write_text(render([(run, read_results(run_dir))]))
-    # The host agent dir holds the API key: always gone at the end. An
+    # The host agent config holds the API key: always gone at the end. An
     # interrupted run leaves it for --resume, under the operator's 0700
     # cache dir. A sandboxed run never wrote one.
     work = Path(run["work_dir"])
     shutil.rmtree(work / "agent-eval", ignore_errors=True)
-    shutil.rmtree(
-        work if not ns.keep_workspaces else work / "pi-agent", ignore_errors=True
-    )
+    if ns.keep_workspaces:
+        shutil.rmtree(work / harness.config_dir, ignore_errors=True)
+        shutil.rmtree(work / ".agent-home", ignore_errors=True)
+    else:
+        shutil.rmtree(work, ignore_errors=True)
     print(f"\nwrote {run_dir}")
     return 0
 
@@ -979,15 +1257,18 @@ def cmd_validate(ns: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 
-def column(run: dict, model: str, multi: bool) -> str:
+def column(run: dict, model: str, multi: bool, by_agent: bool = False) -> str:
     resolved = run["resolved"].get(model, "?")
     label = f"`{model}`" if model == resolved else f"`{model}` ({resolved})"
-    return f"{label} {run['started']}" if multi else label
+    if multi:
+        label += f" {run['started']}"
+    return f"{label} · {run_agent_name(run)}" if by_agent else label
 
 
 def render(runs: list[tuple[dict, dict[str, dict]]]) -> str:
     """Public by construction: task IDs, pass counts, timings, metadata only."""
     multi = len(runs) > 1
+    by_agent = len({run_agent_name(run) for run, _ in runs}) > 1
     cols = [(run, res, m) for run, res in runs for m in run["models"]]
     first = runs[0][0]
     out = [f"## Tier 2 (agentic coding): {first['host']} `{first['alias']}`", ""]
@@ -1000,15 +1281,25 @@ def render(runs: list[tuple[dict, dict[str, dict]]]) -> str:
             if sandbox
             else "agent on host"
         )
+        name = run_agent_name(run)
+        version = run.get("agent_version") or run.get(f"{name}_version")
         out.append(
             f"- run {run['started']}: fixtures `{run.get('fixtures_commit')}`, "
-            f"harness `{run.get('harness_commit')}`, pi {run.get('pi_version')}, "
+            f"harness `{run.get('harness_commit')}`, {name} {version}, "
             f"{run['trials']} trial(s), {where}"
         )
     if len({bool(run.get("sandbox")) for run, _ in runs}) > 1:
         out += [
             "",
             "> Sandboxed and host runs side by side: compare pass counts, not timings.",
+        ]
+    if by_agent:
+        out += [
+            "",
+            (
+                "> Different agents side by side: turns and tokens come from each "
+                "agent's own events and count differently; compare pass counts first."
+            ),
         ]
     task_ids = list(dict.fromkeys(t["id"] for run, _ in runs for t in run["tasks"]))
     difficulty = {
@@ -1020,7 +1311,7 @@ def render(runs: list[tuple[dict, dict[str, dict]]]) -> str:
     out += [
         "",
         "| task | difficulty | "
-        + " | ".join(column(r, m, multi) for r, _, m in cols)
+        + " | ".join(column(r, m, multi, by_agent) for r, _, m in cols)
         + " |",
         "| --- | --- |" + " --- |" * len(cols),
     ]
@@ -1060,22 +1351,26 @@ def render(runs: list[tuple[dict, dict[str, dict]]]) -> str:
 
     out += [
         "",
-        "| model | median agent time | timeouts | median turns | median output tokens |",
-        "| --- | --- | --- | --- | --- |",
+        (
+            "| model | agent | median agent time | timeouts | median turns "
+            "| median output tokens |"
+        ),
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for run, res, model in cols:
         recs = [
             r for r in res.values() if r["model"] == model and r["status"] != "error"
         ]
+        label = f"{column(run, model, multi)} | {run_agent_name(run)}"
         if not recs:
-            out.append(f"| {column(run, model, multi)} | — | — | — | — |")
+            out.append(f"| {label} | — | — | — | — |")
             continue
         agent, turns, tokens = (
             statistics.median(r[key] for r in recs)
             for key in ("agent_s", "turns", "output_tokens")
         )
         out.append(
-            f"| {column(run, model, multi)} | {agent / 60:.1f} min | "
+            f"| {label} | {agent / 60:.1f} min | "
             f"{sum(r['timed_out'] for r in recs)} | {turns:g} | {tokens:g} |"
         )
     out.append("")
@@ -1111,14 +1406,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--task", action="append", help="limit to a task id; repeatable")
     run.add_argument("--trials", type=int, default=1)
+    run.add_argument(
+        "--agent",
+        choices=sorted(HARNESSES),
+        default="pi",
+        help="the harness the run drives (#1189); a run holds one",
+    )
     run.add_argument("--pi", default="pi")
+    run.add_argument("--opencode", default="opencode")
     run.add_argument("--work", required=True, help="scratch root for workspaces")
     run.add_argument("--resume", help="an interrupted run dir to finish")
     run.add_argument("--keep-workspaces", action="store_true")
     run.add_argument(
         "--sandbox",
         action="store_true",
-        help="run pi inside a coding-sandbox VM (#1190); needs --sandbox-endpoint",
+        help="run the agent inside a coding-sandbox VM (#1190); needs --sandbox-endpoint",
     )
     run.add_argument(
         "--sandbox-endpoint",

@@ -302,8 +302,10 @@ _: {
         # here on purpose and are the point of #518: gpt-oss-20b wins
         # every measured axis, but throughput is not code quality. Which
         # writes better patches is what `task llm:agent-eval` (#613)
-        # measures. `text-qwen` is the dense 14B that `text` displaced,
-        # kept selectable for the same reason.
+        # measures, through pi by default or opencode with `AGENT=opencode`
+        # (#1189), so the two agents here can be compared on the same
+        # model. `text-qwen` is the dense 14B that `text` displaced, kept
+        # selectable for the same reason.
         terra = {
           routeSuffix = "-terra";
           models = {
