@@ -212,6 +212,14 @@ On Linux, `pkgs.llama-cpp` in this flake is a CPU build — nothing sets
 which no binary cache serves (CUDA is unfree), so the first rebuild on a host
 compiles llama.cpp from scratch. Budget for it.
 
+That instance is `nixpkgs-unstable`, not the stable channel, on every Linux
+host: stable freezes llama.cpp for the release cycle, and a new model
+architecture needs a new llama.cpp release. Picking up a release is a scoped
+`nixpkgs-unstable` lock bump once `nixos-unstable` carries it (nixpkgs master
+follows upstream within a day or two; the channel adds a few more). Each bump
+recompiles llama.cpp on every Linux host, and moves every other package the
+flake takes from `nixpkgs-unstable` too.
+
 `cudaCapabilities` is what keeps that survivable. Left at the nixpkgs default it
 builds kernels for nine architectures (7.5 → 12.1); pinned to the one the host
 actually has, the compile drops to roughly a ninth of that (~10 min on terra's
