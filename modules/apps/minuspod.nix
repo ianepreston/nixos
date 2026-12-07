@@ -214,7 +214,7 @@
 
       virtualisation.oci-containers.containers.minuspod = {
         # renovate: datasource=docker depName=ttlequals0/minuspod
-        image = "docker.io/ttlequals0/minuspod:2.104.7-cpu";
+        image = "docker.io/ttlequals0/minuspod:2.104.8-cpu";
         volumes = [ "${stateDir}:/app/data" ];
         # faster-whisper takes every core it can see for the length of an
         # episode. A relative weight rather than a cap: it costs nothing
