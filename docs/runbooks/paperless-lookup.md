@@ -84,7 +84,7 @@ generate a token for the logged-in user, and this account can't log in.
 
 `sudo paperless-manage` alone doesn't load the instance's secret key on
 Paperless 3.5.1: the wrapper runs as `paperless`, which can't read the
-rendered sops env file. Source that file as root first. The commands below
+rendered sops env file (#1226). Until that is fixed, source the file as root first. The commands below
 start the shell (the `EnvironmentFiles` lookup finds the rendered file):
 
 ```sh
