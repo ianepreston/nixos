@@ -87,6 +87,13 @@
     # at our stable channel is the kind of change only upstream can test
     # — and upstream explicitly doesn't test the nix path at all.
     sparkyfitness.url = "github:CodeWithCJ/SparkyFitness/v1.13.2";
+    # QMD (on-device markdown search) for the Obsidian vault on terra; see
+    # modules/programs/qmd.nix. Not `inputs.follows`-ed: upstream's
+    # node_modules output hash is tied to the bun in its own locked nixpkgs,
+    # so the package and that nixpkgs move together. Renovate tracks the tag
+    # and the renovate-hashes workflow re-locks it; by hand, move the tag
+    # *and* run `nix flake update qmd`.
+    qmd.url = "github:tobi/qmd/v2.9.0";
     # Omnigent (agent control plane): server NixOS module and desktop HM module.
     # Tracks omnigent-nix main; the exact rev lives in flake.lock. Follows
     # nixpkgs-unstable because our `nixpkgs` (26.05) has no electron_45, which

@@ -191,6 +191,7 @@ file:
 | [Jellyfin](docs/runbooks/jellyfin.md) | LDAP authentication via authentik, hardware transcoding |
 | [Home Assistant](docs/runbooks/home-assistant.md) | native deployment, adding devices, declarative vs stateful config |
 | [Local LLM inference](docs/runbooks/local-llm.md) | llama.cpp on Apple Silicon and CUDA hosts, sizing, coding agents |
+| [Vault search (QMD)](docs/runbooks/vault-search.md) | keyword and semantic search over the Obsidian vault on terra |
 | [Coding sandboxes](docs/coding-sandbox.md) | the sandboxed coding-agent runtime |
 
 ## Secrets Management
