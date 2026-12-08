@@ -145,14 +145,13 @@
   "comparators": {
     "terra": {
       "code": {
-        "incumbent": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:UD-Q4_K_XL",
+        "incumbent": "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS",
         "sources": {
           "swe-bench-verified": {
-            "rows": ["qwen3 coder 30b a3b instruct"],
-            "note": "Best of the incumbent's open-model submissions (60.4, 52.2 and 51.6 across harnesses on 2026-12-04). Taking the best keeps the bar honest: a challenger must beat what this model has shown it can do."
+            "absent": "Qwen3.8-27B has no SWE-bench Verified row; its model card reports SWE-bench Pro (61.7), a different benchmark, which is not substituted. No radar source listed it as of #1199."
           },
           "aider-polyglot": {
-            "absent": "Qwen3-Coder-30B-A3B has no Aider Polyglot row; Qwen3 32B (40.0) is a different dense model and is not substituted."
+            "absent": "Qwen3.8-27B has no Aider Polyglot row; its predecessor Qwen3.6-27B is a different post-train and is not substituted."
           }
         }
       },

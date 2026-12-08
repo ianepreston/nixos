@@ -23,6 +23,9 @@
     // lib.optionalAttrs (model.nCpuMoeLayers > 0) {
       n-cpu-moe = model.nCpuMoeLayers;
     }
+    // lib.optionalAttrs (!model.mmproj) {
+      no-mmproj = true;
+    }
     // lib.optionalAttrs (model.aliases != [ ]) {
       alias = lib.concatStringsSep "," model.aliases;
     }

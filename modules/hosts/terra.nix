@@ -84,15 +84,15 @@
         # Router mode buys them all back at the cost of a measured 3-4 s
         # swap (cold page cache included, NVMe).
         #
-        # ~56 GB of models against a 16.3 GB card, so `--models-max 1` in
+        # ~49 GB of models against a 16.3 GB card, so `--models-max 1` in
         # modules/system/llama-cpp.nix is load-bearing, not a tuning knob.
-        # Even the cheapest pairing (VL-8B dropped to 40960) is 23.2 GB.
+        # No two of them fit at once.
         #
-        # The two coding-oriented models below are here to be *compared*
-        # (#518): throughput is measured and settled, code quality is not,
-        # and nothing but real agentic sessions will settle it. Both are
-        # therefore reachable by name from pi and opencode rather than one
-        # being picked on paper — see modules/programs/vibes.nix.
+        # `text` and `code` are both here on purpose (#518): throughput
+        # alone never settled code quality. #1199's agentic sweep did:
+        # `code` writes better patches and `text` is far faster, so both
+        # stay reachable by name from pi and opencode — see
+        # modules/programs/vibes.nix.
         #
         # Nothing is loaded at boot. The first request for a model pays
         # its load; `task llm:models:fetch HOST=terra` pre-warms the cache
@@ -159,10 +159,9 @@
             #
             # Measured resident: 13352 MiB at 131072 with q8_0 KV under
             # the router (card total 13909 of 16303 with the GNOME
-            # session) — the largest footprint here, and better than the
-            # 14892 MiB #518 measured on the bench. f16 KV at the same
-            # context OOMs, so the quantized cache is a prerequisite
-            # rather than a tuning choice. Host RAM is 1.5 GB. Throughput
+            # session), better than the 14892 MiB #518 measured on the
+            # bench. f16 KV at the same context OOMs, so the quantized
+            # cache is a prerequisite rather than a tuning choice. Host RAM is 1.5 GB. Throughput
             # on #518's fixed 16,701-token prompt: 10817 tok/s prefill,
             # 189.5 tok/s generation.
             #
@@ -176,59 +175,43 @@
               cacheTypeV = "q8_0";
             };
 
-            # Coding specialist, and the other half of #518's open
-            # question: it is a *coding* model against gpt-oss's general
-            # reasoning, and no throughput number decides between them.
-            # Routed by name so both are selectable from an agent.
+            # Coding: Qwen3.8-27B, adopted over Qwen3-Coder-30B-A3B by
+            # #1199's agentic sweep (pi, 10 tasks: 6 passed against 2,
+            # winning two hard tasks without losing any). It also passes the
+            # tool-round-trip gate Qwen3-Coder failed on the same build.
+            # It writes better patches, slowly: median 9.0 min per task
+            # against 1.7, and 13.3 vs 18.8 tok/s generation at ~118k
+            # context. `text` remains the fast choice.
             #
-            # 17.7 GB of weights do not fit a 16.3 GB card, but this is an
-            # MoE (~3.3B active of 30B), so `nCpuMoeLayers` keeps
-            # attention and the whole KV cache on the GPU while 40 of the
-            # 48 layers' expert FFN weights sit in system RAM. That is the
-            # only reason 131072 is reachable at all here.
+            # A dense 27B with hybrid attention (48 Gated DeltaNet layers
+            # plus 16 full-attention ones, so only those 16 hold a KV
+            # cache). With no experts there is no `nCpuMoeLayers` lever,
+            # and at 131072 the whole model does not fit: all 65 layers on
+            # the GPU OOMs allocating the compute buffer. `nGpuLayers = 56`
+            # keeps 9 layers (and their small share of the cache) in host
+            # RAM; that offload is most of the speed cost above. IQ3_XXS
+            # is the only published quant that fits at this context.
             #
-            # Its cache is also unusually cheap for its size — 48 layers
-            # but only 4 KV heads, so ~48 KB/token at q8_0, 40% less than
-            # the 14B below despite being twice the model.
+            # The repo ships an mmproj, which `-hf` loads by default and
+            # which costs ~0.9 GB of VRAM this config does not have, so
+            # `mmproj = false`: `code` is text-only, like `text`.
             #
-            # Measured at ncmoe=40 under the router: 10846 MiB VRAM
-            # (card total 11403 of 16303), against #518's bench figure of
-            # 12391. Throughput 1034 tok/s prefill, 30.0 tok/s generation.
+            # Measured under the router: 14402 MiB resident (card total
+            # 15239 of 16303 with the GNOME session), 1182 tok/s prefill
+            # at 118k.
             #
-            # The 14.3 GB of host RAM this costs is *not* committed
-            # memory, which the bench's phrasing obscures: of 14.3 GB
-            # RSS, 13.6 GB is `RssFile` — the offloaded expert weights are
-            # an mmap of the GGUF, so the kernel accounts them as
-            # reclaimable page cache and `free` still reports ~26 GB
-            # available. Only ~0.5 GB is anonymous. That makes it far
-            # kinder to a 30 GB desktop than "14 GB gone" suggests, but
-            # it is not free either: reclaiming those pages under memory
-            # pressure means re-reading experts from NVMe per token, so
-            # the throughput above assumes they stay resident.
-            #
-            # ncmoe=30 is the faster config at the same context
-            # (1283/37.0) and was rejected: 15655 MiB leaves ~650 MiB on a
-            # card that is also running a GNOME session. Fewer offloaded
-            # layers is monotonically faster, so the bound is VRAM, not
-            # tuning.
-            #
-            # The `UD-` prefix costs a phantom: llama.cpp's cache scan
-            # derives a model name from the *filename*, drops the prefix,
-            # and so publishes an unconfigured
-            # `unsloth/…-GGUF:Q4_K_XL` next to this one, pointing at the
-            # same weights with no ctxSize and no nCpuMoeLayers. It is
-            # not a stale download and `task llm:models:prune` will not
-            # (and should not) remove it — the cache holds exactly one
-            # file here. See the cache section in
-            # modules/system/llama-cpp.nix; the practical consequence is
-            # that `code` is the name to use and the bare `Q4_K_XL` one
-            # would OOM the card.
-            "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:UD-Q4_K_XL" = {
+            # The router names this entry from the GGUF filename and drops
+            # the `UD-` prefix: llama.cpp 1.1.0 lists it as
+            # `unsloth/Qwen3.8-27B-GGUF:IQ3_XXS` (with this config and the
+            # `code` alias) and answers the `UD-` key below with a 400.
+            # Address it as `code`.
+            "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS" = {
               aliases = [ "code" ];
               ctxSize = 131072;
               cacheTypeK = "q8_0";
               cacheTypeV = "q8_0";
-              nCpuMoeLayers = 40;
+              nGpuLayers = 56;
+              mmproj = false;
             };
 
             # Fallback generalist. The model #524 displaced, kept as a

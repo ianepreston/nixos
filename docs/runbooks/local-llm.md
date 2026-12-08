@@ -116,12 +116,13 @@ myLlamaCpp = {
       cacheTypeK = "q8_0";
       cacheTypeV = "q8_0";
     };
-    "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:UD-Q4_K_XL" = {
+    "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS" = {
       aliases = [ "code" ];
       ctxSize = 131072;
       cacheTypeK = "q8_0";
       cacheTypeV = "q8_0";
-      nCpuMoeLayers = 40;             # MoE experts to host RAM; weights exceed the card
+      nGpuLayers = 56;                # dense: 9 of 65 layers to host RAM so 131072 fits
+      mmproj = false;                 # skip the repo's ~0.9 GB vision projector
     };
   };
   listenAddress = "0.0.0.0";
@@ -137,9 +138,9 @@ Two instances run today, and they are not redundant copies of each other:
 | GPU | RTX 5080, 16 GB | RTX 3070, 8 GB, shared with Jellyfin |
 | `vision` | Qwen3-VL-8B Q4_K_M @ 98304 | Qwen3-VL-4B Q4_K_M @ 32768 |
 | `text` | gpt-oss-20b MXFP4 @ 131072 | Qwen3-8B Q4_K_M @ 16384 |
-| `code` | Qwen3-Coder-30B-A3B UD-Q4_K_XL @ 131072 | — |
+| `code` | Qwen3.8-27B UD-IQ3_XXS @ 131072 | — |
 | `text-qwen` | Qwen3-14B Q4_K_M @ 40960 | — |
-| resident VRAM | 13576 / 13352 / 10846 / 12226 MiB | 6080 / 6190 MiB |
+| resident VRAM | 13576 / 13352 / 14402 / 12226 MiB | 6080 / 6190 MiB |
 | idle window | 600 s | 300 s |
 | availability | only when the desktop is on | always |
 | URL | `llm-terra.<serverDomain>` | `llm.<serverDomain>` |
@@ -161,16 +162,16 @@ than the generalist it displaced — terra's is 8B-class against a 14B, amos1's
 4B-class against an 8B. Routing gets both back.
 
 terra carries two more for a different reason. #518 set out to pick one model
-for agentic coding and could not: gpt-oss-20b beats Qwen3-Coder-30B on every
-*measured* axis (8.4x prefill, 5.1x generation, 9.5 GB less host RAM at the
-same 128k context), but throughput is not code quality, and a coding specialist
-against a general reasoner is a question only real sessions answer. Both are
-routable by name — `text` and `code` — so the comparison is a model field
-rather than a rebuild. `text-qwen` keeps the dense 14B that `text` displaced
+for agentic coding and could not, because throughput is not code quality. Both
+stayed routable by name — `text` and `code` — so the comparison is a model
+field rather than a rebuild. #1199's agentic sweep (`task llm:agent-eval`)
+then put Qwen3.8-27B on `code`: 6 of 10 tasks against Qwen3-Coder-30B's 2, at
+roughly a fifth of gpt-oss-20b's generation speed. `text` is the fast one,
+`code` the better patch writer. `text-qwen` keeps the dense 14B that `text` displaced
 available on the same terms.
 
 `--models-max` is pinned to **1**. This is swap-on-demand, not concurrent
-serving: terra's four are ~56 GB of models against a 16.3 GB card, amos1's pair
+serving: terra's four are ~49 GB of models against a 16.3 GB card, amos1's pair
 is 12.4 GB against 8.0 GB, and nothing fits two at once. Asking for a model that
 isn't resident evicts the one that is. That costs 3–4 s on terra's NVMe with the
 page cache cold, and 2–5 s on amos1 — cheap enough that the swap is not worth
@@ -320,9 +321,8 @@ numbers differ (the vision models' budgets are worked through in the comments in
 
 ## Two ways past "it doesn't fit"
 
-The arithmetic above sizes a *dense* model with global attention. terra's two
-128k models both break it, in opposite directions, and each needs a different
-lever.
+The arithmetic above sizes a *dense* model with global attention. terra's
+128k models have broken it three ways, and each needs a different lever.
 
 **Sliding-window attention makes long context nearly free — gpt-oss-20b.**
 Alternating layers cap their cache at a 128-token window rather than growing it
@@ -334,7 +334,8 @@ prefill, 189.5 vs 62.8 generation on a fixed 16,701-token prompt) — MXFP4
 weights and ~3.6B active parameters of 20B do the rest. f16 KV at that context
 still OOMs, so `q8_0` is a prerequisite here and not a tuning choice.
 
-**`nCpuMoeLayers` puts a model bigger than the card on the card — Qwen3-Coder-30B.**
+**`nCpuMoeLayers` puts a model bigger than the card on the card — Qwen3-Coder-30B**
+(terra's `code` until #1199; the lever and its numbers still apply to any MoE).
 17.7 GB of weights against 16.3 GB of VRAM is not a context problem, and `-ngl`
 is the wrong tool: dropping whole layers to the CPU drags their KV cache off the
 card with them. `-ncmoe N` splits it the other way — attention and the entire KV
@@ -364,6 +365,16 @@ stay resident. `sleepIdleSeconds` hands back VRAM, not this.
 
 262144, the model's native limit, does not fit at any offload level: compute
 buffers fail to allocate before the KV cache is even the constraint.
+
+**A dense model has only `nGpuLayers` — Qwen3.8-27B.** No experts means no
+`-ncmoe`, so the one lever left is the one rejected above: whole layers to the
+CPU. Hybrid attention makes that cheaper than it sounds — only 16 of its 64
+layers are full attention and hold a KV cache (32 KB/token at q8_0), the other
+48 carry a fixed recurrent state — so the cache moving with a layer is small.
+At 131072 with all 65 layers on the GPU the compute buffer fails to allocate;
+`nGpuLayers = 56` fits at 14402 MiB resident (card total 15239 of 16303). The
+cost is speed: 1182 tok/s prefill and 13.3 tok/s generation at ~118k context,
+against 920 / 18.8 for Qwen3-Coder at `ncmoe = 40` (#1199).
 
 `sleepIdleSeconds` exists because terra is a gaming machine first — after the
 idle window llama-server sleeps and hands the VRAM back. Measured on terra:
@@ -869,7 +880,7 @@ Cup final).
 | alias | result |
 | --- | --- |
 | `text` (gpt-oss-20b) | Searches, uses `web_fetch` to confirm, answers with sources. Sometimes leaks harmony citation tokens (`【…】`) into the text. |
-| `code` (Qwen3-Coder-30B) | Searches, sometimes fetches the primary source, clean answers. |
+| `code` (Qwen3-Coder-30B, before #1199) | Searches, sometimes fetches the primary source, clean answers. |
 | `text-qwen` (Qwen3-14B) | Searches and answers correctly. One run gave up on an anomalous 317-character Parallel result; the rerun was fine. |
 | `vision` (Qwen3-VL-8B) | Searched for the NixOS question but declined to search for the World Cup, answering from its priors that "it hasn't happened yet". Use another alias for search. |
 
