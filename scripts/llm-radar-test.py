@@ -43,9 +43,7 @@ CONTRACTS = {
     "terra": {
         "residentBudgetMiB": 15360,
         "targets": {
-            "code": alias_target(
-                "coding", "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:UD-Q4_K_XL"
-            ),
+            "code": alias_target("coding", "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS"),
             "text": alias_target("generalist", "ggml-org/gpt-oss-20b-GGUF:MXFP4"),
             "vision": alias_target(
                 "vision",
@@ -556,30 +554,33 @@ class ShortlistPolicyTest(unittest.TestCase):
     """#779: which scored leads earn artifact resolution, and why."""
 
     def test_incumbent_comparator_suppresses_a_weaker_challenger(self):
+        # amos1 `text` is the comparator with declared rows (BFCL); terra
+        # `text` shares the role but records an absence, so the same lead
+        # meets the source floor there.
         leads = [
-            scored("swe-bench-verified", "Qwen3-Coder-30B-A3B-Instruct", 60.4),
-            scored("swe-bench-verified", "Qwen3-Coder-30B-A3B-Instruct", 51.6),
-            scored("swe-bench-verified", "devstral-small-2512", 56.4),
-            scored("swe-bench-verified", "Qwen-Example-Coder-24B", 61.5),
+            scored("bfcl", "Qwen3-8B (FC)", 42.57),
+            scored("bfcl", "Qwen3-8B (Prompt)", 40.43),
+            scored("bfcl", "Qwen-Example-Small-8B", 43.0),
+            scored("bfcl", "Qwen-Example-8B", 51.0),
         ]
         reviewed = radar.review_leads(leads, CONTRACTS)
-        devstral = next(x for x in reviewed if x["family"] == "devstral-small-2512")
-        self.assertEqual("incumbent-suppressed", devstral["reason"])
-        code = devstral["aliases"][0]
+        weak = next(x for x in reviewed if x["family"] == "Qwen-Example-Small-8B")
+        self.assertEqual("below-threshold+incumbent-suppressed", weak["reason"])
+        amos1 = next(a for a in weak["aliases"] if a["host"] == "amos1")
+        self.assertEqual("incumbent-suppressed", amos1["verdict"])
         # The best of the incumbent's rows is the bar, plus the margin.
-        self.assertEqual((60.4, 61.4), (code["comparator"]["score"], code["threshold"]))
+        self.assertEqual(
+            (42.57, 43.57), (amos1["comparator"]["score"], amos1["threshold"])
+        )
         incumbent = next(
             x
             for x in reviewed
-            if x["family"] == "Qwen3-Coder-30B-A3B-Instruct"
-            and x["reason"] != "variant"
+            if x["family"] == "Qwen3-8B (FC)" and x["reason"] != "variant"
         )
-        self.assertEqual("the incumbent's own row", incumbent["detail"].split(": ")[1])
-        challenger = next(
-            x for x in reviewed if x["family"] == "Qwen-Example-Coder-24B"
-        )
+        self.assertIn("amos1/text: the incumbent's own row", incumbent["detail"])
+        challenger = next(x for x in reviewed if x["family"] == "Qwen-Example-8B")
         self.assertEqual(
-            ("shortlisted", ["terra/code"]),
+            ("shortlisted", ["amos1/text", "terra/text"]),
             (challenger["status"], challenger["challenges"]),
         )
 

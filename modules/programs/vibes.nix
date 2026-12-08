@@ -299,13 +299,14 @@ _: {
         # only up when terra is.
         #
         # Four roles rather than amos1's two. `text` and `code` are both
-        # here on purpose and are the point of #518: gpt-oss-20b wins
-        # every measured axis, but throughput is not code quality. Which
-        # writes better patches is what `task llm:agent-eval` (#613)
-        # measures, through pi by default or opencode with `AGENT=opencode`
-        # (#1189), so the two agents here can be compared on the same
-        # model. `text-qwen` is the dense 14B that `text` displaced, kept
-        # selectable for the same reason.
+        # here on purpose (#518): gpt-oss-20b is far faster, but
+        # throughput is not code quality. Which writes better patches is
+        # what `task llm:agent-eval` (#613) measures, through pi by
+        # default or opencode with `AGENT=opencode` (#1189), so the two
+        # agents here can be compared on the same model; #1199's pi sweep
+        # put Qwen3.8-27B on `code` on that measure. `text-qwen` is the
+        # dense 14B that `text` displaced, kept selectable for the same
+        # reason.
         terra = {
           routeSuffix = "-terra";
           models = {
@@ -316,7 +317,7 @@ _: {
               vision = false;
             };
             code = {
-              label = "Qwen3-Coder-30B";
+              label = "Qwen3.8-27B";
               ctxSize = 131072;
               maxTokens = 16384;
               vision = false;

@@ -164,6 +164,20 @@ in
                 this.
               '';
             };
+
+            mmproj = lib.mkOption {
+              type = lib.types.bool;
+              default = true;
+              description = ''
+                Whether `-hf` may fetch and load the repo's multimodal
+                projector. llama-server does that automatically whenever
+                the repo publishes one, so a natively multimodal model
+                pays the projector's VRAM even when it is served for
+                text only (~0.9 GB for a BF16 mmproj). `false` renders
+                `no-mmproj`, and the model then reports
+                `input_modalities: ["text"]`.
+              '';
+            };
           };
         }
       );

@@ -1599,6 +1599,20 @@ each is budgeted against the whole card, not a share.
 - **Example:** `32768`
 - **Declared in:** [`modules/system/_llama-cpp/common.nix`](../../modules/system/_llama-cpp/common.nix)
 
+### `myLlamaCpp.models.<name>.mmproj`
+
+Whether `-hf` may fetch and load the repo's multimodal
+projector. llama-server does that automatically whenever
+the repo publishes one, so a natively multimodal model
+pays the projector's VRAM even when it is served for
+text only (~0.9 GB for a BF16 mmproj). `false` renders
+`no-mmproj`, and the model then reports
+`input_modalities: ["text"]`.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Declared in:** [`modules/system/_llama-cpp/common.nix`](../../modules/system/_llama-cpp/common.nix)
+
 ### `myLlamaCpp.models.<name>.nCpuMoeLayers`
 
 For a mixture-of-experts model, how many of its layers

@@ -76,7 +76,11 @@ One fact belongs here because it was verified against the pinned build: a
 vision model's mmproj needs no declaration and does not leak across models in
 the same router (at b9190 a text-only model in the same preset reported
 `input_modalities: ["text"]` while the vision model reported
-`["text","image"]`).
+`["text","image"]`). The flip side: `-hf` loads a repo's mmproj whenever one
+is published, so a natively multimodal model served for text still pays its
+VRAM (888 MiB for Qwen3.8-27B's BF16 projector, enough to fail the load on
+terra, #1199). `models.<name>.mmproj = false` renders `no-mmproj` for that
+model.
 
 ## Evaluation (#555)
 
