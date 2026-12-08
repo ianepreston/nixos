@@ -46,6 +46,9 @@
           freecad
           mesh-tools
           obsidian
+          # Vault search (keyword + semantic) for the shell and agent
+          # sessions; the vault itself is Obsidian-owned (#1044).
+          qmd
           # Desktop client; the host half is enabled for the primary user
           # below (programs.omnigent.host).
           omnigent
@@ -332,6 +335,13 @@
         # unstable pins, and they have no pi entry at all. Codex is off because
         # terra doesn't use it (it is omnigent-nix's default). omnigent finds
         # each CLI by name on the host's PATH, which `extraPackages` prefixes.
+        #
+        # QMD (vault search) goes on the same PATH from its published
+        # `myQmd.packages`, next to the harnesses. Agent terminal sessions
+        # (tmux under the host) don't inherit that prefix and currently
+        # resolve `qmd`, like `claude`, through the HM profile bin, which
+        # reaches the user manager's PATH via the desktop session's
+        # environment import (#1044 verification).
         home-manager.users.${hostSpecs.terra.username} =
           { config, ... }:
           {
@@ -344,7 +354,8 @@
                 claude-code.enable = false;
                 opencode.enable = false;
               };
-              extraPackages = builtins.attrValues config.myVibes.agentPackages;
+              extraPackages =
+                builtins.attrValues config.myVibes.agentPackages ++ builtins.attrValues config.myQmd.packages;
             };
           };
 
