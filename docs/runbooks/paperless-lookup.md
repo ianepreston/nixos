@@ -1,0 +1,160 @@
+# Paperless lookup for agent sessions
+
+`paperless-lookup` is a read-only command that lets agent sessions on terra find
+documents in Paperless-ngx and quote them as evidence (#1045). It is installed by
+the `paperless-lookup` home-manager aspect
+([`modules/programs/paperless-lookup.nix`](../../modules/programs/paperless-lookup.nix)),
+and the script lives in
+[`_paperless-lookup/paperless-lookup.py`](../../modules/programs/_paperless-lookup/paperless-lookup.py).
+Originals stay in Paperless. A curated note links to a document by its URL.
+
+It points at **hpp-1 (dev)** for now. The reader account and the test documents
+exist only there. See [Moving to prod](#moving-to-prod).
+
+## Using it
+
+```sh
+paperless-lookup search 'water heater warranty' --tag house --limit 3
+paperless-lookup get 42 --max-chars 4000
+paperless-lookup get 42 --start 4000 --max-chars 4000
+```
+
+Output is one JSON object. Each search result carries `id`, `title`, `url` (the
+web UI page), `original_url`, `created`, `correspondent`, `document_type`,
+`tags`, `page_count` and an `excerpt` built from Paperless's full-text
+highlights. Search defaults to 5 results, with a maximum of 25. `get` returns
+the same metadata plus notes and a slice of the OCR text: 2000 characters by
+default, at most 20000. Use `--start` to page through the text.
+`content_chars` and `truncated` say how much text is left.
+
+The exit status separates zero matches from a failed lookup:
+
+| Exit | Meaning |
+| ---- | ------- |
+| 0 | success, including zero matches (`"count": 0`) |
+| 2 | usage error |
+| 3 | authentication or permission failure, or a redirect (something other than the API answered) |
+| 4 | unreachable: DNS, connect, TLS, timeout, 5xx |
+| 5 | no such document, or the token can't see it (Paperless answers 404 for both) |
+| 6 | URL or token file missing |
+
+Failures print `{"error": …, "detail": …}` on stderr. `PAPERLESS_LOOKUP_URL` and
+`PAPERLESS_LOOKUP_TOKEN_FILE` override the built-in instance and token path, so
+you can point the tool at a different instance by hand.
+
+OCR text has no page markers, and `page_count` is the only page fact the API
+returns. Cite a page only after checking it in the original.
+
+## Why a CLI and not an MCP server
+
+A command on `PATH` reaches every harness the Omnigent host runs (Claude Code,
+pi, opencode) through its shell tool. Nothing has to be registered with each
+harness. The host's systemd unit already has `/etc/profiles/per-user/<user>/bin`
+on its `PATH`. The packaged candidates compared in #1045 fit worse:
+
+- [chrisguidry/paperless-mcp](https://github.com/chrisguidry/paperless-mcp)
+  needs Python 3.15 and fastmcp ≥ 4.2. nixpkgs-unstable has fastmcp 3.4.7, so
+  packaging it means overriding a dependency chain or adding a uv2nix input.
+- [julianfbeck/paperless-cli](https://github.com/julianfbeck/paperless-cli)
+  v0.1.0 discards Paperless's search highlights, so it returns no excerpts.
+  It prints full text with no limit, and it ships upload, edit and delete
+  commands.
+
+The script can only send GET requests and never follows a redirect, so it
+cannot send the token anywhere except the API. That keeps it read-only even if
+the token has more permissions than it should. The token's own permissions are
+the second layer of protection.
+
+## The reader account
+
+The token belongs to a dedicated Paperless user, `agent-reader`. It has no
+usable password and these global permissions only:
+`view_document`, `view_tag`, `view_correspondent`, `view_documenttype`,
+`view_customfield` and `view_note`.
+
+> [!IMPORTANT]
+> Paperless shows a user the documents it owns, the documents shared with it,
+> and **every document that has no owner**. A view-only account is therefore
+> restricted only for documents that have an owner. To keep a document out of
+> agents' reach, give it an owner and don't share it with `agent-reader`. To
+> make an owned document visible, grant `agent-reader` view permission on it.
+
+Create the account in a Django shell rather than the web UI. The UI can only
+generate a token for the logged-in user, and this account can't log in.
+
+`sudo paperless-manage` alone doesn't load the instance's secret key on
+Paperless 3.5.1: the wrapper runs as `paperless`, which can't read the
+rendered sops env file. Source that file as root first. The commands below
+start the shell (the `EnvironmentFiles` lookup finds the rendered file):
+
+```sh
+ssh -t hpp-1
+sudo -i
+f=$(systemctl show -p EnvironmentFiles --value paperless-web.service | tr ' ' '\n' | grep '^/run/secrets')
+set -a; . "$f"; set +a
+paperless-manage shell
+```
+
+In the shell, create the account, grant the permissions and write the token to
+a root-only file, so it never appears on screen:
+
+```python
+import os
+from django.contrib.auth.models import User, Permission
+from rest_framework.authtoken.models import Token
+u, _ = User.objects.get_or_create(username="agent-reader")
+u.set_unusable_password(); u.save()
+u.user_permissions.set(Permission.objects.filter(content_type__app_label="documents", codename__in=["view_document", "view_tag", "view_correspondent", "view_documenttype", "view_customfield", "view_note"]))
+fd = os.open("/root/paperless-agent-reader.token", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.write(fd, Token.objects.get_or_create(user=u)[0].key.encode()); os.close(fd)
+```
+
+## Storing the token on terra
+
+The token goes in terra's host sops file as `paperless-lookup/api_token`. The
+home-manager half of `modules/system/sops.nix` decrypts it to
+`~/.config/sops-nix/secrets/paperless-lookup-api-token`, and the tool reads that
+file each time it runs. Print the token on the server, then paste it into the
+editor:
+
+```sh
+ssh -t hpp-1 sudo cat /root/paperless-agent-reader.token
+task secrets:edit:terra
+```
+
+Add it under a `paperless-lookup:` mapping as `api_token: <token>`. Then publish
+and pin as described in [secrets.md](../agents/secrets.md), rebuild terra, and
+delete the file on the server:
+
+```sh
+ssh -t hpp-1 sudo rm /root/paperless-agent-reader.token
+```
+
+## Moving to prod
+
+1. Create `agent-reader` and its token on amos1 as described above.
+2. Decide which prod documents agents may read. Any document without an owner
+   is readable by this account.
+3. Replace the token in terra's sops file with the prod one.
+4. In `modules/programs/paperless-lookup.nix`, set `instance = hostSpecs.amos1;`.
+
+## Verifying
+
+The dev instance has two disposable test documents, both tagged
+`paperless-lookup-test` with document type `Lookup Test` and containing the
+phrase `quokka marmalade invoice 7731`. `lookup-test-alpha` is shared with
+`agent-reader`. `lookup-test-bravo` has an owner and is not shared.
+
+```sh
+paperless-lookup search 'quokka marmalade' --tag paperless-lookup-test --type 'Lookup Test'
+paperless-lookup search 'zzqxjv nonexistent phrase'
+paperless-lookup get 13
+```
+
+Expected results:
+
+- The first search returns only alpha, with an excerpt containing the phrase.
+- The second prints `"count": 0` and exits 0.
+- `get 13` (bravo) exits 5.
+
+A PATCH with the reader token is refused with 403.
