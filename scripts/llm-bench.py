@@ -95,7 +95,23 @@ def lines_for(target: int, base_tokens: int, calib_tokens: int) -> int:
     return max(round((target - base_tokens) / per_line), 0)
 
 
-def chat_body(model: str, lines: int, nonce: str, gen: int) -> dict:
+# Keep reasoning out of the timed decode: `enable_thinking` quiets Qwen3,
+# `reasoning_effort` gpt-oss, and each template ignores the other's key.
+# Qwen4's template rejects the pair instead (enable_thinking=false conflicts
+# with any effort but "off"), so a run that hits that drops the effort and
+# keeps the reduced kwargs for every later request (#1197).
+THINKING_OFF = {"enable_thinking": False, "reasoning_effort": "low"}
+
+
+def thinking_conflict(status: int, resp: dict) -> bool:
+    """A chat template refused the thinking kwargs as a combination."""
+    text = json.dumps(resp)
+    return status != 200 and "enable_thinking" in text and "reasoning_effort" in text
+
+
+def chat_body(
+    model: str, lines: int, nonce: str, gen: int, thinking: dict | None = None
+) -> dict:
     return {
         "model": model,
         "messages": [{"role": "user", "content": prompt_text(lines, nonce)}],
@@ -105,7 +121,7 @@ def chat_body(model: str, lines: int, nonce: str, gen: int) -> dict:
         "cache_prompt": False,
         # Decode the full budget so every trial times the same token count.
         "ignore_eos": True,
-        "chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "low"},
+        "chat_template_kwargs": dict(THINKING_OFF if thinking is None else thinking),
     }
 
 
@@ -116,18 +132,24 @@ class Bench:
         self.model = model
         self.timeout = timeout
         self.counter = 0
+        self.thinking = dict(THINKING_OFF)
 
     def nonce(self) -> str:
         self.counter += 1
         return f"{os.getpid()}-{time.time_ns()}-{self.counter}"
 
     def complete(self, lines: int, gen: int) -> tuple[int, dict, float]:
-        body = chat_body(self.model, lines, self.nonce(), gen)
-        started = time.monotonic()
-        status, resp = http_json(
-            f"{self.endpoint}/v1/chat/completions", self.key, body, self.timeout
-        )
-        return status, resp, round(time.monotonic() - started, 2)
+        while True:
+            body = chat_body(self.model, lines, self.nonce(), gen, self.thinking)
+            started = time.monotonic()
+            status, resp = http_json(
+                f"{self.endpoint}/v1/chat/completions", self.key, body, self.timeout
+            )
+            elapsed = round(time.monotonic() - started, 2)
+            if "reasoning_effort" in self.thinking and thinking_conflict(status, resp):
+                del self.thinking["reasoning_effort"]
+                continue
+            return status, resp, elapsed
 
     def calibrate(self, target: int) -> int:
         counts = []
@@ -403,6 +425,7 @@ def cmd_speed(ns: argparse.Namespace) -> dict:
     return {
         "prompt_target": ns.prompt_tokens,
         "gen": ns.gen,
+        "chat_template_kwargs": bench.thinking,
         **result,
         **resources(server_pid(ns)),
     }
