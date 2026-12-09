@@ -582,6 +582,16 @@ alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
     looks like (pi exits 0). opencode exits 1 with a final `error` event
     instead; no completed step makes the cell an error. A timeout is a fail
     for both.
+  - pi sends `reasoning_effort` for its thinking level (default
+    `medium`), and llama.cpp answers an effort the chat template doesn't
+    list with a 400. A model like that gets a
+    `myLlamaCpp.models.<name>.thinkingLevelMap` (Qwen4 maps `medium` to
+    `high`, #1197). The run reads the host's
+    `operator.thinkingLevelMaps`, writes each model's map into pi's
+    `models.json` and records the maps in `run.json`. A resume refuses
+    changed maps. A run started before maps were recorded takes the
+    current ones, so its refused cells re-run under them. opencode gets no
+    map, and the run warns when one applies.
   - Tool-call counts aren't comparable across agents: from 2.4.1 opencode
     routes tools through one `execute` snippet, where 2.3.0 and pi call
     each tool separately. The report shows turns and tokens per agent and

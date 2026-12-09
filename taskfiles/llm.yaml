@@ -283,6 +283,7 @@ tasks:
         else
           args+=(--targets "$(nix eval --json ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.evalTargets")")
         fi
+        args+=(--thinking-maps "$(nix eval --json ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.thinkingLevelMaps")")
         case "{{.AGENT}}" in
           pi) package=pi-coding-agent ;;
           opencode) package=opencode ;;
