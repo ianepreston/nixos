@@ -34,21 +34,27 @@ correctness concern (the
 [runbook](../../../docs/runbooks/local-llm.md#model-files-are-not-nixs-problem) owns the prune
 procedure).
 
-A pruned cache is not sufficient, though, because that `<TAG>` is
-derived from the *filename* rather than from whatever `-hf` asked for:
-`common_list_cached_models` takes `get_gguf_split_info(path).tag`, which
-is the last `[-.]([A-Za-z0-9_]+)` run in the name. For a quant whose tag
-carries a prefix the filename keeps but the derivation drops — unsloth's
-`UD-` dynamic quants are the case in the fleet — the scan invents a
-*second* name for a file the preset already names, and the two do not
-merge because they are not spelled the same. terra therefore serves
-`unsloth/…-GGUF:Q4_K_XL` alongside the configured `:UD-Q4_K_XL`, both
-resolving to the same 17 GB of weights, one of them with no `ctxSize`
-and no `nCpuMoeLayers`. Nothing configures this away: `load_from_cache`
-is unconditional and there is no flag to skip it. Treat an unaliased
-entry in `/v1/models` as suspect, check it against the cache listing
-(`task llm:models`) before assuming it is prunable garbage, and don't
-point a client at one.
+A cached name's `<TAG>` is derived from the *filename*, not from
+whatever `-hf` asked for: `get_gguf_split_info(path).tag`, the last
+`[-.]([A-Za-z0-9_]+)` run in the name. For a quant whose tag carries a
+prefix the filename keeps but the derivation drops (unsloth's `UD-`
+dynamic quants are the fleet's case), the two spellings differ. Before
+1.1.0 the scan added a *second*, unaliased `…:Q4_K_XL` entry beside the
+configured `:UD-Q4_K_XL` one. Since 1.1.0 the preset entry itself is
+renamed: terra lists one `unsloth/Qwen3.8-27B-GGUF:IQ3_XXS` entry, with
+`source: "preset"` and the `code` alias, and no `UD-` entry at all. The
+configured name survives only as the `--hf-repo` value in that entry's
+`status.args`, and the router answers 400 to a request by it. Clients use
+aliases, so serving is unaffected. Tooling that matches a configured name
+against `/v1/models` goes by id, alias or `--hf-repo`, and then addresses
+the entry by its id (#1221): the eval harness through
+`scripts/llm_router.py`, the prune guard in jq. Don't drop `UD-` from the
+configured name to make the two agree: `-hf` with the bare tag asks
+Hugging Face for a quant the repo doesn't publish under that name.
+Nothing configures the cache scan away (`load_from_cache` is
+unconditional), so still treat an unaliased entry in `/v1/models` as
+suspect, check it against the cache listing (`task llm:models`) before
+assuming it is prunable garbage, and don't point a client at one.
 
 **Router CLI flags outrank the preset.** llama.cpp merges the router's
 own argv into every child's preset at *highest* precedence, so a `-c` on

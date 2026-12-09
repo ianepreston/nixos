@@ -29,6 +29,7 @@ _: {
             }
             ''
               cp ${../../scripts/llm-eval.py} llm-eval.py
+              cp ${../../scripts/llm_router.py} llm_router.py
               cp ${../../scripts/llm-eval-test.py} llm-eval-test.py
               python3 llm-eval-test.py
               touch "$out"
@@ -65,6 +66,7 @@ _: {
             ''
               export HOME=$TMPDIR
               cp ${../../scripts/llm-agent-eval.py} llm-agent-eval.py
+              cp ${../../scripts/llm_router.py} llm_router.py
               cp ${../../scripts/llm-agent-eval-test.py} llm-agent-eval-test.py
               cp ${../../scripts/llm-agent-eval-guest.sh} llm-agent-eval-guest.sh
               python3 llm-agent-eval-test.py
@@ -81,6 +83,7 @@ _: {
             }
             ''
               cp ${../../scripts/llm-pairwise-eval.py} llm-pairwise-eval.py
+              cp ${../../scripts/llm_router.py} llm_router.py
               cp ${../../scripts/llm-pairwise-eval-test.py} llm-pairwise-eval-test.py
               python3 llm-pairwise-eval-test.py
               touch "$out"

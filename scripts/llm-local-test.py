@@ -68,6 +68,10 @@ class PruneTests(unittest.TestCase):
         self.cache = Path(self.directory.name)
         self.names = ["owner/coder:UD-Q4_K_XL", "owner/text:MXFP4"]
         self.routable = list(self.names)
+        # llama.cpp 1.1.0 lists a UD- quant's preset entry under the tag it
+        # derives from the filename; the configured name is only its
+        # --hf-repo (#1221). False moves the name to an unrelated field.
+        self.hf_repo_in_args = True
         self.paths = []
         for repo, filename in [
             ("coder", "coder-UD-Q4_K_XL.gguf"),
@@ -95,8 +99,8 @@ class PruneTests(unittest.TestCase):
                     return
                 url = urlparse(self.path)
                 if url.path == "/v1/models":
-                    body = {"data": [{"id": n} for n in owner.routable]}
-                elif parse_qs(url.query).get("model") == [owner.names[0]]:
+                    body = {"data": [owner.entry(n) for n in owner.routable]}
+                elif parse_qs(url.query).get("model") == [owner.listed(owner.names[0])]:
                     body = {"model_path": str(owner.live)}
                 else:
                     self.send_error(400)
@@ -112,6 +116,19 @@ class PruneTests(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.close_server)
+
+    @staticmethod
+    def listed(name):
+        return name.replace(":UD-", ":")
+
+    def entry(self, name):
+        args = ["llama-server", "--alias", self.listed(name)]
+        flag = "--hf-repo" if self.hf_repo_in_args else "--hf-file"
+        return {
+            "id": self.listed(name),
+            "aliases": [],
+            "status": {"args": [*args, flag, name]},
+        }
 
     def close_server(self):
         self.server.shutdown()
@@ -147,6 +164,22 @@ class PruneTests(unittest.TestCase):
     def test_missing_configured_model_refuses_deletion(self):
         self.routable.pop()
         self.assertNotEqual(self.prune(apply=True).returncode, 0)
+        self.assertTrue(all(p.exists() for p in self.paths))
+
+    def test_ud_name_listed_under_derived_tag_is_matched(self):
+        result = self.prune()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "owner/coder:UD-Q4_K_XL (listed as owner/coder:Q4_K_XL)", result.stdout
+        )
+
+    def test_name_outside_id_alias_or_hf_repo_refuses_deletion(self):
+        # The pre-#1221 guard grepped the whole document for the quoted
+        # name and passed on this.
+        self.hf_repo_in_args = False
+        result = self.prune(apply=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("'owner/coder:UD-Q4_K_XL' is not in", result.stdout)
         self.assertTrue(all(p.exists() for p in self.paths))
 
     def test_live_path_in_obsolete_snapshot_refuses_deletion(self):

@@ -71,6 +71,13 @@ class FakeRouter:
                 "data": [
                     {"id": "big.gguf", "aliases": ["text"]},
                     {"id": "next.gguf", "aliases": ["text-next"]},
+                    # llama.cpp 1.1.0 lists a UD- quant under its derived
+                    # tag; the configured name is only in --hf-repo (#1221).
+                    {
+                        "id": "org/m-GGUF:Q4_K_XL",
+                        "aliases": ["text-ud"],
+                        "status": {"args": ["--hf-repo", "org/m-GGUF:UD-Q4_K_XL"]},
+                    },
                 ]
             }
         self.calls.append(body)
@@ -274,6 +281,11 @@ class TestRun(Base):
             self.assertEqual(lpe.cmd_run(run_ns(self.root, model="big.gguf")), 1)
             self.assertEqual(lpe.cmd_run(run_ns(self.root, model="nope")), 1)
         self.assertFalse((self.root / "results").exists())
+
+    def test_configured_ud_name_resolves_to_the_listed_id(self):
+        run_dir = self.generate(incumbent="org/m-GGUF:UD-Q4_K_XL")
+        run = json.loads((run_dir / "run.json").read_text())
+        self.assertEqual(run["resolved"]["incumbent"], "org/m-GGUF:Q4_K_XL")
 
     def test_no_checkout_skips_and_no_cases_fails(self):
         err = io.StringIO()

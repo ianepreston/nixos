@@ -59,6 +59,8 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+import llm_router
+
 PROVIDER = "eval"
 TASK_FILES = ("meta.toml", "prompt.md", "test.sh")
 DEFAULT_TIMEOUT = 1800
@@ -179,10 +181,7 @@ def resolve_model(endpoint: str, key: str | None, model: str) -> str | None:
         listing = http_json(f"{endpoint}/v1/models", key)
     except (urllib.error.URLError, OSError):
         return None
-    for entry in listing.get("data", []):
-        if model == entry.get("id") or model in (entry.get("aliases") or []):
-            return entry.get("id")
-    return None
+    return (llm_router.find_entry(listing, model) or {}).get("id")
 
 
 def write_agent_dir(
