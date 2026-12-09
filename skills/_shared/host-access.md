@@ -411,6 +411,26 @@ Carry forward any custom SSH options the remote requires. Use the operator's
 terminal if authentication needs a touch or PIN. A read probe can establish
 fetch access. Confirm publication after a push using the remote SHA.
 
+On a workstation (anything importing the `yubikey` module), the user's ssh
+offers github.com only the operator's FIDO keys
+([yubikey.nix](../../modules/hardware/yubikey.nix), #1227). An unattended
+call cannot supply the PIN or touch, so a BatchMode github.com connection
+works only by riding a live master. This covers `git fetch`/`push` through
+the `insteadOf` rewrite and the user-level nix-secrets fetches behind
+`task secrets:*` and `nix flake lock`. Check first:
+
+```sh
+timeout -k 1s 5s ssh -o BatchMode=yes -O check git@github.com </dev/null
+```
+
+With no master, the call fails with `Permission denied (publickey)` and
+leaves nothing behind. Ask the operator to open one with the master command
+under "Deployment and operator handoff", with `target=git@github.com`, then
+recheck. Never work around it by offering the host's `~/.ssh/id_ed25519`
+explicitly. That key is the read-only nix-secrets deploy key. A master
+opened with it authenticates every later push in the session as that key,
+and those pushes fail with "marked as read only".
+
 ### HTTPS fallback
 
 The flake's [Git config](../../modules/system/_hm-core/git.nix) installs a

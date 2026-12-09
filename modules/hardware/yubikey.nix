@@ -124,48 +124,55 @@ in
       # entries take over on their own. At that point drop it from this
       # list (#501). GitHub is the one host that cannot be promoted that
       # way — see the `github.com` block below.
-      programs.ssh.settings."*".IdentityFile = [
+      #
+      # Only IdentityFile lives in this `Host * !github.com` block. Every
+      # other shared setting (ControlPersist, keepalives, …) stays in
+      # `Host *` (modules/system/ssh.nix), so github.com keeps all of
+      # them.
+      programs.ssh.settings."* !github.com".IdentityFile = [
         "${homeDirectory}/.ssh/id_ed25519"
       ]
       ++ (map stubPath tokens);
 
-      # GitHub is an exception to the promotion story above: it needs the
-      # sk keys pulled to the *front* for this host specifically.
+      # GitHub gets the sk keys and nothing else.
       #
       # The per-host `ssh/ed25519` is registered on GitHub as a read-only
       # *deploy key* on ianepreston/nix-secrets — that is how a server
       # fetches the private flake input — and deliberately not as an
-      # account key. So when `Host *` offers it to github.com first,
-      # GitHub accepts it: authentication succeeds as the deploy-key
-      # identity, ssh stops trying keys, and the push is then refused at
-      # the authorization step with "the key you are authenticating with
-      # has been marked as read only". Unlike a server pruned out of
-      # `_ssh-keys/`, there is no auth *failure* for ssh to fall back
-      # from, so without this block the sk keys are never reached.
+      # account key. Offered to github.com, GitHub accepts it:
+      # authentication succeeds as the deploy-key identity and pushes are
+      # then refused with "the key you are authenticating with has been
+      # marked as read only".
       #
-      # Note this reorders rather than replaces. IdentityFile accumulates
-      # across every matching block, so the effective list here is
-      # sk_1, sk_2, then `Host *`'s id_ed25519 — confirm with
-      # `ssh -G github.com`. ssh_config has no way to clear an inherited
-      # IdentityFile, and hoisting the software key into a
-      # `Host * !github.com` block would drop github.com out of all the
-      # shared `Host *` settings (ControlPersist, keepalives) too, which
-      # costs more than it buys. IdentitiesOnly is belt-and-braces
-      # against agent identities; it does not exclude the config-listed
-      # software key.
+      # Ordering the sk keys ahead of it is not enough (#1227). With no
+      # usable token (an unattended BatchMode call that cannot take the
+      # PIN, or no token plugged in) both sk attempts fail and ssh falls
+      # through to the deploy key. `ControlPersist yes` then makes that
+      # one connection the github.com master for the rest of the session,
+      # so every later push, interactive ones included, rides the
+      # read-only identity until `ssh -O exit git@github.com`.
       #
-      # Practical effect: with a token plugged in, an sk key signs and
-      # push works. With no token, both sk attempts fail and ssh falls
-      # through to the deploy key — so fetches still work unattended and
-      # only pushes fail, which is the same fallback posture `Host *`
-      # keeps for the fleet.
+      # IdentityFile accumulates across matching blocks and ssh_config
+      # cannot clear an inherited one, which is why the software key sits
+      # in the `Host * !github.com` block above rather than in `Host *`.
+      # Confirm with `ssh -G git@github.com`: only sk_1 and sk_2.
+      # IdentitiesOnly keeps agent identities out as well.
       #
-      # This costs a PIN + touch per session for interactive git, which
-      # ControlPersist (see modules/system/ssh.nix) collapses to one. It
-      # does not affect unattended upgrades: nixos-upgrade fetches
-      # nix-secrets as root under its own `GIT_SSH_COMMAND` with `-i
-      # <system ssh/ed25519> -o IdentitiesOnly=yes` (see
-      # modules/system/auto-rebuild.nix), which never reads this config.
+      # Practical effect: with a token plugged in and the PIN entered, an
+      # sk key signs and fetch and push both work. With no usable token,
+      # github.com ssh fails cleanly with `Permission denied (publickey)`
+      # and leaves no master behind, so the next attempt with a touch
+      # works. User-level unattended fetches over ssh (nix-secrets flake
+      # updates, agent `git fetch` through the `insteadOf` rewrite) need
+      # a live master — see "Git against origin" in
+      # skills/_shared/host-access.md.
+      #
+      # This costs a PIN + touch per session for git, which
+      # ControlPersist collapses to one. It does not affect unattended
+      # upgrades: nixos-upgrade fetches nix-secrets as root under its own
+      # `GIT_SSH_COMMAND` with `-i <system ssh/ed25519> -o
+      # IdentitiesOnly=yes` (see modules/system/auto-rebuild.nix), which
+      # never reads this config.
       programs.ssh.settings."github.com" = {
         IdentitiesOnly = true;
         IdentityFile = map stubPath tokens;
