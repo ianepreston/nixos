@@ -21,7 +21,7 @@ set: [pipefail]
 shopt: [globstar]
 tasks:
   radar:
-    desc: 'Collect LLM leaderboard leads and draft deduplicated candidate issues. Vars: CANDIDATES=/path/to/evidenced-candidates.json'
+    desc: 'Collect LLM leaderboard and Hugging Face trending-release leads (~70 public HF API reads; collect also reads the llm-candidate ledger with gh) and draft deduplicated candidate issues. Vars: CANDIDATES=/path/to/evidenced-candidates.json'
     silent: true
     vars:
       CANDIDATES: '{{.CANDIDATES | default ""}}'

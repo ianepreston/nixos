@@ -7,9 +7,9 @@ description: Review local-LLM leaderboard leads and publish human-approved candi
 
 Run `task llm:radar` first. It collects the agreed public leaderboard sources
 (LiveBench, Aider Polyglot, SWE-bench Verified, BFCL, OCRBench v2 and
-olmOCR-Bench) and exports the current fleet evaluation targets. Its first
-report classifies incomplete leads as pending; it creates no issue and
-downloads no model.
+olmOCR-Bench), Hugging Face's trending new releases, and the current fleet
+evaluation targets. Its first report classifies incomplete leads as pending;
+it creates no issue and downloads no model.
 
 Review the lead report at `${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-radar/leads.json`.
 Community posts can supply context, but they are leads only. Do not promote one
@@ -36,6 +36,9 @@ The collector uses these publisher sources and scores:
 - olmOCR-Bench: AllenAI's benchmark table and overall score (`vision`). These
   are document-processing system results; the olmOCR row identifies a pipeline
   release, not necessarily a unique model revision.
+- Hugging Face new releases (`hf-releases`): the trending GGUF,
+  `text-generation` and `image-text-to-text` listings, collapsed to original
+  releases (below). Unscored, so it catches a family no leaderboard lists yet.
 
 The collector reviews every scored row against the tracked shortlist policy
 in `scripts/llm-radar-policy.json` and the exported fleet targets, and
@@ -52,6 +55,32 @@ alias of its role on some host, it:
   (`outside-envelope`). Size comes from cited policy entries or the row's
   name. An unknown size is shortlisted with a note to confirm the primary
   repository, never treated as too large.
+
+`hf-releases` leads have no score, so no comparator or threshold applies.
+Each trending repo is followed through its `base_model:quantized:` tags (up
+to four hops) to an original release, so every quant and re-quant of one
+model is one lead, ranked by its best-trending repo. A root is then excluded
+as:
+
+- `derivative`: a finetune, merge or adapter of another author's model. A
+  finetune of the same HF author's own base is that vendor's post-training
+  and stays original (a lineage rule, not an organisation list: NVIDIA's
+  Nemotron-3.5-Bolt is tagged a finetune of Google's Gemma, so it is a
+  derivative here);
+- `not-chat`: a `pipeline_tag` other than `text-generation` (`generalist` and
+  `coding`) or `image-text-to-text` (`vision` and `generalist`);
+- `stale`: created more than the policy's `maxAgeDays` (180) ago;
+- `already-filed`: an open or closed `llm-candidate` issue body names the
+  root's repo id, so `collect` reads the GitHub ledger too;
+- `unresolved`: a lineage or root lookup failed.
+
+A vendor's `-GGUF` repo and its safetensors repo are one family (`variant`).
+Size comes from the root's `safetensors.total` (or a GGUF-only repo's
+`gguf.total`), basis `hf`, ahead of policy entries or the name, and the
+envelope still applies. The first five by trending order are shortlisted as
+an "unscored release lead" with `primaryRepo` already filled in. That means
+the model card is worth reading, not that it beats anything: promotion still
+needs the exact GGUF artifact and, for a fair comparison, a score source.
 
 Rows the policy cites as API-only are `no-public-weights`. The best five
 eligible rows per source are shortlisted; the rest are `over-cap`. Each
