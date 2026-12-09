@@ -155,6 +155,18 @@
     },
     {
       "customType": "regex",
+      "description": "Track QMD's release-tagged flake input the same way as SparkyFitness: the renovate-hashes workflow re-locks only this input on the Renovate PR branch.",
+      "managerFilePatterns": ["/^flake\\.nix$/"],
+      "matchStrings": [
+        "qmd\\.url\\s*=\\s*\"github:tobi/qmd/v(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "tobi/qmd",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
       "description": "Update the primary NixOS nixpkgs release channel in flake.nix",
       "managerFilePatterns": ["/^flake\\.nix$/"],
       "matchStrings": [
