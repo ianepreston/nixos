@@ -370,8 +370,9 @@ apply, including its optional attribution footer rule):
   old incumbent is deleted or kept as a named peer, whichever the user picks.
   In the same PR, update that alias's entry under `comparators` in
   `scripts/llm-radar-policy.json`: the new incumbent, and its rows (or a
-  recorded absence) on each leaderboard of the alias's role. The `llm-radar`
-  flake check fails until they match.
+  recorded absence) on each leaderboard of the alias's role, keeping the
+  unscored `hf-releases` absence. The `llm-radar` flake check fails until
+  they match.
 - **peer:** rename `-next` to a lasting alias the user picks (for example
   `text-nemotron`).
 - **reject / defer:** no PR. Preserve the worktree and branch for the user's

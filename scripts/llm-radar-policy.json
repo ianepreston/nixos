@@ -42,6 +42,18 @@
       "scoreFloor": 50.0,
       "minImprovement": 1.0,
       "semantics": "Unit-test pass rate on PDF-to-text conversion; rows are document pipelines, not necessarily a single model revision."
+    },
+    "hf-releases": {
+      "scored": false,
+      "limit": 5,
+      "listingLimit": 40,
+      "maxLineageHops": 4,
+      "maxAgeDays": 180,
+      "pipelineRoles": {
+        "text-generation": ["generalist", "coding"],
+        "image-text-to-text": ["vision", "generalist"]
+      },
+      "semantics": "Hugging Face trending repos (#1198): the top listingLimit by trendingScore for filter=gguf and for each pipelineRoles tag, collapsed through base_model:quantized: tags (up to maxLineageHops) to their original repo. Cross-author finetunes, merges and adapters are derivatives; a same-author finetune is the vendor's own post-training. A root's pipeline_tag sets its roles; anything else is not-chat. Roots created more than maxAgeDays ago are stale. Unscored: ranked by trending order, no comparator or threshold."
     }
   },
   "openWeightTokens": [
@@ -152,6 +164,9 @@
           },
           "aider-polyglot": {
             "absent": "Qwen3.8-27B has no Aider Polyglot row; its predecessor Qwen3.6-27B is a different post-train and is not substituted."
+          },
+          "hf-releases": {
+            "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
           }
         }
       },
@@ -163,6 +178,9 @@
           },
           "bfcl": {
             "absent": "gpt-oss-20b has no BFCL v4 row."
+          },
+          "hf-releases": {
+            "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
           }
         }
       },
@@ -174,6 +192,9 @@
           },
           "olmocr-bench": {
             "absent": "olmOCR-Bench ranks document pipelines; Qwen3-VL has no row."
+          },
+          "hf-releases": {
+            "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
           }
         }
       }
@@ -188,6 +209,9 @@
           },
           "livebench": {
             "absent": "Qwen3-8B is not in LiveBench's current default release."
+          },
+          "hf-releases": {
+            "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
           }
         }
       },
@@ -199,6 +223,9 @@
           },
           "olmocr-bench": {
             "absent": "olmOCR-Bench ranks document pipelines; Qwen3-VL has no row."
+          },
+          "hf-releases": {
+            "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
           }
         }
       }
