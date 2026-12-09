@@ -46,6 +46,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import llm_router
+
 ROLES = ("challenger", "incumbent")
 SLOTS = ("r1", "r2")
 VERDICTS = {"a": "A", "b": "B", "t": "tie", "tie": "tie"}
@@ -142,10 +144,7 @@ def resolve_model(endpoint: str, key: str | None, model: str) -> str | None:
         listing = http_json(f"{endpoint}/v1/models", key, timeout=30)
     except (urllib.error.URLError, OSError):
         return None
-    for entry in listing.get("data", []):
-        if model == entry.get("id") or model in (entry.get("aliases") or []):
-            return entry.get("id")
-    return None
+    return (llm_router.find_entry(listing, model) or {}).get("id")
 
 
 def git_head(path: Path) -> str | None:

@@ -41,6 +41,8 @@ import urllib.request
 import zlib
 from pathlib import Path
 
+import llm_router
+
 LIST_RULE_KEYS = {"must", "must_not", "want", "may_be_empty", "link", "ignore", "note"}
 TYPOGRAPHY = str.maketrans({**dict.fromkeys("‐‑‒–—−", "-"), "‘": "'", "’": "'"})
 
@@ -435,15 +437,15 @@ def http_json(url: str, key: str | None, body: dict | None = None, timeout: int 
 
 
 def model_entry(endpoint: str, key: str | None, model: str) -> dict | None:
-    """The router's /v1/models entry for a router name or alias, or None."""
+    """The router's /v1/models entry for a router name, or None.
+
+    A router name is an id, an alias or the configured `--hf-repo` name
+    (see llm_router.py for why the last can differ from the id)."""
     try:
         listing = http_json(f"{endpoint}/v1/models", key, timeout=30)
     except (urllib.error.URLError, OSError):
         return None
-    for entry in listing.get("data", []):
-        if model == entry.get("id") or model in (entry.get("aliases") or []):
-            return entry
-    return None
+    return llm_router.find_entry(listing, model)
 
 
 def resolve_model(endpoint: str, key: str | None, model: str) -> str | None:
@@ -800,6 +802,13 @@ def cmd_gate(ns: argparse.Namespace) -> int:
     if resolved is None:
         print(f"model {model!r} is not routable at {endpoint}", file=sys.stderr)
         return 1
+    # The role label compares resolved ids: the configured incumbent name
+    # need not be the id the router lists it under (#1221).
+    incumbent_resolved = (
+        resolved
+        if model == target["incumbent"]
+        else resolve_model(endpoint, key, target["incumbent"])
+    )
     # Address the model by its resolved id throughout, so an alias moving
     # mid-run can't switch what is being measured.
     base = {"model": resolved, "stream": False, "cache_prompt": False}
@@ -944,6 +953,7 @@ def cmd_gate(ns: argparse.Namespace) -> int:
         "model": model,
         "resolved_model": resolved,
         "incumbent": target["incumbent"],
+        "incumbent_resolved": incumbent_resolved,
         "context_tokens": ctx,
         "resident_budget_mib": contract["residentBudgetMiB"],
         "at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ"),
@@ -960,9 +970,9 @@ def cmd_gate(ns: argparse.Namespace) -> int:
 
 def render_gates(result: dict) -> str:
     passed = sum(g["pass"] for g in result["gates"])
-    role = (
-        "incumbent" if result["resolved_model"] == result["incumbent"] else "challenger"
-    )
+    # Results saved before #1221 lack incumbent_resolved.
+    incumbent = result.get("incumbent_resolved") or result["incumbent"]
+    role = "incumbent" if result["resolved_model"] == incumbent else "challenger"
     speed = result["speed_at_context"]
     lines = [
         f"## Tier-0 gates: {result['host']} `{result['alias']}`",
