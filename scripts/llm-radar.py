@@ -17,7 +17,10 @@ import json
 import math
 import re
 import subprocess
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +35,9 @@ SOURCES = {
     "bfcl": "https://gorilla.cs.berkeley.edu/leaderboard.html",
     "ocrbench-v2": "https://huggingface.co/spaces/ling99/OCRBench-v2-leaderboard/raw/main/OCRBench_en.csv",
     "olmocr-bench": "https://raw.githubusercontent.com/allenai/olmocr/main/README.md",
+    # Open-vocabulary release lead source (#1198): trending repos collapsed
+    # to their original model, unscored.
+    "hf-releases": "https://huggingface.co/api/models",
 }
 # The tracked shortlist policy (#779): per-source thresholds and caps, the
 # review-size envelope, cited family sizes and per-alias incumbent comparators.
@@ -337,7 +343,246 @@ def olmocr_leads(data: Any, url: str) -> list[dict[str, Any]]:
     return leads
 
 
-def source_leads(name: str, url: str) -> list[dict[str, Any]]:
+def base_models(tags: Any, relation: str) -> list[str]:
+    """Parent repos an HF repo declares with `base_model:<relation>:<repo>`."""
+    prefix = f"base_model:{relation}:"
+    return [
+        t[len(prefix) :]
+        for t in (tags if isinstance(tags, list) else [])
+        if isinstance(t, str) and t.startswith(prefix)
+    ]
+
+
+def repo_author(repo: str) -> str:
+    return repo.split("/", 1)[0].lower()
+
+
+def repo_filed(repo: str, issues: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The first ledger issue whose body names `repo` as a whole repository id.
+
+    HF ids are case-insensitive; `Qwen/Qwen3.8-27B` must not match inside
+    `Qwen/Qwen3.8-27B-FP8` or `unsloth/Qwen3.8-27B-GGUF`.
+    """
+    pattern = re.compile(rf"(?<![\w.-]){re.escape(repo)}(?![\w.-])", re.IGNORECASE)
+    return next((i for i in issues if pattern.search(i.get("body") or "")), None)
+
+
+def hf_root(
+    row: dict[str, Any], info: Callable[[str], dict[str, Any]], hops: int
+) -> tuple[str, list[str]]:
+    """Follow `base_model:quantized:` up to `hops` parents; return root and path.
+
+    The listing row carries its own tags, so its first hop costs no request.
+    A self-referencing or ambiguous (several parents) tag ends the walk there.
+    """
+    repo, tags, path = row["id"], row.get("tags"), [row["id"]]
+    for _ in range(hops):
+        parents = base_models(tags, "quantized")
+        if len(parents) != 1 or parents[0] in path:
+            break
+        repo = parents[0]
+        path.append(repo)
+        tags = info(repo).get("tags")
+    return repo, path
+
+
+def hf_derivative(
+    repo: str, info: Callable[[str], dict[str, Any]], hops: int
+) -> str | None:
+    """Why `repo` is someone else's derivative, or None for an original.
+
+    A finetune whose base has the same HF author is the vendor's own
+    post-training: it stays original, and its base is checked in turn. This
+    is a lineage rule, not a list of organisations.
+    """
+    for _ in range(hops):
+        tags = info(repo).get("tags")
+        bases = [
+            (relation, base)
+            for relation in ("finetune", "merge", "adapter")
+            for base in base_models(tags, relation)
+        ]
+        if not bases:
+            return None
+        relation, base = bases[0]
+        if relation != "finetune" or len(bases) > 1:
+            return f"{relation} of {base}"
+        if repo_author(base) != repo_author(repo):
+            return f"finetune of {base} by another author"
+        repo = base
+    return None
+
+
+def hf_release_leads(
+    listings: list[list[dict[str, Any]]],
+    info: Callable[[str], dict[str, Any]],
+    issues: list[dict[str, Any]],
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """Collapse trending HF repos to original releases; mark each root's fate.
+
+    Every root gets one lead. Excluded roots (`unresolved`, `derivative`,
+    `not-chat`, `stale`, `already-filed`) carry their status here, so the
+    source cap in `review_leads` only counts releases still in contention.
+    """
+    policy = SOURCE_POLICIES["hf-releases"]
+    hops = policy["maxLineageHops"]
+    rows: dict[str, dict[str, Any]] = {}
+    for listing in listings:
+        if not isinstance(listing, list):
+            raise ValueError("HF model listing is not a JSON array")  # noqa: TRY004 - the adapter contract raises ValueError
+        for row in listing:
+            if isinstance(row, dict) and isinstance(row.get("id"), str):
+                score = row.get("trendingScore")
+                if (
+                    isinstance(score, bool)
+                    or not isinstance(score, int | float)
+                    or not math.isfinite(score)
+                ):
+                    score = 0
+                row = row | {"trendingScore": score}
+                kept = rows.get(row["id"])
+                if kept is None or row["trendingScore"] > kept["trendingScore"]:
+                    rows[row["id"]] = row
+    if not rows:
+        raise ValueError("no trending HF model rows")
+    roots: dict[str, dict[str, Any]] = {}
+    for row in sorted(rows.values(), key=lambda r: -r["trendingScore"]):
+        try:
+            root, _ = hf_root(row, info, hops)
+            error = None
+        except OSError as exc:
+            root, error = row["id"], str(exc)
+        entry = roots.setdefault(
+            root, {"trendingScore": row["trendingScore"], "listed": [], "error": None}
+        )
+        entry["listed"].append(row["id"])
+        entry["error"] = entry["error"] or error
+    return [
+        hf_root_lead(root, entry, rank, info, issues, now)
+        for rank, (root, entry) in enumerate(roots.items(), start=1)
+    ]
+
+
+def hf_root_lead(
+    root: str,
+    entry: dict[str, Any],
+    rank: int,
+    info: Callable[[str], dict[str, Any]],
+    issues: list[dict[str, Any]],
+    now: datetime,
+) -> dict[str, Any]:
+    """One collapsed root as a lead, or as an excluded lead with its reason."""
+    policy = SOURCE_POLICIES["hf-releases"]
+    name = root.rsplit("/", 1)[-1]
+    lead = {
+        "source": "hf-releases",
+        "sourceUrl": f"https://huggingface.co/{root}",
+        "family": name,
+        # A vendor's own -GGUF repo and its safetensors repo are one model.
+        "canonicalFamily": canonical_family(
+            re.sub(r"-gguf$", "", name, flags=re.IGNORECASE)
+        ),
+        "primaryRepo": root,
+        "publishedScores": {},
+        "trendingRank": rank,
+        "trendingScore": entry["trendingScore"],
+        "listedRepos": entry["listed"],
+    }
+
+    def excluded(reason: str, detail: str, **extra: Any) -> dict[str, Any]:
+        return lead | extra | {"status": "excluded", "reason": reason, "detail": detail}
+
+    if entry["error"]:
+        return excluded("unresolved", entry["error"])
+    try:
+        facts = info(root)
+        derivative = hf_derivative(root, info, policy["maxLineageHops"])
+    except OSError as exc:
+        return excluded("unresolved", str(exc))
+    if facts.get("private") or facts.get("disabled"):
+        return excluded("unresolved", "repository is private or disabled")
+    if derivative:
+        return excluded("derivative", derivative)
+    pipeline = facts.get("pipeline_tag")
+    roles = policy["pipelineRoles"].get(pipeline)
+    if roles is None:
+        return excluded("not-chat", f"pipeline tag {pipeline!r}")
+    try:
+        created = datetime.fromisoformat(facts["createdAt"])
+    except (KeyError, TypeError, ValueError):
+        return excluded("unresolved", "repository has no valid createdAt")
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    lead |= {
+        "roles": roles,
+        "role": "+".join(roles),
+        "modalities": ["text", "image"] if "vision" in roles else ["text"],
+        "pipelineTag": pipeline,
+        "createdAt": facts["createdAt"],
+        "hfParams": hf_params(facts),
+    }
+    age = (now - created).days
+    if age > policy["maxAgeDays"]:
+        return excluded(
+            "stale", f"created {age} days ago > {policy['maxAgeDays']}-day window"
+        )
+    filed = repo_filed(root, issues)
+    if filed is not None:
+        return excluded(
+            "already-filed",
+            f"#{filed.get('number')} names {root}",
+            filedIssue=filed.get("url") or filed.get("number"),
+        )
+    return lead
+
+
+def hf_params(facts: dict[str, Any]) -> dict[str, Any] | None:
+    """HF's own parameter count: safetensors first, a GGUF-only repo's header second."""
+    for field in ("safetensors", "gguf"):
+        total = (facts.get(field) or {}).get("total")
+        if isinstance(total, int) and not isinstance(total, bool) and total > 0:
+            return {"total": total, "field": f"{field}.total"}
+    return None
+
+
+def hf_listing_urls(url: str) -> list[str]:
+    policy = SOURCE_POLICIES["hf-releases"]
+    common = {
+        "sort": "trendingScore",
+        "direction": "-1",
+        "limit": policy["listingLimit"],
+    }
+    queries = [{"filter": "gguf"}] + [
+        {"pipeline_tag": tag} for tag in policy["pipelineRoles"]
+    ]
+    return [f"{url}?{urllib.parse.urlencode(q | common)}" for q in queries]
+
+
+def hf_source_leads(
+    url: str, ledger: Callable[[], list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    cache: dict[str, dict[str, Any]] = {}
+
+    def info(repo: str) -> dict[str, Any]:
+        if repo not in cache:
+            value = fetch_json(f"{url}/{urllib.parse.quote(repo, safe='/')}")
+            if not isinstance(value, dict):
+                raise OSError(f"{repo}: HF model info is not a JSON object")
+            cache[repo] = value
+        return cache[repo]
+
+    listings = [fetch_json(u) for u in hf_listing_urls(url)]
+    return hf_release_leads(listings, info, ledger(), datetime.now(UTC))
+
+
+def source_leads(
+    name: str,
+    url: str,
+    ledger: Callable[[], list[dict[str, Any]]] = list,
+) -> list[dict[str, Any]]:
+    if name == "hf-releases":
+        return hf_source_leads(url, ledger)
     data = fetch(url)
     if name == "livebench":
         if not isinstance(data, str):
@@ -409,6 +654,31 @@ def lead_score(lead: dict[str, Any]) -> float:
     return next(iter(lead["publishedScores"].values()))
 
 
+def is_scored(source: str) -> bool:
+    return SOURCE_POLICIES[source].get("scored", True)
+
+
+def lead_rank(lead: dict[str, Any]) -> float:
+    """Higher is better: the published score, or trending order if unscored."""
+    return lead_score(lead) if is_scored(lead["source"]) else -lead["trendingRank"]
+
+
+def lead_roles(lead: dict[str, Any]) -> list[str]:
+    """A leaderboard's one role, or an HF release's pipeline-derived roles."""
+    return lead.get("roles") or [SOURCE_POLICIES[lead["source"]]["role"]]
+
+
+def source_roles(policy: dict[str, Any]) -> set[str]:
+    if "role" in policy:
+        return {policy["role"]}
+    return {r for roles in policy["pipelineRoles"].values() for r in roles}
+
+
+def open_weight(lead: dict[str, Any]) -> bool:
+    """An HF release lead is a public repo by construction; names are guessed."""
+    return not is_scored(lead["source"]) or likely_open_weight(lead["family"])
+
+
 def family_policy(canonical: str) -> dict[str, Any] | None:
     """The cited policy entry for a family, matched against its whole key."""
     return next(
@@ -435,6 +705,15 @@ def name_size(name: str) -> float | None:
 
 
 def lead_size(lead: dict[str, Any]) -> dict[str, Any]:
+    """HF's own count when the lead names a repo, else policy, else the name."""
+    params = lead.get("hfParams")
+    if params is not None:
+        return {
+            "totalParamsB": round(params["total"] / 1e9, 1),
+            "basis": "hf",
+            "openWeights": True,
+            "evidence": f"{params['field']} of {lead['primaryRepo']}",
+        }
     entry = family_policy(lead["canonicalFamily"])
     if entry is not None:
         return {
@@ -502,17 +781,35 @@ def review_alias(
     policy = SOURCE_POLICIES[lead["source"]]
     target = contract["targets"][alias]
     comp = comparator(host, alias, target, lead["source"], source_leads)
-    if comp["score"] is None:
-        threshold, basis = policy["scoreFloor"], "source score floor"
-    else:
-        threshold = round(comp["score"] + policy["minImprovement"], 2)
-        basis = f"incumbent {comp['score']} + {policy['minImprovement']}"
     envelope = round(
         contract["residentBudgetMiB"]
         / 1024
         * POLICY["reviewEnvelope"]["paramsBPerBudgetGiB"],
         1,
     )
+    if not is_scored(lead["source"]):
+        # No published score, so no comparator or threshold: only the envelope.
+        verdict = {
+            "host": host,
+            "alias": alias,
+            "incumbent": target["incumbent"],
+            "comparator": comp,
+            "threshold": None,
+            "thresholdBasis": "unscored source",
+            "envelopeParamsB": envelope,
+        }
+        total = size["totalParamsB"]
+        if total is not None and total > envelope:
+            return verdict | {
+                "verdict": "outside-envelope",
+                "detail": f"{total}B total parameters > {envelope}B review envelope",
+            }
+        return verdict | {"verdict": "eligible", "detail": "unscored release lead"}
+    if comp["score"] is None:
+        threshold, basis = policy["scoreFloor"], "source score floor"
+    else:
+        threshold = round(comp["score"] + policy["minImprovement"], 2)
+        basis = f"incumbent {comp['score']} + {policy['minImprovement']}"
     verdict = {
         "host": host,
         "alias": alias,
@@ -557,25 +854,32 @@ def review_leads(
     host, it clears that alias's incumbent comparator (or the source floor
     where none exists) and is not known to be larger than the host's review
     envelope. Unknown size is retained, never treated as too large.
+
+    An unscored source (`hf-releases`) has no comparator or threshold: its
+    leads rank by trending order and only the envelope and cap apply. Leads
+    its adapter already excluded (lineage, staleness, ledger) pass through.
     """
     by_source: dict[str, list[dict[str, Any]]] = {}
-    for lead in leads:
-        by_source.setdefault(lead["source"], []).append(lead)
     reviewed = []
+    for lead in leads:
+        if "status" in lead:
+            reviewed.append(lead)
+            continue
+        by_source.setdefault(lead["source"], []).append(lead)
     for source, source_leads in by_source.items():
-        role = SOURCE_POLICIES[source]["role"]
         # Open-weight filtering precedes variant dedupe, so a composite or
         # closed row can never stand in for an open row of the same family.
         best: dict[str, dict[str, Any]] = {}
         for lead in source_leads:
-            if not likely_open_weight(lead["family"]):
+            if not open_weight(lead):
                 continue
             current = best.get(lead["canonicalFamily"])
-            if current is None or lead_score(lead) > lead_score(current):
+            if current is None or lead_rank(lead) > lead_rank(current):
                 best[lead["canonicalFamily"]] = lead
         eligible = []
         for lead in source_leads:
-            if not likely_open_weight(lead["family"]):
+            roles = lead_roles(lead)
+            if not open_weight(lead):
                 reviewed.append(
                     lead
                     | {
@@ -592,7 +896,11 @@ def review_leads(
                     | {
                         "status": "excluded",
                         "reason": "variant",
-                        "detail": f"lower-scoring variant of {kept['family']}",
+                        "detail": (
+                            f"lower-scoring variant of {kept['family']}"
+                            if is_scored(source)
+                            else f"lower-trending variant of {kept['primaryRepo']}"
+                        ),
                     }
                 )
                 continue
@@ -612,7 +920,7 @@ def review_leads(
                 review_alias(lead, size, host, alias, contract, source_leads)
                 for host, contract in sorted(contracts.items())
                 for alias, target in sorted(contract["targets"].items())
-                if target["role"] == role
+                if target["role"] in roles
             ]
             entry = lead | {"size": size, "aliases": aliases}
             challenges = [
@@ -632,10 +940,10 @@ def review_leads(
                     "detail": "; ".join(
                         f"{a['host']}/{a['alias']}: {a['detail']}" for a in aliases
                     )
-                    or f"no fleet alias has role {role}",
+                    or f"no fleet alias has role {'/'.join(roles)}",
                 }
             )
-        eligible.sort(key=lead_score, reverse=True)
+        eligible.sort(key=lead_rank, reverse=True)
         limit = SOURCE_POLICIES[source]["limit"]
         for rank, entry in enumerate(eligible, start=1):
             if rank > limit:
@@ -654,6 +962,8 @@ def review_leads(
                 if entry["size"]["basis"] == "unknown"
                 else f"challenges {', '.join(entry['challenges'])}"
             )
+            if not is_scored(source):
+                note = f"unscored release lead; {note}"
             reviewed.append(
                 entry | {"status": "shortlisted", "sourceRank": rank, "reason": note}
             )
@@ -665,13 +975,21 @@ def load_contracts(target_paths: list[Path]) -> dict[str, dict[str, Any]]:
     return {path.stem: json.loads(path.read_text()) for path in target_paths}
 
 
-def collect(contracts: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """Collect adapter-specific leads and review every one against the fleet."""
+def collect(
+    contracts: dict[str, dict[str, Any]],
+    ledger: Callable[[], list[dict[str, Any]]] = list,
+) -> list[dict[str, Any]]:
+    """Collect adapter-specific leads and review every one against the fleet.
+
+    `ledger` returns the `llm-candidate` issues. Only `hf-releases` reads it
+    (to mark `already-filed` before its cap), so a ledger failure makes that
+    one source unavailable rather than failing the whole collection.
+    """
     report = []
     raw_leads = []
     for name, url in SOURCES.items():
         try:
-            adapter_leads = source_leads(name, url)
+            adapter_leads = source_leads(name, url, ledger)
         except (ValueError, TypeError, KeyError, csv.Error) as exc:
             report.append(
                 {
@@ -701,7 +1019,10 @@ def collect(contracts: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
                     "url": url,
                     "status": "no-shortlist",
                     "detail": "source parsed but no row passed the open-weight, "
-                    "comparator/threshold and review-size filters",
+                    "comparator/threshold and review-size filters"
+                    if is_scored(name)
+                    else "source parsed but no release passed the lineage, "
+                    "chat, staleness, ledger and review-size filters",
                 }
             )
     return report + raw_leads
@@ -888,6 +1209,28 @@ def github_issues(repo: str) -> list[dict[str, Any]]:
     return json.loads(completed.stdout)
 
 
+def ledger_loader(repo: str, path: Path | None) -> Callable[[], list[dict[str, Any]]]:
+    """A once-only issue-ledger read; any failure surfaces as OSError."""
+    cache: list[list[dict[str, Any]]] = []
+
+    def load() -> list[dict[str, Any]]:
+        if not cache:
+            try:
+                issues = (
+                    json.loads(path.read_text())
+                    if path is not None
+                    else github_issues(repo)
+                )
+            except (subprocess.CalledProcessError, ValueError) as exc:
+                raise OSError(f"llm-candidate ledger: {exc}") from exc
+            if not isinstance(issues, list):
+                raise OSError("llm-candidate ledger is not a JSON array")
+            cache.append(issues)
+        return cache[0]
+
+    return load
+
+
 def materialize_evidence(candidate: dict[str, Any]) -> dict[str, Any]:
     """Fetch the authoritative config and declared GGUF shard sizes from HF."""
     required = {
@@ -1046,6 +1389,8 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
     collect_parser = subparsers.add_parser("collect")
     collect_parser.add_argument("--target", action="append", required=True, type=Path)
+    collect_parser.add_argument("--repo", default="ianepreston/nixos")
+    collect_parser.add_argument("--ledger", type=Path)
     radar_parser = subparsers.add_parser("radar")
     radar_parser.add_argument("--target", action="append", required=True, type=Path)
     radar_parser.add_argument("--candidates", required=True, type=Path)
@@ -1054,7 +1399,7 @@ def main() -> None:
     radar_parser.add_argument("--ledger", type=Path)
     args = parser.parse_args()
     output = (
-        collect(load_contracts(args.target))
+        collect(load_contracts(args.target), ledger_loader(args.repo, args.ledger))
         if args.command == "collect"
         else radar(args.target, args.candidates, args.repo, args.offline, args.ledger)
     )

@@ -716,7 +716,7 @@ class ShortlistPolicyTest(unittest.TestCase):
                     sources = {
                         s
                         for s, p in radar.SOURCE_POLICIES.items()
-                        if p["role"] == target["role"]
+                        if target["role"] in radar.source_roles(p)
                     }
                     self.assertEqual(sources, set(entry["sources"]))
                     for rule in entry["sources"].values():
@@ -783,6 +783,338 @@ class FitClassifierTest(unittest.TestCase):
             "unfamiliar architecture 'newarch'",
             radar.attention_needs_review(QWEN3_8B | {"model_type": "newarch"}),
         )
+
+
+def hf_repo(created, pipeline="text-generation", params=None, gguf=None, tags=()):
+    info = {"createdAt": created, "pipeline_tag": pipeline, "tags": list(tags)}
+    if params is not None:
+        info["safetensors"] = {"total": params}
+    if gguf is not None:
+        info["gguf"] = {"total": gguf}
+    return info
+
+
+def quantized(parent):
+    return (f"base_model:{parent}", f"base_model:quantized:{parent}")
+
+
+def hf_row(repo, trending, tags=()):
+    return {"id": repo, "trendingScore": trending, "tags": list(tags)}
+
+
+# Lineage (tags, authors, pipeline tags) as HF's trending listings and model
+# API served it for #1198 (2026-12-04 to 2026-12-08), trimmed to the fields the
+# adapter reads. Exact sizes are `safetensors.total`; round ones, and the
+# acme/ and self/ repos, are illustrative.
+HF_NOW = radar.datetime(2026, 12, 4, tzinfo=radar.UTC)
+HF_INFO = {
+    "Qwen/Qwen4-35B-A3B": hf_repo(
+        "2026-12-03T02:45:46.000Z", "image-text-to-text", 56823261843
+    ),
+    "unsloth/Qwen4-35B-A3B-GGUF": hf_repo(
+        "2026-12-03T04:11:31.000Z", tags=quantized("Qwen/Qwen4-35B-A3B")
+    ),
+    "OpenUncensored/Qwen4-35B-A3B-Uncensored": hf_repo(
+        "2026-12-04T03:04:45.000Z",
+        "image-text-to-text",
+        56823261843,
+        tags=("base_model:finetune:Qwen/Qwen4-35B-A3B",),
+    ),
+    "thinkingmachines/Inkling-2-Mini": hf_repo(
+        "2026-11-17T00:00:00.000Z", "image-text-to-text", 30000000000
+    ),
+    "AtomicChat/Inkling-2-Mini-Uncensored-GGUF": hf_repo(
+        "2026-11-20T00:00:00.000Z",
+        "image-text-to-text",
+        tags=("base_model:adapter:thinkingmachines/Inkling-2-Mini",),
+    ),
+    "Qwen/Qwen3.8-27B": hf_repo("2026-08-05T00:00:00.000Z", params=27781427200),
+    "Qwen/Qwen3.8-Flash-Next": hf_repo(
+        "2026-11-01T00:00:00.000Z", "image-text-to-text", 180000000000
+    ),
+    "Qwen/Qwen-Image-2.1": hf_repo("2026-11-25T00:00:00.000Z", "text-to-image"),
+    # A vendor finetune of its own base stays original...
+    "ai-sage/GigaChat4-37B-A4B-bf16": hf_repo(
+        "2026-11-20T14:12:42.000Z",
+        params=38257903040,
+        tags=("base_model:finetune:ai-sage/GigaChat4-37B-A4B-base",),
+    ),
+    "ai-sage/GigaChat4-37B-A4B-base": hf_repo(
+        "2026-11-19T00:00:00.000Z", params=38257903040
+    ),
+    # ...but NVIDIA's Bolt-E4B is tagged a finetune of Google's Gemma, so the
+    # same-author rule cannot keep it (#1198 expected otherwise).
+    "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16": hf_repo(
+        "2026-10-05T04:25:48.000Z",
+        params=7996156490,
+        tags=("base_model:finetune:google/gemma-4-E4B-it",),
+    ),
+    # The vendor's GGUF-only repo declares no parent; HF's GGUF header count
+    # sizes it, and its safetensors sibling is the same family.
+    "openbmb/MiniCPM5-15B-A2.5B-GGUF": hf_repo(
+        "2026-11-18T13:00:12.000Z", gguf=15002556640
+    ),
+    "openbmb/MiniCPM5-15B-A2.5B": hf_repo(
+        "2026-11-18T12:00:00.000Z", params=15002556640
+    ),
+    "acme/Fresh-Release": hf_repo("2026-12-01T00:00:00.000Z"),
+    "acme/Old-Release-14B": hf_repo("2026-05-01T00:00:00.000Z", params=14e9),
+}
+HF_LISTINGS = [
+    [
+        hf_row("unsloth/Qwen4-35B-A3B-GGUF", 2289, quantized("Qwen/Qwen4-35B-A3B")),
+        # An abliterated repo claiming to quantize the original collapses into it.
+        hf_row(
+            "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+            900,
+            quantized("Qwen/Qwen4-35B-A3B"),
+        ),
+        # A quantization of a quantization.
+        hf_row(
+            "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+            800,
+            quantized("unsloth/Qwen4-35B-A3B-GGUF"),
+        ),
+        hf_row(
+            "prism-ml/Ternary-Bonsai-2.5-27B-GGUF", 700, quantized("Qwen/Qwen3.8-27B")
+        ),
+        hf_row(
+            "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+            650,
+            quantized("OpenUncensored/Qwen4-35B-A3B-Uncensored"),
+        ),
+        hf_row(
+            "chatrlabs/Qwen-Image-2.1-Quantized", 600, quantized("Qwen/Qwen-Image-2.1")
+        ),
+        hf_row(
+            "unsloth/Inkling-2-Mini-GGUF",
+            550,
+            quantized("thinkingmachines/Inkling-2-Mini"),
+        ),
+        hf_row(
+            "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+            500,
+            ("base_model:adapter:thinkingmachines/Inkling-2-Mini",),
+        ),
+        hf_row("openbmb/MiniCPM5-15B-A2.5B-GGUF", 450),
+        # A repo tagged as a quantization of itself ends its own walk.
+        hf_row("self/Loop-GGUF", 10, quantized("self/Loop-GGUF")),
+    ],
+    [
+        hf_row("ai-sage/GigaChat4-37B-A4B-bf16", 400),
+        hf_row("nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16", 350),
+        hf_row(
+            "bartowski/MiniCPM5-15B-A2.5B-GGUF",
+            300,
+            quantized("openbmb/MiniCPM5-15B-A2.5B"),
+        ),
+        hf_row("acme/Fresh-Release", 250),
+        hf_row("acme/Old-Release-14B", 200),
+        # The same repo in two listings counts once.
+        hf_row(
+            "prism-ml/Ternary-Bonsai-2.5-27B-GGUF", 700, quantized("Qwen/Qwen3.8-27B")
+        ),
+    ],
+    [hf_row("Qwen/Qwen3.8-Flash-Next", 150)],
+]
+HF_INFO["self/Loop-GGUF"] = hf_repo(
+    "2026-12-01T00:00:00.000Z", tags=quantized("self/Loop-GGUF")
+)
+HF_LEDGER = [
+    {"number": 1197, "body": "Primary: https://huggingface.co/Qwen/Qwen4-35B-A3B"},
+    {"number": 1040, "body": "- Primary repo: `thinkingmachines/inkling-2-mini`"},
+    # A derived repo id must not mark its original as filed.
+    {"number": 1, "body": "unsloth/Qwen3.8-27B-GGUF and Qwen/Qwen3.8-27B-FP8"},
+]
+
+
+def hf_info(repo):
+    if repo not in HF_INFO:
+        raise OSError(f"https://huggingface.co/api/models/{repo}: HTTP Error 404")
+    return HF_INFO[repo]
+
+
+class HfReleasesTest(unittest.TestCase):
+    """#1198: trending HF repos collapsed by lineage into release leads."""
+
+    def leads(self, listings=HF_LISTINGS, ledger=HF_LEDGER, info=hf_info):
+        return radar.hf_release_leads(listings, info, ledger, HF_NOW)
+
+    def reviewed(self, **kwargs):
+        return {
+            lead["primaryRepo"]: lead
+            for lead in radar.review_leads(self.leads(**kwargs), CONTRACTS)
+        }
+
+    def test_lineage_collapses_quantizations_into_one_root(self):
+        leads = {lead["primaryRepo"]: lead for lead in self.leads()}
+        self.assertEqual(
+            [
+                "unsloth/Qwen4-35B-A3B-GGUF",
+                "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+                "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+            ],
+            leads["Qwen/Qwen4-35B-A3B"]["listedRepos"],
+        )
+        self.assertNotIn("unsloth/Qwen4-35B-A3B-GGUF", leads)
+        self.assertEqual(1, leads["Qwen/Qwen4-35B-A3B"]["trendingRank"])
+        self.assertEqual(
+            ["prism-ml/Ternary-Bonsai-2.5-27B-GGUF"],
+            leads["Qwen/Qwen3.8-27B"]["listedRepos"],
+        )
+        self.assertIn("self/Loop-GGUF", leads)
+
+    def test_every_root_has_a_status_and_reason(self):
+        reviewed = self.reviewed()
+        expected = {
+            "Qwen/Qwen4-35B-A3B": ("excluded", "already-filed"),
+            "thinkingmachines/Inkling-2-Mini": ("excluded", "already-filed"),
+            "OpenUncensored/Qwen4-35B-A3B-Uncensored": ("excluded", "derivative"),
+            "AtomicChat/Inkling-2-Mini-Uncensored-GGUF": ("excluded", "derivative"),
+            "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16": ("excluded", "derivative"),
+            "Qwen/Qwen-Image-2.1": ("excluded", "not-chat"),
+            "acme/Old-Release-14B": ("excluded", "stale"),
+            "Qwen/Qwen3.8-Flash-Next": ("excluded", "outside-envelope"),
+            "openbmb/MiniCPM5-15B-A2.5B": ("excluded", "variant"),
+        }
+        for repo, status in expected.items():
+            with self.subTest(repo=repo):
+                self.assertEqual(
+                    status, (reviewed[repo]["status"], reviewed[repo]["reason"])
+                )
+        self.assertEqual(
+            "#1197 names Qwen/Qwen4-35B-A3B", reviewed["Qwen/Qwen4-35B-A3B"]["detail"]
+        )
+        self.assertIn(
+            "google/gemma-4-E4B-it",
+            reviewed["nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16"]["detail"],
+        )
+        self.assertEqual("hf", reviewed["Qwen/Qwen3.8-Flash-Next"]["size"]["basis"])
+
+    def test_shortlist_is_unscored_ranked_by_trending_and_sized_from_hf(self):
+        shortlisted = [
+            lead
+            for lead in radar.review_leads(self.leads(), CONTRACTS)
+            if lead["status"] == "shortlisted"
+        ]
+        self.assertEqual(
+            [
+                "Qwen/Qwen3.8-27B",
+                "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+                "ai-sage/GigaChat4-37B-A4B-bf16",
+                "acme/Fresh-Release",
+                "self/Loop-GGUF",
+            ],
+            [lead["primaryRepo"] for lead in shortlisted],
+        )
+        qwen = shortlisted[0]
+        self.assertEqual(
+            {"totalParamsB": 27.8, "basis": "hf"},
+            {k: qwen["size"][k] for k in ("totalParamsB", "basis")},
+        )
+        self.assertEqual(
+            "safetensors.total of Qwen/Qwen3.8-27B", qwen["size"]["evidence"]
+        )
+        self.assertEqual(["amos1/text", "terra/code", "terra/text"], qwen["challenges"])
+        self.assertTrue(qwen["reason"].startswith("unscored release lead; challenges"))
+        self.assertEqual("unscored source", qwen["aliases"][0]["thresholdBasis"])
+        minicpm = shortlisted[1]
+        self.assertEqual(
+            ("hf", 15.0), (minicpm["size"]["basis"], minicpm["size"]["totalParamsB"])
+        )
+        # 38.3B: inside terra's 60B envelope, outside amos1's 30B.
+        self.assertEqual(["terra/code", "terra/text"], shortlisted[2]["challenges"])
+        # No HF parameter count: retained, with the note to confirm the size.
+        fresh = shortlisted[3]
+        self.assertEqual("unknown", fresh["size"]["basis"])
+        self.assertIn("parameter count not established", fresh["reason"])
+
+    def test_vision_pipeline_sets_roles_and_modalities(self):
+        leads = {lead["primaryRepo"]: lead for lead in self.leads(ledger=[])}
+        qwen4 = leads["Qwen/Qwen4-35B-A3B"]
+        self.assertEqual(
+            (["vision", "generalist"], ["text", "image"]),
+            (qwen4["roles"], qwen4["modalities"]),
+        )
+        reviewed = by_family(radar.review_leads([qwen4], CONTRACTS))["Qwen4-35B-A3B"]
+        # 56.8B by safetensors, not the 35B the name states.
+        self.assertEqual(56.8, reviewed["size"]["totalParamsB"])
+        self.assertEqual(["terra/text", "terra/vision"], reviewed["challenges"])
+
+    def test_cap_reports_the_overflow(self):
+        info = {
+            f"org/Release-{n}": hf_repo("2026-12-01T00:00:00.000Z", params=7e9)
+            for n in range(7)
+        }
+        listing = [hf_row(repo, 100 - n) for n, repo in enumerate(info)]
+        reviewed = radar.review_leads(
+            self.leads(listings=[listing], ledger=[], info=info.__getitem__),
+            CONTRACTS,
+        )
+        over = [x["primaryRepo"] for x in reviewed if x["reason"] == "over-cap"]
+        self.assertEqual(["org/Release-5", "org/Release-6"], over)
+
+    def test_unresolvable_lineage_is_reported_not_guessed(self):
+        listing = [hf_row("q/Model-GGUF", 5, quantized("gone/Model"))]
+        (lead,) = self.leads(listings=[listing])
+        self.assertEqual(("excluded", "unresolved"), (lead["status"], lead["reason"]))
+        self.assertIn("404", lead["detail"])
+
+    def test_empty_listing_is_unsupported(self):
+        with self.assertRaisesRegex(ValueError, "no trending HF model rows"):
+            self.leads(listings=[[], []])
+        with self.assertRaisesRegex(ValueError, "not a JSON array"):
+            self.leads(listings=[{"error": "changed"}])
+
+    def test_source_fetches_listings_and_caches_repo_info(self):
+        calls = []
+
+        def fetch_json(url):
+            calls.append(url)
+            if "?" in url:
+                return HF_LISTINGS[len(calls) - 1]
+            return hf_info(url.removeprefix(radar.SOURCES["hf-releases"] + "/"))
+
+        with patch.object(radar, "fetch_json", side_effect=fetch_json):
+            leads = radar.source_leads(
+                "hf-releases", radar.SOURCES["hf-releases"], lambda: HF_LEDGER
+            )
+        listing_calls = [u for u in calls if "?" in u]
+        self.assertEqual(3, len(listing_calls))
+        self.assertIn("filter=gguf", listing_calls[0])
+        self.assertIn("pipeline_tag=text-generation", listing_calls[1])
+        self.assertIn("pipeline_tag=image-text-to-text", listing_calls[2])
+        self.assertTrue(
+            all("sort=trendingScore" in u and "limit=40" in u for u in listing_calls)
+        )
+        info_calls = [u for u in calls if "?" not in u]
+        self.assertEqual(len(info_calls), len(set(info_calls)))
+        self.assertTrue(leads)
+
+    def test_ledger_failure_makes_only_this_source_unavailable(self):
+        def broken():
+            raise OSError("llm-candidate ledger: gh failed")
+
+        with (
+            patch.object(radar, "SOURCES", {"hf-releases": "https://example.invalid"}),
+            patch.object(radar, "fetch_json", return_value=HF_LISTINGS[2]),
+        ):
+            result = radar.collect(CONTRACTS, broken)
+        self.assertEqual(
+            ("hf-releases", "unavailable"), (result[0]["source"], result[0]["status"])
+        )
+        self.assertIn("ledger", result[0]["detail"])
+
+    def test_ledger_loader_reads_a_saved_issue_list_once(self):
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "ledger.json"
+            path.write_text(json.dumps(HF_LEDGER))
+            load = radar.ledger_loader("unused/repo", path)
+            self.assertEqual(HF_LEDGER, load())
+            path.write_text("not json")
+            self.assertEqual(HF_LEDGER, load())
+            with self.assertRaisesRegex(OSError, "ledger"):
+                radar.ledger_loader("unused/repo", path)()
 
 
 class EndToEndDryRunTest(unittest.TestCase):
