@@ -10,8 +10,9 @@
 # pins the redirect URI to /accounts/oidc/authentik/login/callback/.
 # The blob is single-quoted: systemd's EnvironmentFile parser strips
 # the outer quotes, but `paperless-manage` sources the same file in
-# bash, where an unquoted value loses its inner double quotes and
-# Django dies on json.loads at import time.
+# bash (as the paperless user, hence the template's owner below),
+# where an unquoted value loses its inner double quotes and Django
+# dies on json.loads at import time.
 #
 # Postgres uses the existing `paperless_ngx` role/db over TCP +
 # password (myPostgresApp helper). The upstream module's
@@ -155,18 +156,28 @@
 
       myPostgresApp.paperless-ngx.consumerService = paperlessUnits;
 
-      # No restartUnits here: the key is only consumed through
-      # sops.templates."paperless-ngx.env" (built by myAuthentik.oidcApps
-      # from extraEnvLines below), which already carries them.
-      sops.secrets."paperless-ngx/secret_key".sopsFile = hostSpec.sopsFile;
+      sops = {
+        # No restartUnits here: the key is only consumed through
+        # templates."paperless-ngx.env" (built by myAuthentik.oidcApps
+        # from extraEnvLines below), which already carries them.
+        secrets."paperless-ngx/secret_key".sopsFile = hostSpec.sopsFile;
 
-      # llama-server's bearer token, for PAPERLESS_AI_LLM_API_KEY below.
-      # llm.yaml rather than the host file because it is the fleet-wide
-      # key `myLlamaCpp` enforces wherever it runs (see
-      # modules/system/llama-cpp.nix). Both servers already declare this
-      # same secret through modules/apps/llm-caddy-auth.nix; the
-      # definitions are identical, so the module system merges them.
-      sops.secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+        # llama-server's bearer token, for PAPERLESS_AI_LLM_API_KEY below.
+        # llm.yaml rather than the host file because it is the fleet-wide
+        # key `myLlamaCpp` enforces wherever it runs (see
+        # modules/system/llama-cpp.nix). Both servers already declare this
+        # same secret through modules/apps/llm-caddy-auth.nix; the
+        # definitions are identical, so the module system merges them.
+        secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+
+        # `paperless-manage` runs `runuser --user=paperless` and then
+        # sources environmentFile in bash, so the service user must be
+        # able to read it (#1226); the units read EnvironmentFile= as root
+        # before dropping privileges. Merges with the content/restartUnits
+        # myAuthentik.oidcApps sets. Every value in the file already
+        # reaches the paperless user through its own units' environment.
+        templates."paperless-ngx.env".owner = config.services.paperless.user;
+      };
 
       myAuthentik.oidcApps.paperless-ngx = {
         blueprintsDir = ./paperless-ngx-blueprints;
