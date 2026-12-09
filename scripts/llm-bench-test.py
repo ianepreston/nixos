@@ -31,6 +31,8 @@ class Fake:
         self.free_mib = 2000
         self.health = 200
         self.vram_reply: dict | None = None
+        # Qwen4's template (#1197): enable_thinking=false plus an effort fails.
+        self.rejects_thinking_pair = False
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -57,6 +59,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/v1/chat/completions":
             self.fake.bodies.append(body)
+            kwargs = body.get("chat_template_kwargs") or {}
+            if self.fake.rejects_thinking_pair and "reasoning_effort" in kwargs:
+                self.reply(500, {"error": {"code": 500, "message": (
+                    "Jinja Exception: Conflicting thinking settings: "
+                    "enable_thinking=false with reasoning_effort=low.")}})  # fmt: skip
+                return
             # ~10 tokens per filler line plus a fixed 50 for the frame.
             prompt = 50 + body["messages"][0]["content"].count("Archive entry") * 10
             if self.fake.decode_delay:
@@ -129,6 +137,25 @@ class SpeedTest(ServerCase):
         for body in self.fake.bodies:
             self.assertFalse(body["cache_prompt"])
             self.assertTrue(body["ignore_eos"])
+
+    def test_sends_both_thinking_kwargs_by_default(self) -> None:
+        code, result = self.run_cli("speed", "--prompt-tokens", "1050", "--trials", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["chat_template_kwargs"], llm_bench.THINKING_OFF)
+        for body in self.fake.bodies:
+            self.assertEqual(body["chat_template_kwargs"], llm_bench.THINKING_OFF)
+
+    def test_rejected_thinking_pair_drops_the_effort_for_the_whole_run(self) -> None:
+        self.fake.rejects_thinking_pair = True
+        code, result = self.run_cli("speed", "--prompt-tokens", "1050", "--trials", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(result["prompt_tok_s"], 1000.0)
+        # One refused calibration request, then 2 calibration + 1 warmup +
+        # 2 trials, all without the effort.
+        kwargs = [b["chat_template_kwargs"] for b in self.fake.bodies]
+        self.assertEqual(kwargs[0], llm_bench.THINKING_OFF)
+        self.assertEqual(kwargs[1:], [{"enable_thinking": False}] * 5)
 
     def test_missing_timings_stay_unknown(self) -> None:
         record = llm_bench.trial_record(200, {"usage": {"prompt_tokens": 9}}, 1.0)

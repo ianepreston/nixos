@@ -589,6 +589,11 @@ CALIBRATION_LINES = 200
 # The context probe is about whether the context holds, not about how long
 # the model thinks; ask templates that support it to keep reasoning short.
 QUIET = {"chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "low"}}
+# Qwen3 reads only `enable_thinking` and gpt-oss only `reasoning_effort`, but
+# Qwen4's template rejects the pair (enable_thinking=false conflicts with any
+# effort but "off"). post() retries QUIET with the effort dropped when a
+# template refuses the combination, so other models get the same request (#1197).
+QUIET_ALONE = {"chat_template_kwargs": {"enable_thinking": False}}
 
 
 def gate(name: str, passed: bool, detail: str = "") -> dict:
@@ -770,14 +775,27 @@ def solid_png(rgb: tuple[int, int, int], size: int = 64) -> bytes:
 def post(
     endpoint: str, key: str | None, body: dict, timeout: int = 900
 ) -> tuple[dict, str | None]:
+    response, error, conflict = post_once(endpoint, key, body, timeout)
+    if conflict and body.get("chat_template_kwargs") == QUIET["chat_template_kwargs"]:
+        response, error, _ = post_once(endpoint, key, {**body, **QUIET_ALONE}, timeout)
+    return response, error
+
+
+def post_once(
+    endpoint: str, key: str | None, body: dict, timeout: int
+) -> tuple[dict, str | None, bool]:
+    """(response, error, whether a template refused the thinking kwargs)."""
     try:
-        return http_json(f"{endpoint}/v1/chat/completions", key, body, timeout), None
+        reply = http_json(f"{endpoint}/v1/chat/completions", key, body, timeout)
+        return reply, None, False
     except urllib.error.HTTPError as exc:
         # llama-server's error bodies are its own messages, not prompt text.
-        text = exc.read().decode(errors="replace")[:200]
-        return {}, f"HTTP {exc.code}: {text}"
+        with exc:
+            text = exc.read().decode(errors="replace")
+        conflict = "enable_thinking" in text and "reasoning_effort" in text
+        return {}, f"HTTP {exc.code}: {text[:200]}", conflict
     except (urllib.error.URLError, OSError) as exc:
-        return {}, f"{type(exc).__name__}: {exc}"
+        return {}, f"{type(exc).__name__}: {exc}", False
 
 
 def probe(ssh: str | None, argv: list[str]) -> str:

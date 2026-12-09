@@ -5,6 +5,7 @@ fixtures are private and never belong in this repo."""
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import unittest
 from pathlib import Path
@@ -270,6 +271,60 @@ class Gates(unittest.TestCase):
         self.assertTrue(llm_eval.check_image(chat("Crimson."))["pass"])
         self.assertTrue(llm_eval.check_image(chat("Red"))["pass"])
         self.assertFalse(llm_eval.check_image(chat("Reddish-blue? No: blue."))["pass"])
+
+    def fake_router(self, rejects_pair: bool, sent: list[dict]):
+        # Qwen4's template error (#1197): the conflict sits past the first
+        # 200 characters, so detection must read the untruncated body.
+        message = (
+            "\n------------\nWhile executing CallExpression at line 111"
+            + " " * 200
+            + "Jinja Exception: Conflicting thinking settings: "
+            "enable_thinking=false with reasoning_effort=low."
+        )
+
+        def http_json(url, key, body, timeout):
+            sent.append(body)
+            kwargs = body.get("chat_template_kwargs") or {}
+            if rejects_pair and "reasoning_effort" in kwargs:
+                raw = json.dumps({"error": {"code": 500, "message": message}})
+                raise llm_eval.urllib.error.HTTPError(
+                    url, 500, "err", {}, io.BytesIO(raw.encode())
+                )
+            return chat("ok")
+
+        return mock.patch.object(llm_eval, "http_json", side_effect=http_json)
+
+    def test_quiet_falls_back_when_the_template_rejects_the_pair(self):
+        sent: list[dict] = []
+        with self.fake_router(True, sent):
+            response, error = llm_eval.post(
+                "http://x", None, {"m": 1, **llm_eval.QUIET}
+            )
+        self.assertIsNone(error)
+        self.assertEqual(response, chat("ok"))
+        self.assertEqual(
+            [b["chat_template_kwargs"] for b in sent],
+            [
+                llm_eval.QUIET["chat_template_kwargs"],
+                llm_eval.QUIET_ALONE["chat_template_kwargs"],
+            ],
+        )
+
+    def test_quiet_is_sent_once_when_the_template_accepts_it(self):
+        sent: list[dict] = []
+        with self.fake_router(False, sent):
+            _, error = llm_eval.post("http://x", None, {"m": 1, **llm_eval.QUIET})
+        self.assertIsNone(error)
+        self.assertEqual(len(sent), 1)
+
+    def test_conflict_without_quiet_is_not_retried(self):
+        sent: list[dict] = []
+        body = {"m": 1, "chat_template_kwargs": {"reasoning_effort": "high"}}
+        with self.fake_router(True, sent):
+            _, error = llm_eval.post("http://x", None, body)
+        self.assertTrue(error.startswith("HTTP 500"))
+        self.assertLessEqual(len(error), len("HTTP 500: ") + 200)
+        self.assertEqual(len(sent), 1)
 
     def test_solid_png_is_a_png(self):
         png = llm_eval.solid_png((255, 0, 0), size=4)
