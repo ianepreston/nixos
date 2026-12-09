@@ -264,10 +264,11 @@ The keep-set is the declared `myLlamaCpp.models`, not what happens to be
 loaded: at most one of several configured models is resident, so "keep the live
 one" would delete whichever was idle. The running router is still consulted, to
 prove it is on *this* generation of the config — the prune aborts unless it
-answers `/v1/models` and every configured name is in the answer, so a
-half-applied switch can't turn into a deletion. As a second check, any model
-that *is* loaded has its `model_path` fetched and the prune aborts if that path
-is in the doomed set.
+answers `/v1/models` and every configured name names an entry there (by id,
+alias or the `--hf-repo` it was configured with, since 1.1.0 lists a `UD-`
+quant without the prefix), so a half-applied switch can't turn into a
+deletion. As a second check, any model that *is* loaded has its `model_path`
+fetched and the prune aborts if that path is in the doomed set.
 
 What it removes: whole repos nothing configured maps to, revisions of a kept
 repo other than the one `refs/main` names, superseded quants inside the current
@@ -482,7 +483,8 @@ design rationale are in the
 [`_llama-cpp` README](../../modules/system/_llama-cpp/README.md#evaluation-555);
 the end-to-end candidate workflow, including the privacy rule for fixture
 material, is the [`llm-eval` skill](../../skills/llm-eval/SKILL.md). The tasks
-it drives, each taking one host and one router name:
+it drives, each taking one host and one router name (a `/v1/models` id, an
+alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
 
 - **`task llm:gate HOST=<host> ALIAS=<alias> [MODEL=<router name>]`**
   is tier 0. It runs pass/fail probes of `MODEL` (default: the alias's

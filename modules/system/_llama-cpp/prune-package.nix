@@ -9,6 +9,7 @@ pkgs.writeShellApplication {
     gnugrep
     gnused
     curl
+    jq
   ];
   text = ''
     export NO_PROXY=127.0.0.1,localhost

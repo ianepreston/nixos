@@ -8,6 +8,7 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _spec = importlib.util.spec_from_file_location(
     "llm_eval", Path(__file__).with_name("llm-eval.py")
@@ -274,6 +275,83 @@ class Gates(unittest.TestCase):
         png = llm_eval.solid_png((255, 0, 0), size=4)
         self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertTrue(png.endswith(b"IEND\xaeB`\x82"))
+
+
+def preset_entry(name: str, listed_as: str, aliases: list[str]) -> dict:
+    """A router preset entry the way llama.cpp 1.1.0 lists it (#1221)."""
+    args = ["llama-server", "--alias", listed_as, "--hf-repo", name, "-ngl", "99"]
+    return {
+        "id": listed_as,
+        "aliases": aliases,
+        "source": "preset",
+        "status": {"value": "unloaded", "args": args},
+    }
+
+
+# terra on 1.1.0: the UD- quant's preset entry is renamed to the tag the
+# filename derives, and the configured name survives only in --hf-repo.
+LISTING = {
+    "data": [
+        preset_entry("org/text-GGUF:MXFP4", "org/text-GGUF:MXFP4", ["text"]),
+        preset_entry("org/code-GGUF:UD-IQ3_XXS", "org/code-GGUF:IQ3_XXS", ["code"]),
+    ]
+}
+UD_NAME = "org/code-GGUF:UD-IQ3_XXS"
+UD_ID = "org/code-GGUF:IQ3_XXS"
+
+
+class RouterNames(unittest.TestCase):
+    def resolve(self, model: str, listing: dict = LISTING) -> str | None:
+        with mock.patch.object(llm_eval, "http_json", return_value=listing):
+            return llm_eval.resolve_model("http://x", None, model)
+
+    def test_id_alias_and_configured_name_resolve_to_the_id(self):
+        self.assertEqual(self.resolve(UD_ID), UD_ID)
+        self.assertEqual(self.resolve("code"), UD_ID)
+        self.assertEqual(self.resolve(UD_NAME), UD_ID)
+        self.assertEqual(self.resolve("org/text-GGUF:MXFP4"), "org/text-GGUF:MXFP4")
+        self.assertIsNone(self.resolve("org/code-GGUF:Q8_0"))
+
+    def test_id_or_alias_beats_a_configured_name(self):
+        shadow = preset_entry(UD_ID, "elsewhere", [])
+        listing = {"data": [shadow, *LISTING["data"]]}
+        self.assertEqual(self.resolve(UD_ID, listing), UD_ID)
+
+    def test_hf_repo_forms(self):
+        def entry(args):
+            return {"id": "x", "status": {"args": args}}
+
+        self.assertEqual(llm_eval.llm_router.hf_repo(entry(["-hf", "a:B"])), "a:B")
+        self.assertEqual(llm_eval.llm_router.hf_repo(entry(["--hf-repo=a:B"])), "a:B")
+        self.assertIsNone(llm_eval.llm_router.hf_repo(entry(["--hf-repo"])))
+        self.assertIsNone(llm_eval.llm_router.hf_repo({"id": "x"}))
+
+    def test_unreachable_router_is_unroutable(self):
+        err = llm_eval.urllib.error.URLError("refused")
+        with mock.patch.object(llm_eval, "http_json", side_effect=err):
+            self.assertIsNone(llm_eval.resolve_model("http://x", None, "code"))
+
+    def test_role_label_compares_resolved_ids(self):
+        def role(resolved, **extra):
+            result = {
+                "host": "terra",
+                "alias": "code",
+                "resolved_model": resolved,
+                "incumbent": UD_NAME,
+                "context_tokens": 1,
+                "resident_budget_mib": 1,
+                "at": "2026-12-08T0000Z",
+                "harness_commit": None,
+                "speed_at_context": {},
+                "gates": [],
+                **extra,
+            }
+            return llm_eval.render_gates(result).splitlines()[2]
+
+        self.assertIn("(incumbent)", role(UD_ID, incumbent_resolved=UD_ID))
+        self.assertIn("(challenger)", role("next", incumbent_resolved=UD_ID))
+        # Saved before incumbent_resolved existed: falls back to the name.
+        self.assertIn("(incumbent)", role(UD_NAME))
 
 
 def chat_response(content: str = "", calls: list | None = None, finish="stop") -> dict:

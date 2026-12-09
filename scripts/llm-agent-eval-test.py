@@ -863,6 +863,27 @@ class SandboxTest(EvalFixture):
             self.assertIn("not the sandbox agent account", out.stderr)
 
 
+class ResolveModelTest(unittest.TestCase):
+    def test_configured_ud_name_resolves_to_the_listed_id(self):
+        # llama.cpp 1.1.0 lists a UD- quant under its derived tag; the
+        # configured name is only in --hf-repo (#1221).
+        listing = {
+            "data": [
+                {
+                    "id": "org/coder:Q4_K_XL",
+                    "aliases": ["code"],
+                    "status": {"args": ["--hf-repo", "org/coder:UD-Q4_K_XL"]},
+                }
+            ]
+        }
+        with mock.patch.object(lae, "http_json", return_value=listing):
+            for name in ("org/coder:UD-Q4_K_XL", "code", "org/coder:Q4_K_XL"):
+                self.assertEqual(
+                    lae.resolve_model("http://x", None, name), "org/coder:Q4_K_XL"
+                )
+            self.assertIsNone(lae.resolve_model("http://x", None, "org/coder:Q8_0"))
+
+
 class RenderTest(unittest.TestCase):
     def test_side_by_side_runs_and_differing_task_sets(self):
         def run(started, tasks, models):
