@@ -82,17 +82,10 @@ usable password and these global permissions only:
 Create the account in a Django shell rather than the web UI. The UI can only
 generate a token for the logged-in user, and this account can't log in.
 
-`sudo paperless-manage` alone doesn't load the instance's secret key on
-Paperless 3.5.1: the wrapper runs as `paperless`, which can't read the
-rendered sops env file (#1226). Until that is fixed, source the file as root first. The commands below
-start the shell (the `EnvironmentFiles` lookup finds the rendered file):
+Start the shell on the server:
 
 ```sh
-ssh -t hpp-1
-sudo -i
-f=$(systemctl show -p EnvironmentFiles --value paperless-web.service | tr ' ' '\n' | grep '^/run/secrets')
-set -a; . "$f"; set +a
-paperless-manage shell
+ssh -t hpp-1 sudo paperless-manage shell
 ```
 
 In the shell, create the account, grant the permissions and write the token to
