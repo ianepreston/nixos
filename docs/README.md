@@ -46,6 +46,7 @@ restating it.
 | [Jellyfin](runbooks/jellyfin.md) | LDAP authentication via authentik, hardware transcoding |
 | [Home Assistant](runbooks/home-assistant.md) | native deployment, adding devices, declarative vs stateful config |
 | [Local LLM inference](runbooks/local-llm.md) | llama.cpp hosts, sizing, routing, coding agents |
+| [Paperless lookup for agent sessions](runbooks/paperless-lookup.md) | `paperless-lookup` CLI, the read-only reader account and token, moving to prod |
 | [Vault search (QMD)](runbooks/vault-search.md) | keyword and semantic search over the Obsidian vault on terra, refresh, GPU use |
 | [Coding sandboxes](coding-sandbox.md) | the sandboxed coding-agent runtime |
 
