@@ -109,6 +109,14 @@ file's envelope is wrapped for other recipients than its rule's. Run
 
 ## Workflow for a change that needs new or updated secrets
 
+`task secrets:publish` and `task secrets:pin-main` fetch and push nix-secrets
+over ssh as you, and a workstation's ssh offers github.com only the operator's
+FIDO keys (#1227). Run them from the operator's terminal, where ssh can ask
+for the PIN and touch. From an agent session, first confirm a live master with
+`ssh -O check git@github.com`. Without one they fail with
+`Permission denied (publickey)` (see "Git against origin" in
+[host-access](../../skills/_shared/host-access.md)).
+
 1. Start a dedicated branch from current `main`, ideally in its own worktree:
    `git -C <nix-secrets> fetch origin`, then
    `git -C <nix-secrets> worktree add -b <branch> <path> origin/main`. Run the
