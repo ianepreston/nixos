@@ -398,6 +398,41 @@ class AgentEvalTest(EvalFixture):
         rows = (run / "results.jsonl").read_text().splitlines()
         self.assertEqual(len(rows), 5)
 
+    def test_thinking_map_reaches_only_its_model(self):
+        write_task(self.fixtures, "env", self.commit, "ENV", "true")
+        maps = {"code-next": {"medium": "high"}, "elsewhere": {"medium": "low"}}
+        self.run_eval(
+            "--model", "code-next", "--model", "code", "--keep-workspaces",
+            "--thinking-maps", json.dumps(maps),
+        )  # fmt: skip
+        meta = json.loads((self.only_run() / "run.json").read_text())
+        self.assertEqual(meta["thinking_level_maps"], {"code-next": {"medium": "high"}})
+        seen = json.loads(
+            (Path(meta["work_dir"]) / "env" / "code" / "t1" / "env.json").read_text()
+        )
+        models = {
+            m["id"]: m for m in seen["models"]["providers"][lae.PROVIDER]["models"]
+        }
+        self.assertEqual(models["code-next"]["thinkingLevelMap"], {"medium": "high"})
+        self.assertNotIn("thinkingLevelMap", models["code"])
+
+    def test_resume_backfills_maps_and_refuses_a_changed_one(self):
+        write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
+        self.run_eval("--model", "code-next")
+        run = self.only_run()
+        # A run.json from before the maps were recorded.
+        meta = json.loads((run / "run.json").read_text())
+        del meta["thinking_level_maps"]
+        (run / "run.json").write_text(json.dumps(meta))
+        maps = json.dumps({"code-next": {"medium": "high"}})
+        rc, _ = self.run_eval("--resume", str(run), "--thinking-maps", maps)
+        self.assertEqual(rc, 0)
+        meta = json.loads((run / "run.json").read_text())
+        self.assertEqual(meta["thinking_level_maps"], {"code-next": {"medium": "high"}})
+        changed = json.dumps({"code-next": {"medium": "low"}})
+        with self.assertRaisesRegex(SystemExit, "thinkingLevelMap changed"):
+            self.run_eval("--resume", str(run), "--thinking-maps", changed)
+
     def test_resume_refuses_a_changed_task_or_moved_alias(self):
         d = write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
         self.run_eval()
@@ -708,6 +743,17 @@ class SandboxTest(EvalFixture):
         # The launcher never gets the operator's key or GitHub token either.
         self.assertNotIn("GH_TOKEN", seen["env"])
         self.assertNotIn("LLAMA_API_KEY", seen["env"])
+
+    def test_guest_agent_dir_carries_the_thinking_map(self):
+        write_task(self.fixtures, "env", self.commit, "ENV", "true")
+        maps = json.dumps({"code": {"medium": "high"}})
+        self.run_sandboxed("--keep-workspaces", "--thinking-maps", maps)
+        meta = json.loads((self.only_run() / "run.json").read_text())
+        seen = json.loads(
+            (Path(meta["work_dir"]) / "env" / "code" / "t1" / "env.json").read_text()
+        )
+        (model,) = seen["models"]["providers"][lae.PROVIDER]["models"]
+        self.assertEqual(model["thinkingLevelMap"], {"medium": "high"})
 
     def test_vm_is_destroyed_on_failure_interrupt_and_failed_start(self):
         write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")

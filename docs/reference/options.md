@@ -1660,6 +1660,35 @@ the model doesn't fit.
 - **Default:** `99`
 - **Declared in:** [`modules/system/_llama-cpp/common.nix`](../../modules/system/_llama-cpp/common.nix)
 
+### `myLlamaCpp.models.<name>.thinkingLevelMap`
+
+pi's `thinkingLevelMap` for this model: which
+`reasoning_effort` a client sends for each pi thinking
+level (`off` … `max`), `null` hiding a level. Empty (the
+default) leaves pi's own values, which suit models whose
+template ignores the field (Qwen3) or takes
+low/medium/high (gpt-oss).
+
+Set it when the chat template accepts a different set.
+llama.cpp checks the effort against the template and
+answers anything else with a 400, so pi's default
+`medium` fails outright on Qwen4 (low/high/xhigh/off).
+Not rendered into the preset. It reaches clients through
+`operator.thinkingLevelMaps` (`task llm:agent-eval`) and
+the published pi provider; vibes.nix's `llamaHosts`
+carries the same map in lockstep.
+
+- **Type:** `attribute set of (null or string)`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    medium = "high";
+  }
+  ```
+- **Declared in:** [`modules/system/_llama-cpp/common.nix`](../../modules/system/_llama-cpp/common.nix)
+
 ### `myLlamaCpp.operator.apiKeyFile`
 
 Runtime credential file on the serving host; never its contents.
@@ -1720,6 +1749,15 @@ Loopback API port on the serving host.
 
 - **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
 - **Default:** `8080`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
+
+### `myLlamaCpp.operator.thinkingLevelMaps`
+
+Each non-empty `thinkingLevelMap`, keyed by the model's routing name and every alias.
+
+- **Type:** `attribute set of attribute set of (null or string)`
+- **Default:** `{ }`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
 

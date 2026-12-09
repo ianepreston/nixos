@@ -29,14 +29,20 @@ let
     models = lib.concatLists (
       lib.mapAttrsToList (
         name: model:
-        map (alias: {
-          id = alias;
-          name = "${alias} (${name})";
-          reasoning = true;
-          input = [ "text" ];
-          contextWindow = model.ctxSize;
-          maxTokens = lib.min 8192 (model.ctxSize / 4);
-        }) (if model.aliases == [ ] then [ name ] else model.aliases)
+        map (
+          alias:
+          {
+            id = alias;
+            name = "${alias} (${name})";
+            reasoning = true;
+            input = [ "text" ];
+            contextWindow = model.ctxSize;
+            maxTokens = lib.min 8192 (model.ctxSize / 4);
+          }
+          // lib.optionalAttrs (model.thinkingLevelMap != { }) {
+            inherit (model) thinkingLevelMap;
+          }
+        ) (if model.aliases == [ ] then [ name ] else model.aliases)
       ) cfg.models
     );
   };

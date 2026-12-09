@@ -191,6 +191,7 @@ def write_agent_dir(
     models: list[str],
     ctx: int,
     key_command: str | None = None,
+    thinking_maps: dict | None = None,
 ) -> None:
     """A pi agent dir holding one provider: the router, every model under test.
 
@@ -218,6 +219,13 @@ def write_agent_dir(
                 "reasoning": True,
                 "contextWindow": ctx,
                 "maxTokens": DEFAULT_MAX_TOKENS,
+                # The model's myLlamaCpp thinkingLevelMap, where its template
+                # rejects pi's default efforts (#1197).
+                **(
+                    {"thinkingLevelMap": thinking_maps[m]}
+                    if (thinking_maps or {}).get(m)
+                    else {}
+                ),
             }
             for m in models
         ],
@@ -234,6 +242,7 @@ def write_opencode_config(
     models: list[str],
     ctx: int,
     key_ref: str | None = None,
+    thinking_maps: dict | None = None,  # pi's, not applied; cmd_run warns
 ) -> None:
     """opencode's config: one provider, the router, every model under test.
 
@@ -908,6 +917,7 @@ def run_cell(
         harness.write_config(
             guest_dir / harness.config_dir, sandbox.endpoint, None, run["models"],
             run["context_tokens"], harness.guest_key,
+            thinking_maps=run.get("thinking_level_maps"),
         )  # fmt: skip
         agent = sandbox.run_agent(model, cid, cell, task["timeout"])
     else:
@@ -1024,6 +1034,12 @@ def agent_version(binary: str) -> str | None:
     return out.stdout.strip() or None
 
 
+def thinking_maps_for(ns, models: list[str]) -> dict:
+    """The host's thinkingLevelMap for each model under test that has one."""
+    maps = json.loads(ns.thinking_maps or "{}")
+    return {m: maps[m] for m in models if maps.get(m)}
+
+
 def new_run(ns, fixtures: Path) -> tuple[Path, dict]:
     targets = json.loads(ns.targets) if ns.targets else {}
     target = (targets.get("targets") or {}).get(ns.alias)
@@ -1048,6 +1064,7 @@ def new_run(ns, fixtures: Path) -> tuple[Path, dict]:
         "models": models,
         "resolved": {},
         "context_tokens": target["contextTokens"],
+        "thinking_level_maps": thinking_maps_for(ns, models),
         "trials": ns.trials,
         "tasks": [
             {k: t[k] for k in ("id", "commit", "difficulty", "sha256")} for t in tasks
@@ -1117,8 +1134,26 @@ def cmd_run(ns: argparse.Namespace) -> int:
             f"resuming {run_dir.name}: models, tasks and trials come from its run.json",
             file=sys.stderr,
         )
+        current = thinking_maps_for(ns, run["models"])
+        if "thinking_level_maps" not in run:
+            # A run from before the maps were recorded ran every model with
+            # pi's default efforts. A template that needs a map refused
+            # them with a 400, so that model's cells are errors, which a
+            # resume re-runs under the map.
+            run["thinking_level_maps"] = current
+        elif ns.thinking_maps is not None and run["thinking_level_maps"] != current:
+            raise SystemExit(
+                "the models' thinkingLevelMap changed since this run started; "
+                "start a new run"
+            )
     else:
         run_dir, run = new_run(ns, fixtures)
+    if run["thinking_level_maps"] and ns.agent != "pi":
+        print(
+            f"warning: thinkingLevelMap is pi's and is not applied to {ns.agent} "
+            f"for {', '.join(sorted(run['thinking_level_maps']))}",
+            file=sys.stderr,
+        )
 
     tasks = load_tasks(fixtures, None, [t["id"] for t in run["tasks"]])
     by_id = {t["id"]: t for t in tasks}
@@ -1158,6 +1193,7 @@ def cmd_run(ns: argparse.Namespace) -> int:
             harness.write_config(
                 Path(run["work_dir"]) / harness.config_dir, endpoint, key,
                 run["models"], run["context_tokens"],
+                thinking_maps=run.get("thinking_level_maps"),
             )  # fmt: skip
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
@@ -1402,6 +1438,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--alias", required=True)
     run.add_argument("--targets", help="the host's myLlamaCpp.evalTargets JSON")
+    run.add_argument(
+        "--thinking-maps",
+        help="the host's myLlamaCpp.operator.thinkingLevelMaps JSON (default none)",
+    )
     run.add_argument(
         "--model", action="append", help="router name; repeat for a matrix"
     )

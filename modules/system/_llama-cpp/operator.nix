@@ -32,5 +32,14 @@ in
       // {
         default = lib.attrNames cfg.models;
       };
+    thinkingLevelMaps =
+      (exported (lib.types.attrsOf (lib.types.attrsOf (lib.types.nullOr lib.types.str))) "Each non-empty `thinkingLevelMap`, keyed by the model's routing name and every alias.")
+      // {
+        default = lib.foldl' (acc: x: acc // x) { } (
+          lib.mapAttrsToList (
+            name: model: lib.genAttrs ([ name ] ++ model.aliases) (_: model.thinkingLevelMap)
+          ) (lib.filterAttrs (_: model: model.thinkingLevelMap != { }) cfg.models)
+        );
+      };
   };
 }

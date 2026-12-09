@@ -178,6 +178,31 @@ in
                 `input_modalities: ["text"]`.
               '';
             };
+
+            thinkingLevelMap = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.nullOr lib.types.str);
+              default = { };
+              example = {
+                medium = "high";
+              };
+              description = ''
+                pi's `thinkingLevelMap` for this model: which
+                `reasoning_effort` a client sends for each pi thinking
+                level (`off` … `max`), `null` hiding a level. Empty (the
+                default) leaves pi's own values, which suit models whose
+                template ignores the field (Qwen3) or takes
+                low/medium/high (gpt-oss).
+
+                Set it when the chat template accepts a different set.
+                llama.cpp checks the effort against the template and
+                answers anything else with a 400, so pi's default
+                `medium` fails outright on Qwen4 (low/high/xhigh/off).
+                Not rendered into the preset. It reaches clients through
+                `operator.thinkingLevelMaps` (`task llm:agent-eval`) and
+                the published pi provider; vibes.nix's `llamaHosts`
+                carries the same map in lockstep.
+              '';
+            };
           };
         }
       );

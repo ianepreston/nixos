@@ -272,6 +272,10 @@ _: {
       # reasoning for each lives in modules/hosts/{amos1,terra}.nix.
       # `maxTokens` is a per-request output cap, kept well under the window
       # so a long generation can't crowd out the prompt on the 16k model.
+      # An optional `thinkingLevelMap` mirrors the model's
+      # `myLlamaCpp.models.<name>.thinkingLevelMap` the same way, for a
+      # template that rejects pi's default efforts (#1197). It is rendered
+      # for pi only; opencode against such a template is untested.
       #
       # The attribute names under `models` are the routers' aliases — see
       # the header for why that matters.
@@ -369,6 +373,9 @@ _: {
               "text"
               "image"
             ];
+          }
+          // lib.optionalAttrs ((model.thinkingLevelMap or { }) != { }) {
+            inherit (model) thinkingLevelMap;
           }
         ) host.models;
       }) llamaHosts;
