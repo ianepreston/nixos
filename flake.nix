@@ -64,7 +64,7 @@
     # the user's home-manager-managed SSH key isn't materialized at
     # 04:40 when the timer fires (see modules/system/auto-rebuild.nix).
     nix-secrets = {
-      url = "git+ssh://git@github.com/ianepreston/nix-secrets.git?ref=feat/paperless-lookup&rev=edbfb4d932c13761f0aa342e8548b708f7e97547&shallow=1";
+      url = "git+ssh://git@github.com/ianepreston/nix-secrets.git?ref=main&shallow=1";
       inputs = { };
     };
     # Native NixOS module for authentik (server, worker, outposts).
