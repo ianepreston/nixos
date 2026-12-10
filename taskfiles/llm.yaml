@@ -184,7 +184,7 @@ tasks:
   # wealthfolio-server source. It talks to HOST's router the way the app
   # does: the `openai` provider with a custom base URL, the model marked with
   # the capability overrides the app saves (CAPABILITIES, default what amos1's
-  # Wealthfolio saves for gpt-oss-20b, terra's `text` incumbent). Titles are
+  # Wealthfolio saves for gpt-oss-20b, terra's `text` before #1197). Titles are
   # off: the app titles with OpenAI's own title model, which no router
   # serves. Rubric cases (`expected_response`) are graded by the model under
   # test, which #614 rejected as evidence; read them as informational, not as

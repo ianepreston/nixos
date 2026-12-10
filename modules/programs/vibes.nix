@@ -302,29 +302,31 @@ _: {
         # The RTX 5080 desktop: the one worth pointing an agent at, and
         # only up when terra is.
         #
-        # Four roles rather than amos1's two. `text` and `code` are both
-        # here on purpose (#518): gpt-oss-20b is far faster, but
-        # throughput is not code quality. Which writes better patches is
-        # what `task llm:agent-eval` (#613) measures, through pi by
-        # default or opencode with `AGENT=opencode` (#1189), so the two
-        # agents here can be compared on the same model; #1199's pi sweep
-        # put Qwen3.8-27B on `code` on that measure. `text-qwen` is the
-        # dense 14B that `text` displaced, kept selectable for the same
-        # reason.
+        # Four roles rather than amos1's two. `text` and `code` are
+        # separate names on purpose (#518): throughput is not code
+        # quality. Which writes better patches is what
+        # `task llm:agent-eval` (#613) measures, through pi by default or
+        # opencode with `AGENT=opencode` (#1189). #1197 put Qwen4-35B-A3B
+        # on both roles, so today they name one model; the
+        # `thinkingLevelMap` mirrors its terra entry (pi's default
+        # `medium` effort is a 400 there). `text-qwen` is a dense 14B, kept
+        # selectable as a different kind of model.
         terra = {
           routeSuffix = "-terra";
           models = {
             text = {
-              label = "gpt-oss-20b";
+              label = "Qwen4-35B-A3B";
               ctxSize = 131072;
               maxTokens = 16384;
               vision = false;
+              thinkingLevelMap.medium = "high";
             };
             code = {
-              label = "Qwen3.8-27B";
+              label = "Qwen4-35B-A3B";
               ctxSize = 131072;
               maxTokens = 16384;
               vision = false;
+              thinkingLevelMap.medium = "high";
             };
             text-qwen = {
               label = "Qwen3-14B";

@@ -50,8 +50,14 @@
       "maxLineageHops": 4,
       "maxAgeDays": 180,
       "pipelineRoles": {
-        "text-generation": ["generalist", "coding"],
-        "image-text-to-text": ["vision", "generalist"]
+        "text-generation": [
+          "generalist",
+          "coding"
+        ],
+        "image-text-to-text": [
+          "vision",
+          "generalist"
+        ]
       },
       "semantics": "Hugging Face trending repos (#1198): the top listingLimit by trendingScore for filter=gguf and for each pipelineRoles tag, collapsed through base_model:quantized: tags (up to maxLineageHops) to their original repo. Cross-author finetunes, merges and adapters are derivatives; a same-author finetune is the vendor's own post-training. A root's pipeline_tag sets its roles; anything else is not-chat. Roots created more than maxAgeDays ago are stale. Unscored: ranked by trending order, no comparator or threshold."
     }
@@ -78,7 +84,7 @@
   ],
   "reviewEnvelope": {
     "paramsBPerBudgetGiB": 4,
-    "rationale": "A lead is worth artifact resolution only if a ~4-5 bit quant could plausibly be held across the card plus host-RAM MoE offload. Q4-class GGUFs cost ~0.55-0.65 GiB per billion parameters (Qwen3.6-27B Q4_K_M 15.7 GiB; Qwen3-Coder-30B-A3B UD-Q4_K_XL 16.5 GiB), so 2 B/GiB covers the card alone and the second factor of 2 covers offloaded experts: terra's code incumbent runs 1.1x its budget that way against ~30 GB of host RAM. This gives terra (15 GiB) 60B and amos1 (7.5 GiB) 30B. gpt-oss-120b (117B, ~61 GiB MXFP4, 4x terra's budget and 2x its RAM) and every 229B+ frontier MoE fall outside; a lead outside the envelope is excluded from review, not rejected as not fitting."
+    "rationale": "A lead is worth artifact resolution only if a ~4-5 bit quant could plausibly be held across the card plus host-RAM MoE offload. Q4-class GGUFs cost ~0.55-0.65 GiB per billion parameters (Qwen3.6-27B Q4_K_M 15.7 GiB; Qwen3-Coder-30B-A3B UD-Q4_K_XL 16.5 GiB), so 2 B/GiB covers the card alone and the second factor of 2 covers offloaded experts: terra's code/text incumbent (Qwen4-35B-A3B, 30.6 GiB) runs 2.0x its budget that way against ~30 GB of host RAM. This gives terra (15 GiB) 60B and amos1 (7.5 GiB) 30B. gpt-oss-120b (117B, ~61 GiB MXFP4, 4x terra's budget and 2x its RAM) and every 229B+ frontier MoE fall outside; a lead outside the envelope is excluded from review, not rejected as not fitting."
   },
   "families": [
     {
@@ -157,13 +163,13 @@
   "comparators": {
     "terra": {
       "code": {
-        "incumbent": "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS",
+        "incumbent": "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M",
         "sources": {
           "swe-bench-verified": {
-            "absent": "Qwen3.8-27B has no SWE-bench Verified row; its model card reports SWE-bench Pro (61.7), a different benchmark, which is not substituted. No radar source listed it as of #1199."
+            "absent": "Qwen4-35B-A3B has no SWE-bench Verified row as of #1197's radar fetch (2026-12-10); its card publishes vendor scores only as an image, which are not substituted."
           },
           "aider-polyglot": {
-            "absent": "Qwen3.8-27B has no Aider Polyglot row; its predecessor Qwen3.6-27B is a different post-train and is not substituted."
+            "absent": "Qwen4-35B-A3B has no Aider Polyglot row as of #1197's radar fetch (2026-12-10)."
           },
           "hf-releases": {
             "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
@@ -171,13 +177,13 @@
         }
       },
       "text": {
-        "incumbent": "ggml-org/gpt-oss-20b-GGUF:MXFP4",
+        "incumbent": "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M",
         "sources": {
           "livebench": {
-            "absent": "gpt-oss-20b is not in LiveBench's current default release; LiveBench lists only the current release's models."
+            "absent": "Qwen4-35B-A3B is not in LiveBench's current default release as of #1197's radar fetch (2026-12-10)."
           },
           "bfcl": {
-            "absent": "gpt-oss-20b has no BFCL v4 row."
+            "absent": "Qwen4-35B-A3B has no BFCL v4 row as of #1197's radar fetch (2026-12-10)."
           },
           "hf-releases": {
             "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."
@@ -204,7 +210,9 @@
         "incumbent": "Qwen/Qwen3-8B-GGUF:Q4_K_M",
         "sources": {
           "bfcl": {
-            "rows": ["qwen3 8b"],
+            "rows": [
+              "qwen3 8b"
+            ],
             "note": "Best of the FC (42.57) and prompting (40.43) rows on 2026-12-04; the alias serves tool calls through llama-server's native function calling."
           },
           "livebench": {
