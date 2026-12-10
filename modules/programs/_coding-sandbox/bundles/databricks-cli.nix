@@ -22,12 +22,12 @@ let
     aarch64-linux = release {
       arch = "arm64";
       # regen-hash: legacyPackages.x86_64-linux.coding-sandbox-bundle-sources.databricks-cli.aarch64-linux
-      hash = "sha256-S06ZT43i8XcnFtfNopmHSX9/c/bEMzBJ++QqHlxxQf0=";
+      hash = "sha256-uJhq84/oc9DAJf9Ye5jV7KaUO6BRHgJQGOhJrCy3u8g=";
     };
     x86_64-linux = release {
       arch = "amd64";
       # regen-hash: legacyPackages.x86_64-linux.coding-sandbox-bundle-sources.databricks-cli.x86_64-linux
-      hash = "sha256-Pw01f/V4NOD7RoGaseAkRKPJ3wYgYKClJ/QzXy3uyzg=";
+      hash = "sha256-mVZZgY7w1VtvdyeScje3rg7tQD4fuT5yNpfigRjbwYs=";
     };
   };
   databricks-cli = pkgsUnstable.stdenvNoCC.mkDerivation {
