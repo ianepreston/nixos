@@ -81,23 +81,23 @@
         # terra needs a DHCP reservation on the router or the address (and
         # the route with it) drifts on lease renewal.
         #
-        # Four models, one at a time (#519). llama-server runs as a
-        # router and swaps on demand, because no single GGUF that fits
-        # this card covers all four jobs: #524 traded 14B-class text
-        # quality away to get vision, and there is no vision model above
-        # 8B that fits 16.3 GB without offloading experts to system RAM.
-        # Router mode buys them all back at the cost of a measured 3-4 s
-        # swap (cold page cache included, NVMe).
+        # Three models for four roles, one at a time (#519). llama-server
+        # runs as a router and swaps on demand, because no single GGUF
+        # that fits this card covers every job: Qwen4-35B-A3B serves
+        # `text` and `code` (#1197) but lost `vision` to Qwen3-VL-8B, and
+        # `text-qwen` keeps a dense 14B reachable. Router mode buys them
+        # all back at the cost of a measured 3-4 s swap (cold page cache
+        # included, NVMe).
         #
-        # ~49 GB of models against a 16.3 GB card, so `--models-max 1` in
+        # ~45 GB of models against a 16.3 GB card, so `--models-max 1` in
         # modules/system/llama-cpp.nix is load-bearing, not a tuning knob.
         # No two of them fit at once.
         #
-        # `text` and `code` are both here on purpose (#518): throughput
-        # alone never settled code quality. #1199's agentic sweep did:
-        # `code` writes better patches and `text` is far faster, so both
-        # stay reachable by name from pi and opencode — see
-        # modules/programs/vibes.nix.
+        # `text` and `code` stay separate names on one model (#518):
+        # throughput never settled code quality, and #1199/#1197's agentic
+        # sweeps are what put a model on `code`. Clients address the role,
+        # so the two can split again without touching
+        # modules/programs/vibes.nix's model ids.
         #
         # Nothing is loaded at boot. The first request for a model pays
         # its load; `task llm:models:fetch HOST=terra` pre-warms the cache
@@ -148,75 +148,54 @@
               cacheTypeV = "q8_0";
             };
 
-            # Default generalist, and the model an agent should reach
-            # for unless it has a reason not to (#518). MXFP4 weights and
-            # ~3.6B active parameters of 20B (4 of 32 experts) make it
-            # both smaller and faster than the dense 14B below while
-            # holding 3.2x the context — it beats every other candidate
-            # measured on *every* axis, which is why it takes `text`.
+            # `text` and `code` both: Qwen4-35B-A3B, adopted by #1197.
+            # - `code`: 9/10 on #1199's agentic tasks (pi) against
+            #   Qwen3.8-27B's 7/10, winning two and losing none, with a
+            #   median task of 2.7 min against 13.6.
+            # - `text`: tier-1 replay tied gpt-oss-20b (202.0 vs 203.7 of
+            #   218) and the blinded pairwise review went 6-0 (1 tie) to
+            #   Qwen4. That is a quality-for-speed trade: gpt-oss ran
+            #   10817 / 189.5 tok/s prefill/generation on #518's 16,701-token
+            #   prompt, this runs ~1690 / 77.
+            # One model on both roles also means the router never swaps
+            # between them.
             #
-            # Sliding-window attention is what makes 131072 affordable:
-            # alternating layers cap their cache at a 128-token window, so
-            # KV + compute buffers together come to only ~1254 MiB at full
-            # context on top of 12.1 GB of weights. The naive
-            # bytes-per-token arithmetic that sizes every other model on
-            # this host predicts ~3.1 GB and is simply wrong here.
+            # 56.8B parameters on disk (35B MoE with 3B active, a 20B n-gram
+            # embedding and a 2B MTP head), 40 layers, of which only 10
+            # (sparse attention) hold a KV cache: the rest are Gated
+            # DeltaNet with a fixed-size state. Needs llama.cpp >= 1.1.1
+            # (ggml-org/llama.cpp#33626, `qwen4` pre-tokenizer).
             #
-            # Measured resident: 13352 MiB at 131072 with q8_0 KV under
-            # the router (card total 13909 of 16303 with the GNOME
-            # session), better than the 14892 MiB #518 measured on the
-            # bench. f16 KV at the same context OOMs, so the quantized
-            # cache is a prerequisite rather than a tuning choice. Host RAM is 1.5 GB. Throughput
-            # on #518's fixed 16,701-token prompt: 10817 tok/s prefill,
-            # 189.5 tok/s generation.
+            # The 30.6 GiB file fits a 15 GiB budget only with experts in
+            # host RAM. `nCpuMoeLayers` moves exactly 432 MiB per layer:
+            #   20: card peak 15670 of 16303 MiB at ~118k, rejected (633 MiB
+            #       headroom is the margin the runbook already refused)
+            #   21: 13798 MiB resident, card peak 15043 (1260 free);
+            #       1686 / 77.2 tok/s at 16,699 tokens, 1653 / 58.3 at 118k
+            # The n-gram embedding (`per_layer_token_embd`, 10987 MiB) stays
+            # in host memory, and its sparse lookups keep very little of it
+            # resident: RssFile (~8.5 GB) is the offloaded experts' mmap.
+            # `free` still shows ~22 GB available.
             #
-            # Text-only, like both models below it — `vision` is the
-            # only entry here that takes an image, and nothing about
-            # gpt-oss changes that.
-            "ggml-org/gpt-oss-20b-GGUF:MXFP4" = {
-              aliases = [ "text" ];
+            # `mmproj = false`: Qwen4 lost `vision` to Qwen3-VL-8B (17 vs
+            # 21 of 23 on the OCR replay at nCpuMoeLayers = 24, the least
+            # offload where its image encoder doesn't OOM), and the
+            # projector costs these two roles throughput.
+            #
+            # The template takes reasoning_effort low/high/xhigh/off and
+            # llama.cpp 400s anything else, including pi's default
+            # `medium`; `high` is the model card's default.
+            "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M" = {
+              aliases = [
+                "text"
+                "code"
+              ];
               ctxSize = 131072;
               cacheTypeK = "q8_0";
               cacheTypeV = "q8_0";
-            };
-
-            # Coding: Qwen3.8-27B, adopted over Qwen3-Coder-30B-A3B by
-            # #1199's agentic sweep (pi, 10 tasks: 6 passed against 2,
-            # winning two hard tasks without losing any). It also passes the
-            # tool-round-trip gate Qwen3-Coder failed on the same build.
-            # It writes better patches, slowly: median 9.0 min per task
-            # against 1.7, and 13.3 vs 18.8 tok/s generation at ~118k
-            # context. `text` remains the fast choice.
-            #
-            # A dense 27B with hybrid attention (48 Gated DeltaNet layers
-            # plus 16 full-attention ones, so only those 16 hold a KV
-            # cache). With no experts there is no `nCpuMoeLayers` lever,
-            # and at 131072 the whole model does not fit: all 65 layers on
-            # the GPU OOMs allocating the compute buffer. `nGpuLayers = 56`
-            # keeps 9 layers (and their small share of the cache) in host
-            # RAM; that offload is most of the speed cost above. IQ3_XXS
-            # is the only published quant that fits at this context.
-            #
-            # The repo ships an mmproj, which `-hf` loads by default and
-            # which costs ~0.9 GB of VRAM this config does not have, so
-            # `mmproj = false`: `code` is text-only, like `text`.
-            #
-            # Measured under the router: 14402 MiB resident (card total
-            # 15239 of 16303 with the GNOME session), 1182 tok/s prefill
-            # at 118k.
-            #
-            # The router names this entry from the GGUF filename and drops
-            # the `UD-` prefix: llama.cpp 1.1.0 lists it as
-            # `unsloth/Qwen3.8-27B-GGUF:IQ3_XXS` (with this config and the
-            # `code` alias) and answers the `UD-` key below with a 400.
-            # Address it as `code`.
-            "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS" = {
-              aliases = [ "code" ];
-              ctxSize = 131072;
-              cacheTypeK = "q8_0";
-              cacheTypeV = "q8_0";
-              nGpuLayers = 56;
+              nCpuMoeLayers = 21;
               mmproj = false;
+              thinkingLevelMap.medium = "high";
             };
 
             # Fallback generalist. The model #524 displaced, kept as a

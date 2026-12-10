@@ -41,8 +41,9 @@ prefix the filename keeps but the derivation drops (unsloth's `UD-`
 dynamic quants are the fleet's case), the two spellings differ. Before
 1.1.0 the scan added a *second*, unaliased `…:Q4_K_XL` entry beside the
 configured `:UD-Q4_K_XL` one. Since 1.1.0 the preset entry itself is
-renamed: terra lists one `unsloth/Qwen3.8-27B-GGUF:IQ3_XXS` entry, with
-`source: "preset"` and the `code` alias, and no `UD-` entry at all. The
+renamed: while Qwen3.8-27B served `code` (#1199), terra listed one
+`unsloth/Qwen3.8-27B-GGUF:IQ3_XXS` entry, with `source: "preset"` and the
+`code` alias, and no `UD-` entry at all. The
 configured name survives only as the `--hf-repo` value in that entry's
 `status.args`, and the router answers 400 to a request by it. Clients use
 aliases, so serving is unaffected. Tooling that matches a configured name

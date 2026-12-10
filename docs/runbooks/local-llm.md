@@ -110,19 +110,14 @@ myLlamaCpp = {
       cacheTypeK = "q8_0";            # KV cache quantization; f16 is the default
       cacheTypeV = "q8_0";
     };
-    "ggml-org/gpt-oss-20b-GGUF:MXFP4" = {
-      aliases = [ "text" ];
+    "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M" = {
+      aliases = [ "text" "code" ];
       ctxSize = 131072;
       cacheTypeK = "q8_0";
       cacheTypeV = "q8_0";
-    };
-    "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS" = {
-      aliases = [ "code" ];
-      ctxSize = 131072;
-      cacheTypeK = "q8_0";
-      cacheTypeV = "q8_0";
-      nGpuLayers = 56;                # dense: 9 of 65 layers to host RAM so 131072 fits
-      mmproj = false;                 # skip the repo's ~0.9 GB vision projector
+      nCpuMoeLayers = 21;             # MoE: 21 of 40 layers' experts in host RAM
+      mmproj = false;                 # skip the repo's vision projector
+      thinkingLevelMap.medium = "high"; # template has no `medium` effort
     };
   };
   listenAddress = "0.0.0.0";
@@ -137,10 +132,10 @@ Two instances run today, and they are not redundant copies of each other:
 | --- | --- | --- |
 | GPU | RTX 5080, 16 GB | RTX 3070, 8 GB, shared with Jellyfin |
 | `vision` | Qwen3-VL-8B Q4_K_M @ 98304 | Qwen3-VL-4B Q4_K_M @ 32768 |
-| `text` | gpt-oss-20b MXFP4 @ 131072 | Qwen3-8B Q4_K_M @ 16384 |
-| `code` | Qwen3.8-27B UD-IQ3_XXS @ 131072 | — |
+| `text` | Qwen4-35B-A3B Q4_K_M @ 131072 | Qwen3-8B Q4_K_M @ 16384 |
+| `code` | same model as `text` | — |
 | `text-qwen` | Qwen3-14B Q4_K_M @ 40960 | — |
-| resident VRAM | 13576 / 13352 / 14402 / 12226 MiB | 6080 / 6190 MiB |
+| resident VRAM | 13576 / 13798 / 12226 MiB | 6080 / 6190 MiB |
 | idle window | 600 s | 300 s |
 | availability | only when the desktop is on | always |
 | URL | `llm-terra.<serverDomain>` | `llm.<serverDomain>` |
@@ -161,17 +156,19 @@ and on both cards the best vision model that fits is materially weaker at text
 than the generalist it displaced — terra's is 8B-class against a 14B, amos1's
 4B-class against an 8B. Routing gets both back.
 
-terra carries two more for a different reason. #518 set out to pick one model
+terra carries more for a different reason. #518 set out to pick one model
 for agentic coding and could not, because throughput is not code quality. Both
-stayed routable by name — `text` and `code` — so the comparison is a model
+roles stayed routable by name — `text` and `code` — so the comparison is a model
 field rather than a rebuild. #1199's agentic sweep (`task llm:agent-eval`)
-then put Qwen3.8-27B on `code`: 6 of 10 tasks against Qwen3-Coder-30B's 2, at
-roughly a fifth of gpt-oss-20b's generation speed. `text` is the fast one,
-`code` the better patch writer. `text-qwen` keeps the dense 14B that `text` displaced
-available on the same terms.
+put Qwen3.8-27B on `code`. #1197 then put Qwen4-35B-A3B on both: 9 of 10 tasks
+against Qwen3.8's 7 at four times its generation speed, and a tier-1 tie with
+gpt-oss-20b on `text` that the blinded pairwise review broke 6–0. On `text`
+that trades gpt-oss's speed (10817 / 189.5 tok/s against ~1690 / 77 on
+#518's prompt) for quality. `text-qwen` keeps a dense 14B available on the same
+terms.
 
 `--models-max` is pinned to **1**. This is swap-on-demand, not concurrent
-serving: terra's four are ~49 GB of models against a 16.3 GB card, amos1's pair
+serving: terra's three are ~45 GB of models against a 16.3 GB card, amos1's pair
 is 12.4 GB against 8.0 GB, and nothing fits two at once. Asking for a model that
 isn't resident evicts the one that is. That costs 3–4 s on terra's NVMe with the
 page cache cold, and 2–5 s on amos1 — cheap enough that the swap is not worth
@@ -375,7 +372,28 @@ layers are full attention and hold a KV cache (32 KB/token at q8_0), the other
 At 131072 with all 65 layers on the GPU the compute buffer fails to allocate;
 `nGpuLayers = 56` fits at 14402 MiB resident (card total 15239 of 16303). The
 cost is speed: 1182 tok/s prefill and 13.3 tok/s generation at ~118k context,
-against 920 / 18.8 for Qwen3-Coder at `ncmoe = 40` (#1199).
+against 920 / 18.8 for Qwen3-Coder at `ncmoe = 40` (#1199). (Qwen3.8 has since
+left terra; the lever stands for the next dense model.)
+
+**A file twice the card can still be cheap — Qwen4-35B-A3B.** It is 30.6 GiB
+of Q4_K_M against a 15 GiB budget, and it runs with headroom (#1197). Two things
+make that work:
+
+- `nCpuMoeLayers` moves exactly 432 MiB of routed experts per layer, and only
+  10 of its 40 layers hold a KV cache (~10 KB/token at q8_0). At 21 it sits at
+  13798 MiB resident, with the card peaking at 15043 of 16303 under a 118k
+  request: 1653 / 58.3 tok/s there, 1686 / 77.2 on #518's prompt. 20 peaked at
+  15670, the same thin margin rejected for Qwen3-Coder above.
+- Its 20B n-gram embedding (`per_layer_token_embd`, 10987 MiB) never leaves host
+  memory, and its lookups are sparse, so little of it stays resident. RSS is
+  ~8.5 GB of file pages (the offloaded experts) plus ~3 GB anonymous, and `free`
+  still shows ~22 GB available. The tensor table (`gguf` from Python) gives the
+  per-layer arithmetic; the load log at default verbosity does not.
+
+Its vision projector is the counterexample to "the projector costs its file
+size". 614 MB of weights, but at `ncmoe = 22` encoding the first image ran the
+card out of memory (cuBLAS workspace inside `mtmd_batch_encode`). It took 24 to
+fit, which is why it serves `text` and `code` with `mmproj = false`.
 
 `sleepIdleSeconds` exists because terra is a gaming machine first — after the
 idle window llama-server sleeps and hands the VRAM back. Measured on terra:
