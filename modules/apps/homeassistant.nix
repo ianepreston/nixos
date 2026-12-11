@@ -60,14 +60,20 @@
       # config flow cannot add the device. The patch makes the field optional,
       # as the library's v1 parser and public Config already are. Drop it once
       # either the firmware or the library is fixed.
+      #
+      # orjson is unpatched (ACE when serializing, deserialization cache
+      # poisoning); the meteorjson fork replaces it. See
+      # lib/orjsonMeteorjson.nix.
       homeAssistant = pkgsUnstable.home-assistant.override {
-        packageOverrides = _final: prev: {
-          airgradient = prev.airgradient.overridePythonAttrs (old: {
-            patches = (old.patches or [ ]) ++ [
-              ./_homeassistant/airgradient-null-temperature-unit.patch
-            ];
-          });
-        };
+        packageOverrides = lib.composeExtensions (import ../../lib/orjsonMeteorjson.nix) (
+          _final: prev: {
+            airgradient = prev.airgradient.overridePythonAttrs (old: {
+              patches = (old.patches or [ ]) ++ [
+                ./_homeassistant/airgradient-null-temperature-unit.patch
+              ];
+            });
+          }
+        );
       };
 
       secretsFile = config.sops.templates."homeassistant-secrets.yaml".path;

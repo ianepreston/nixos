@@ -83,7 +83,15 @@ _: {
       # `export PATH='`, the build fails loudly instead of silently dropping
       # python again.
       scriptPython = pkgs.python3.withPackages (ps: [ ps.requests ]);
-      sabnzbdPackage = pkgs.sabnzbd.overrideAttrs (old: {
+      #
+      # orjson is unpatched (ACE when serializing, deserialization cache
+      # poisoning); the meteorjson fork replaces it in sabnzbd's python env.
+      # See lib/orjsonMeteorjson.nix.
+      orjsonPatchedPython = pkgs.python3.override {
+        self = orjsonPatchedPython;
+        packageOverrides = import ../../lib/orjsonMeteorjson.nix;
+      };
+      sabnzbdPackage = (pkgs.sabnzbd.override { python3 = orjsonPatchedPython; }).overrideAttrs (old: {
         postFixup = (old.postFixup or "") + ''
           substituteInPlace $out/bin/sabnzbd \
             --replace-fail "export PATH='" "export PATH='${scriptPython}/bin:"
