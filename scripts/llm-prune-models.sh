@@ -269,53 +269,132 @@ for name in "${CONFIGURED[@]}"; do
   done
 done
 
+# --- plan the blob garbage collection --------------------------------------
+# A blob no surviving snapshot symlink points at can't be loaded by
+# anything. Removing a snapshot entry frees only the symlink; collecting
+# the blob it pointed at is what reclaims the space, and only when no
+# surviving entry shares that blob (a superseded revision usually does).
+# Planned before anything is removed, from the entries that will survive,
+# so the dry run lists and counts exactly what the apply removes.
+is_doomed() {
+  local p=$1 d
+  for d in ${doomed[@]+"${doomed[@]}"}; do
+    if [ "$p" = "$d" ] || [ -z "${p##"$d"/*}" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+declare -a orphans=()
+for repo in "$CACHE_DIR"/models--*; do
+  [ -d "$repo/blobs" ] || continue
+  # A whole doomed repo takes its blobs with it; they count with its dir.
+  is_doomed "$repo" && continue
+  referenced=$(find "$repo/snapshots" -type l 2>/dev/null |
+    while IFS= read -r l; do is_doomed "$l" || readlink -f "$l"; done | sort -u)
+  for b in "$repo"/blobs/*; do
+    [ -e "$b" ] || continue
+    # A live download writes continuously; an hour of no writes means it
+    # was interrupted.
+    case "$b" in
+      *.downloadInProgress)
+        [ -n "$(find "$b" -mmin +60 2>/dev/null)" ] || continue
+        ;;
+      *)
+        printf '%s\n' "$referenced" | grep -qxF "$(readlink -f "$b")" && continue
+        ;;
+    esac
+    orphans+=("$b")
+  done
+done
+
 # --- apply -----------------------------------------------------------------
+# Each path is charged its own bytes, never a symlink's target: a snapshot
+# entry is a few bytes of symlink, a repo dir its blobs once each, an
+# orphaned blob its size. The sum is what the cache directory shrinks by.
+# `du --dereference` charged a shared blob to every entry pointing at it,
+# and an orphaned one a second time when the GC removed it (#1222).
 freed=0
-size_of() { du -sb --dereference "$1" 2>/dev/null | cut -f1 || echo 0; }
+size_of() { du -sb "$1" 2>/dev/null | cut -f1 || echo 0; }
+verb=$([ "$APPLY" = "true" ] && echo remove || echo "would remove")
+removing=$((${#doomed[@]} + ${#orphans[@]}))
 
-if [ ${#doomed[@]} -eq 0 ]; then
+[ "$removing" -gt 0 ] ||
   log "[+] nothing superseded — cache holds only the configured models"
-else
-  for p in "${doomed[@]}"; do
-    sz=$(size_of "$p")
-    freed=$((freed + sz))
-    log "    $([ "$APPLY" = "true" ] && echo remove || echo "would remove") $(numfmt --to=iec --suffix=B "$sz" | tr -d ' ')	${p#"$CACHE_DIR"/}"
-    [ "$APPLY" = "true" ] && rm -rf -- "$p"
-  done
-fi
+for p in ${doomed[@]+"${doomed[@]}"}; do
+  sz=$(size_of "$p")
+  freed=$((freed + sz))
+  log "    $verb $(numfmt --to=iec --suffix=B "$sz" | tr -d ' ')	${p#"$CACHE_DIR"/}"
+  [ "$APPLY" = "true" ] && rm -rf -- "$p"
+done
+for b in ${orphans[@]+"${orphans[@]}"}; do
+  sz=$(size_of "$b")
+  freed=$((freed + sz))
+  log "    $verb $(numfmt --to=iec --suffix=B "$sz" | tr -d ' ')	orphan blob ${b#"$CACHE_DIR"/}"
+  [ "$APPLY" = "true" ] && rm -f -- "$b"
+done
 
-# --- garbage-collect unreferenced blobs ------------------------------------
-# A blob no surviving snapshot symlink points at can't be loaded by anything.
-# This is what actually reclaims the space for the entries removed above,
-# since those were symlinks. Only meaningful under APPLY (the dry run hasn't
-# removed the symlinks yet, so nothing looks orphaned).
-if [ "$APPLY" = "true" ]; then
-  for repo in "$CACHE_DIR"/models--*; do
-    [ -d "$repo/blobs" ] || continue
-    referenced=$(find "$repo/snapshots" -type l -exec readlink -f {} \; 2>/dev/null | sort -u)
-    for b in "$repo"/blobs/*; do
-      [ -e "$b" ] || continue
-      # A live download writes continuously; an hour of no writes means it
-      # was interrupted.
-      case "$b" in
-        *.downloadInProgress)
-          [ -n "$(find "$b" -mmin +60 2>/dev/null)" ] || continue
-          ;;
-        *)
-          printf '%s\n' "$referenced" | grep -qxF "$(readlink -f "$b")" && continue
-          ;;
-      esac
-      sz=$(size_of "$b")
-      freed=$((freed + sz))
-      log "    remove $(numfmt --to=iec --suffix=B "$sz" | tr -d ' ')	orphan blob $(basename "$b")"
-      rm -f -- "$b"
-    done
+# --- refresh the router's cache listing ------------------------------------
+# The router scans the cache at startup and keeps listing what it found, so
+# a pruned model stayed in /v1/models as a removable cache entry until
+# llama-cpp restarted (#1222). `GET /models?reload=1` (llama.cpp 1.1.x,
+# get_router_models -> load_models) rescans: an entry whose files are gone
+# is dropped, and only a running model whose files went is unloaded. A
+# configured model's preset is untouched by the prune, so a loaded one
+# keeps serving — unlike restarting the service, which would drop it
+# mid-request.
+#
+# The reload is checked rather than trusted. A cache entry is stale when
+# its repo dir is gone or no file in its current snapshot is one its tag
+# selects; any stale entry still listed afterwards gets the restart note.
+cache_ids() {
+  printf '%s' "$1" | jq -r '(.data // [])[] | select(.source == "cache") | .id' 2>/dev/null || true
+}
+cache_entry_present() {
+  local id=$1 repo tag dir rev f
+  repo=${id%:*}
+  tag=${id##*:}
+  # Untagged: nothing to match a file against, so assume it is present.
+  { [ "$repo" != "$id" ] && [ -n "$tag" ]; } || return 0
+  dir="$CACHE_DIR/models--${repo//\//--}"
+  [ -d "$dir" ] || return 1
+  # No refs/main: the prune skipped this repo, so its files are untouched.
+  rev=$(cat "$dir/refs/main" 2>/dev/null) || return 0
+  for f in "$dir/snapshots/$rev"/*.gguf; do
+    [ -e "$f" ] && tag_selects_file "$tag" "$(basename "$f")" && return 0
   done
+  return 1
+}
+
+if [ "$APPLY" = "true" ] && [ "$removing" -gt 0 ]; then
+  log ""
+  before=$(cache_ids "$models_json")
+  after_json=$(api "/models?reload=1")
+  if [ -z "$after_json" ]; then
+    log "[!] llama-server did not answer the reload request."
+    after=$before
+  else
+    after=$(cache_ids "$after_json")
+    for id in $before; do
+      printf '%s\n' "$after" | grep -qxF "$id" || log "[+] router dropped $id"
+    done
+  fi
+  stale=()
+  for id in $after; do
+    cache_entry_present "$id" || stale+=("$id")
+  done
+  if [ ${#stale[@]} -gt 0 ]; then
+    log "[!] the router still lists pruned cache entries:"
+    for id in "${stale[@]}"; do log "      $id"; done
+    log "    They stay listed until llama-cpp restarts, and a request naming"
+    log "    one fails. Restart it when no model is serving a request."
+  fi
 fi
 
 log ""
 if [ "$APPLY" = "true" ]; then
-  log "[+] freed $(numfmt --to=iec --suffix=B "$freed" | tr -d ' ')"
+  log "[+] freed $(numfmt --to=iec --suffix=B "$freed" | tr -d ' ') ($freed bytes)"
 else
-  log "[+] would free $(numfmt --to=iec --suffix=B "$freed" | tr -d ' ') — re-run with APPLY=true to delete"
+  log "[+] would free $(numfmt --to=iec --suffix=B "$freed" | tr -d ' ') ($freed bytes) — re-run with APPLY=true to delete"
 fi

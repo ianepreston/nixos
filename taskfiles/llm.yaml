@@ -419,7 +419,7 @@ tasks:
         key_file=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.apiKeyFile)
         echo -e "\x1B[32m[+] {{.HOST}} — configured models:\x1B[0m"
         for m in ${configured:-<none>}; do echo "      $m"; done
-        ssh -oForwardAgent=yes {{.TARGET_USER}}@{{.HOST}} "sudo bash -se -- $port $cache_dir $key_file" <<'EOF'
+        scripts/llm-host-run.sh "{{.HOST}}" "{{.TARGET_USER}}" bash -se -- "$port" "$cache_dir" "$key_file" <<'EOF'
         set -euo pipefail
         PORT=$1
         CACHE=$2
@@ -500,8 +500,8 @@ tasks:
         port=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.port)
         key_file=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.apiKeyFile)
         echo -e "\x1B[32m[+] warming {{.HOST}} — this is slow only for models not yet cached\x1B[0m"
-        ssh -oForwardAgent=yes {{.TARGET_USER}}@{{.HOST}} \
-          "sudo bash -se -- $port $key_file $configured" <<'EOF'
+        scripts/llm-host-run.sh "{{.HOST}}" "{{.TARGET_USER}}" \
+          bash -se -- "$port" "$key_file" $configured <<'EOF'
         set -euo pipefail
         PORT=$1; ENV_FILE=$2; shift 2
         key=$(grep -oP 'LLAMA_API_KEY=\K[^,]*' "$ENV_FILE" 2>/dev/null || true)
@@ -553,6 +553,6 @@ tasks:
         port=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.port)
         cache_dir=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.cacheDirectory)
         key_file=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.apiKeyFile)
-        ssh -oForwardAgent=yes {{.TARGET_USER}}@{{.HOST}} \
-          "sudo bash -s -- $cache_dir $port $key_file {{.APPLY}} $configured" \
+        scripts/llm-host-run.sh "{{.HOST}}" "{{.TARGET_USER}}" \
+          bash -s -- "$cache_dir" "$port" "$key_file" "{{.APPLY}}" $configured \
           < scripts/llm-prune-models.sh

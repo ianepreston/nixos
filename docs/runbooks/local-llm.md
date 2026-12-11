@@ -357,6 +357,18 @@ of a split model, any `mmproj*`/`mtp-*` sidecar, non-`.gguf` files, any filename
 whose quant tag doesn't parse, and any `.downloadInProgress` touched in the last
 hour.
 
+The dry run lists the blobs it would collect, and both runs report the bytes
+the cache directory actually loses. A superseded revision that shares its blob
+with the current one costs a few bytes of symlink (#1222). After an
+`APPLY=true` run that removed something, the prune has the router rescan the
+cache (`GET /models?reload=1`), so pruned names leave `/v1/models` without a
+restart. If one is still listed afterwards, the prune names it: restart
+`llama-cpp` when no model is serving a request.
+
+`task llm:models*` run on the serving host itself uses local `sudo` instead of
+ssh to itself, which would need an unattended FIDO touch. It also applies to
+Basalt hosts.
+
 ## Sizing against VRAM
 
 Every model is sized against the *whole* card, not a share of it, because only
