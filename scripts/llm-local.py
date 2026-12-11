@@ -37,12 +37,7 @@ def contract(host: str) -> dict:
     if result is None:
         result = json.loads(
             subprocess.check_output(
-                [
-                    "nix",
-                    "eval",
-                    "--json",
-                    f".#nixosConfigurations.{host}.config.myLlamaCpp.operator",
-                ],
+                ["scripts/llm-host-attr.sh", host, "operator", "--json"],
                 text=True,
             )
         )

@@ -30,8 +30,8 @@ tasks:
         set -euo pipefail
         radar_dir="${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-radar"
         mkdir -p "$radar_dir"
-        nix eval --json .#nixosConfigurations.terra.config.myLlamaCpp.evalTargets >"$radar_dir/terra.json"
-        nix eval --json .#nixosConfigurations.amos1.config.myLlamaCpp.evalTargets >"$radar_dir/amos1.json"
+        scripts/llm-host-attr.sh terra evalTargets --json >"$radar_dir/terra.json"
+        scripts/llm-host-attr.sh amos1 evalTargets --json >"$radar_dir/amos1.json"
         python3 scripts/llm-radar.py collect \
           --target "$radar_dir/terra.json" \
           --target "$radar_dir/amos1.json" >"$radar_dir/leads.json"
@@ -67,7 +67,7 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        targets=$(nix eval --json ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.evalTargets")
+        targets=$(scripts/llm-host-attr.sh "{{.HOST}}" evalTargets --json)
         model="{{.MODEL}}"
         json="{{.JSON}}"
         case $json in "" | /*) ;; *) json="{{.USER_WORKING_DIR}}/$json" ;; esac
@@ -164,8 +164,8 @@ tasks:
         else
           if [ -z "$endpoint" ]; then
             host=$(hostname)
-            port=$(nix eval --raw --apply toString ".#nixosConfigurations.$host.config.myLlamaCpp.operator.port")
-            key_file=$(nix eval --raw ".#nixosConfigurations.$host.config.myLlamaCpp.operator.apiKeyFile")
+            port=$(scripts/llm-host-attr.sh "$host" operator.port)
+            key_file=$(scripts/llm-host-attr.sh "$host" operator.apiKeyFile)
             endpoint="http://127.0.0.1:$port"
             LLAMA_API_KEY=$(sudo grep -oP 'LLAMA_API_KEY=\K[^,]*' "$key_file")
             export LLAMA_API_KEY
@@ -281,9 +281,9 @@ tasks:
           case $resume in /*) ;; *) resume="{{.USER_WORKING_DIR}}/$resume" ;; esac
           args+=(--resume "$resume")
         else
-          args+=(--targets "$(nix eval --json ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.evalTargets")")
+          args+=(--targets "$(scripts/llm-host-attr.sh "{{.HOST}}" evalTargets --json)")
         fi
-        args+=(--thinking-maps "$(nix eval --json ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.thinkingLevelMaps")")
+        args+=(--thinking-maps "$(scripts/llm-host-attr.sh "{{.HOST}}" operator.thinkingLevelMaps --json)")
         case "{{.AGENT}}" in
           pi) package=pi-coding-agent ;;
           opencode) package=opencode ;;
@@ -410,13 +410,13 @@ tasks:
         if [ "$platform" = darwin ]; then
           exec python3 scripts/llm-local.py --host "{{.HOST}}" models
         fi
-        configured=$(nix eval --raw \
-          ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.models" \
-          --apply 'm: builtins.concatStringsSep " " m' 2>/dev/null || true)
-        port=$(nix eval --raw --apply toString \
-          ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.port" 2>/dev/null || echo 8080)
-        cache_dir=$(nix eval --raw ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.cacheDirectory")
-        key_file=$(nix eval --raw ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.apiKeyFile")
+        if [ "$(scripts/llm-host-attr.sh "{{.HOST}}" engine)" = basalt ]; then
+          exec scripts/llm-basalt-packs.sh "{{.HOST}}" "{{.TARGET_USER}}" list
+        fi
+        configured=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.models --json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')
+        port=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.port)
+        cache_dir=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.cacheDirectory)
+        key_file=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.apiKeyFile)
         echo -e "\x1B[32m[+] {{.HOST}} — configured models:\x1B[0m"
         for m in ${configured:-<none>}; do echo "      $m"; done
         ssh -oForwardAgent=yes {{.TARGET_USER}}@{{.HOST}} "sudo bash -se -- $port $cache_dir $key_file" <<'EOF'
@@ -493,12 +493,12 @@ tasks:
         if [ "$platform" = darwin ]; then
           exec python3 scripts/llm-local.py --host "{{.HOST}}" fetch
         fi
-        configured=$(nix eval --raw \
-          ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.models" \
-          --apply 'm: builtins.concatStringsSep " " m')
-        port=$(nix eval --raw --apply toString \
-          ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.port")
-        key_file=$(nix eval --raw ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.apiKeyFile")
+        if [ "$(scripts/llm-host-attr.sh "{{.HOST}}" engine)" = basalt ]; then
+          exec scripts/llm-basalt-packs.sh "{{.HOST}}" "{{.TARGET_USER}}" fetch
+        fi
+        configured=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.models --json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')
+        port=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.port)
+        key_file=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.apiKeyFile)
         echo -e "\x1B[32m[+] warming {{.HOST}} — this is slow only for models not yet cached\x1B[0m"
         ssh -oForwardAgent=yes {{.TARGET_USER}}@{{.HOST}} \
           "sudo bash -se -- $port $key_file $configured" <<'EOF'
@@ -535,6 +535,9 @@ tasks:
         if [ "$platform" = darwin ]; then
           exec python3 scripts/llm-local.py --host "{{.HOST}}" prune --apply "{{.APPLY}}"
         fi
+        if [ "$(scripts/llm-host-attr.sh "{{.HOST}}" engine)" = basalt ]; then
+          exec scripts/llm-basalt-packs.sh "{{.HOST}}" "{{.TARGET_USER}}" prune "{{.APPLY}}"
+        fi
         if [ "{{.APPLY}}" = "true" ]; then
           echo -e "\x1B[31m[!] APPLY=true — deleting unconfigured models on {{.HOST}}\x1B[0m"
         else
@@ -546,13 +549,10 @@ tasks:
         # idle ones. The script cross-checks the list against the running
         # router's /v1/models and aborts if they disagree, so a
         # half-applied switch can't turn into a deletion.
-        configured=$(nix eval --raw \
-          ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.models" \
-          --apply 'm: builtins.concatStringsSep " " m')
-        port=$(nix eval --raw --apply toString \
-          ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.port")
-        cache_dir=$(nix eval --raw ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.cacheDirectory")
-        key_file=$(nix eval --raw ".#nixosConfigurations.{{.HOST}}.config.myLlamaCpp.operator.apiKeyFile")
+        configured=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.models --json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')
+        port=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.port)
+        cache_dir=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.cacheDirectory)
+        key_file=$(scripts/llm-host-attr.sh "{{.HOST}}" operator.apiKeyFile)
         ssh -oForwardAgent=yes {{.TARGET_USER}}@{{.HOST}} \
           "sudo bash -s -- $cache_dir $port $key_file {{.APPLY}} $configured" \
           < scripts/llm-prune-models.sh

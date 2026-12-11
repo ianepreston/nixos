@@ -4,7 +4,7 @@
 # the option *declarations* (`options`, never `config`) of three fixtures, each
 # classified by its own guard:
 #   - tests-server: the server configuration that imports every shared
-#     surface, plus the modules the server profiles omit (llama-cpp,
+#     surface, plus the modules the server profiles omit (llama-cpp, basalt,
 #     llm-metrics, bambuddy), re-evaluated with a placeholder hostSpec and a
 #     stub `nix-secrets` input, so no private value can reach a default and
 #     generation needs no access to the private secrets flake;
@@ -51,6 +51,7 @@ let
     # read, and each module is inert until enabled, so no package is forced.
     modules = [
       inputs.self.modules.nixos.llama-cpp
+      inputs.self.modules.nixos.basalt
       inputs.self.modules.nixos.llm-metrics
       inputs.self.modules.nixos.bambuddy
     ];
@@ -158,9 +159,10 @@ let
       title = "Local LLM inference";
       roots = [
         "myLlamaCpp"
+        "myBasalt"
         "myLlmMetrics"
       ];
-      intro = "The llama.cpp router a host serves and the metrics endpoints a host publishes for routers; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
+      intro = "The llama.cpp router or Basalt server a host serves and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
     }
     {
       title = "Messaging";

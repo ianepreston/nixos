@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reach HOST's llama-server and run `llm-eval.py <args>` against it (#555).
+# Reach HOST's llama-server or Basalt server and run `llm-eval.py <args>` against it (#555).
 #
 #   scripts/llm-eval-connect.sh <host> <llm-eval.py subcommand> [args...]
 #   scripts/llm-eval-connect.sh <host> -- <command> [args...]
@@ -25,8 +25,8 @@ set -euo pipefail
 host=$1
 shift
 
-port=$(nix eval --raw --apply toString ".#nixosConfigurations.$host.config.myLlamaCpp.operator.port")
-key_file=$(nix eval --raw ".#nixosConfigurations.$host.config.myLlamaCpp.operator.apiKeyFile")
+port=$(scripts/llm-host-attr.sh "$host" operator.port)
+key_file=$(scripts/llm-host-attr.sh "$host" operator.apiKeyFile)
 
 if [ "$(hostname)" = "$host" ]; then
   endpoint="http://127.0.0.1:$port"

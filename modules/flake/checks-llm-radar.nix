@@ -4,13 +4,22 @@
 # `fetch`, so no leaderboard, Hugging Face or GitHub request is made and no
 # model service is involved.
 #
-# It also receives every llama-cpp host's real `myLlamaCpp.evalTargets`, so
-# an alias added or an incumbent changed without a matching comparator entry
-# in the policy fails here rather than silently falling back to a floor.
+# It also receives every inference host's real `evalTargets` (llama.cpp's
+# `myLlamaCpp` or Basalt's `myBasalt`, same shape), so an alias added or an
+# incumbent changed without a matching comparator entry in the policy
+# fails here rather than silently falling back to a floor.
 { inputs, lib, ... }:
 let
-  fleetTargets = lib.mapAttrs (_: host: host.config.myLlamaCpp.evalTargets) (
-    lib.filterAttrs (_: host: host.config.myLlamaCpp.enable or false) inputs.self.nixosConfigurations
+  engineOf =
+    host:
+    if host.config.myBasalt.enable or false then
+      host.config.myBasalt
+    else if host.config.myLlamaCpp.enable or false then
+      host.config.myLlamaCpp
+    else
+      null;
+  fleetTargets = lib.mapAttrs (_: host: (engineOf host).evalTargets) (
+    lib.filterAttrs (_: host: engineOf host != null) inputs.self.nixosConfigurations
   );
 in
 {

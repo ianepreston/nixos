@@ -91,13 +91,15 @@
 # and the question this feeds ("is this alias worth its disk") is
 # comparative, not exact.
 #
-# One row will always read as dead, and is meant to: terra publishes a
-# phantom `unsloth/…-GGUF:Q4_K_XL` with an empty `alias`, which is
-# llama.cpp's cache scan naming the configured `:UD-Q4_K_XL` file a
-# second time (see the cache section in modules/system/llama-cpp.nix).
-# Nothing routes to it, so it sits permanently `unloaded`. That is the
-# correct reading of a name nobody should use — not a gap in coverage,
-# and not something a prune can clear.
+# A llama.cpp router can publish a phantom row with an empty `alias`: the
+# cache scan naming a configured `:UD-…` file a second time (see the cache
+# section in modules/system/_llama-cpp/README.md). Nothing routes to it, so
+# it sits permanently `unloaded`. That is the correct reading of a name
+# nobody should use, not a gap in coverage.
+#
+# terra runs Basalt instead (#1232, `engine = "basalt"`), whose counters
+# live in its router process and persist across unloads in its totals
+# file, so for it the numbers are cumulative and complete.
 { inputs, ... }:
 {
   # `key` dedupes this when both llm.nix and llm-terra.nix import it on
@@ -122,7 +124,12 @@
           textfileDir = config.myObservability.nodeExporterTextfileDirectory;
 
           endpointsFile = pkgs.writeText "llama-endpoints.json" (
-            builtins.toJSON (lib.mapAttrs (_: e: "http://${e.host}:${toString e.port}") cfg.endpoints)
+            builtins.toJSON (
+              lib.mapAttrs (_: e: {
+                url = "http://${e.host}:${toString e.port}";
+                inherit (e) engine;
+              }) cfg.endpoints
+            )
           );
 
           # doCheck = false: skip writePython3's built-in flake8 pass. ruff
@@ -146,6 +153,22 @@
                   port = lib.mkOption {
                     type = lib.types.port;
                     description = "Port the llama-server router listens on.";
+                  };
+                  engine = lib.mkOption {
+                    type = lib.types.enum [
+                      "llama-cpp"
+                      "basalt"
+                    ];
+                    default = "llama-cpp";
+                    description = ''
+                      Which server answers there. Basalt (terra, #1232)
+                      serves every model's counters from its router
+                      process, whatever the model's state, and reading
+                      them neither loads a model nor resets its idle
+                      clock, so none of the llama.cpp hazards below apply
+                      and there is no back-off. Its `basalt_*` series are
+                      renamed onto the same `llama_*` names.
+                    '';
                   };
                 };
               }

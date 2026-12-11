@@ -23,7 +23,7 @@
       flatpak
       gaming
       keyd
-      llama-cpp
+      basalt
       moonshine
       nix-cache-client
       nvidia-rtx5080
@@ -76,154 +76,89 @@
         # of its own (workstation profile), so HTTPS + SSO come from a
         # `myAuthentik.forwardAuthApps.llm-terra` route on the servers that
         # proxies here over the LAN — see modules/apps/llm-terra.nix. Both
-        # hpp-1 (dev) and amos1 (prod) carry it. Those routes
-        # resolves `terra.ipreston.net`, which is a DHCP-registered name:
-        # terra needs a DHCP reservation on the router or the address (and
-        # the route with it) drifts on lease renewal.
+        # hpp-1 (dev) and amos1 (prod) carry it. Those routes resolve
+        # `terra.ipreston.net`, which is a DHCP-registered name: terra needs
+        # a DHCP reservation on the router or the address (and the route
+        # with it) drifts on lease renewal.
         #
-        # Three models for four roles, one at a time (#519). llama-server
-        # runs as a router and swaps on demand, because no single GGUF
-        # that fits this card covers every job: Qwen4-35B-A3B serves
-        # `text` and `code` (#1197) but lost `vision` to Qwen3-VL-8B, and
-        # `text-qwen` keeps a dense 14B reachable. Router mode buys them
-        # all back at the cost of a measured 3-4 s swap (cold page cache
-        # included, NVMe).
+        # Basalt, not llama.cpp, since #1232. On this card it runs Qwen4
+        # 2.6-3.5x faster than llama.cpp (16,701-token prompt: 21.6k vs
+        # 1.7k tok/s prefill; 274 vs 77 tok/s generation with its default
+        # drafter, 198 without one) and it serves vision as well as the
+        # Qwen3-VL-8B it replaces. Two models, one loaded at a time; the
+        # router swaps by restarting its engine (4-9 s from the NVMe).
         #
-        # ~45 GB of models against a 16.3 GB card, so `--models-max 1` in
-        # modules/system/llama-cpp.nix is load-bearing, not a tuning knob.
-        # No two of them fit at once.
+        # The cost is memory while loaded: Qwen4's experts that don't fit
+        # the card sit in ~19 GB of pinned RAM, which a game can't reclaim
+        # (a 14 GB stress-ng "game" took MemAvailable to 768 MiB with 12 s
+        # of full-pressure stalls). `idleUnloadSeconds` is what makes that
+        # acceptable: the engine process exits after five idle minutes and
+        # takes all of it along (back to ~215 MiB RSS and 1.4 GiB on the
+        # card; the same proxy then ran with no swap and no stalls).
         #
-        # `text` and `code` stay separate names on one model (#518):
-        # throughput never settled code quality, and #1199/#1197's agentic
-        # sweeps are what put a model on `code`. Clients address the role,
-        # so the two can split again without touching
-        # modules/programs/vibes.nix's model ids.
-        #
-        # Nothing is loaded at boot. The first request for a model pays
-        # its load; `task llm:models:fetch HOST=terra` pre-warms the cache
-        # after a rebuild, which is the only case where that wait is a
-        # multi-GB download rather than three seconds.
-        myLlamaCpp = {
+        # Nothing loads at boot (`lazy`). The packs (~52 GB) download once
+        # into /var/lib/basalt/packs from basalt-packs.service, which
+        # basalt.service waits for.
+        myBasalt = {
           enable = true;
-          cudaCapabilities = [ "12.0" ]; # RTX 5080, Blackwell / sm_120
+          cudaCapability = "12.0"; # RTX 5080, Blackwell / sm_120
+          idleUnloadSeconds = 300;
 
           models = {
-            # Vision. `-hf` resolves and downloads the repo's mmproj (the
-            # vision projector) alongside the weights with no extra
-            # option, and the router reports `input_modalities:
-            # ["text","image"]` for this model and `["text"]` for the
-            # other — projectors do not leak between models in one preset.
-            # This is what makes Tandoor's photo recipe import and
-            # paperless-ngx's document AI usable against a local endpoint.
+            # `text` and `code`, adopted on llama.cpp by #1197 (9/10 on
+            # #1199's agentic tasks against Qwen3.8-27B's 7/10; tier-1
+            # replay tied gpt-oss-20b, pairwise review 6-0). One entry
+            # answering to both names (aliases.patch) means a switch
+            # between the roles never restarts the engine.
             #
-            # The mtmd path takes **images only** — a `data:application/pdf`
-            # URL is rejected with "Invalid url format", and there is no
-            # `file` content part. A caller wanting PDF understanding has
-            # to rasterize the pages itself.
-            #
-            # VRAM budget (16.3 GB total, minus ~1 GB the GNOME session holds):
-            #   Qwen3-VL-8B Q4_K_M weights ~5.0 GB
-            #   mmproj (Q8_0, auto-picked) ~0.75 GB
-            #   KV cache @ 98304 ctx       ~6.8 GB  (36 layers x 8 KV heads
-            #                                        x 128 dim x 2 x q8_0
-            #                                        = ~72 KB/token; f16 would
-            #                                        be ~144 KB/token, which
-            #                                        does not fit)
-            #   compute buffers            ~1.0 GB
-            # Measured resident: 13734 MiB on the bench, 13574 MiB on
-            # the pre-router service and 13576 MiB under the router (card
-            # total 14270 of 16303) — routing costs no VRAM of its own.
-            #
-            # 131072 does not fit: the KV cache alone wants 9792 MiB and
-            # cudaMalloc fails before the model finishes loading. The
-            # model trains to 262144, so the ceiling here is the card's,
-            # not the model's. See #524 for the full table, including why
-            # Gemma 3 lost: it encodes every image to a fixed 256 tokens
-            # (Qwen3-VL spent 1979 on the same invoice) and misreads dense
-            # tables as a result.
-            "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M" = {
-              aliases = [ "vision" ];
-              ctxSize = 98304;
-              cacheTypeK = "q8_0";
-              cacheTypeV = "q8_0";
-            };
-
-            # `text` and `code` both: Qwen4-35B-A3B, adopted by #1197.
-            # - `code`: 9/10 on #1199's agentic tasks (pi) against
-            #   Qwen3.8-27B's 7/10, winning two and losing none, with a
-            #   median task of 2.7 min against 13.6.
-            # - `text`: tier-1 replay tied gpt-oss-20b (202.0 vs 203.7 of
-            #   218) and the blinded pairwise review went 6-0 (1 tie) to
-            #   Qwen4. That is a quality-for-speed trade: gpt-oss ran
-            #   10817 / 189.5 tok/s prefill/generation on #518's 16,701-token
-            #   prompt, this runs ~1690 / 77.
-            # One model on both roles also means the router never swaps
-            # between them.
-            #
-            # 56.8B parameters on disk (35B MoE with 3B active, a 20B n-gram
-            # embedding and a 2B MTP head), 40 layers, of which only 10
-            # (sparse attention) hold a KV cache: the rest are Gated
-            # DeltaNet with a fixed-size state. Needs llama.cpp >= 1.1.1
-            # (ggml-org/llama.cpp#33626, `qwen4` pre-tokenizer).
-            #
-            # The 30.6 GiB file fits a 15 GiB budget only with experts in
-            # host RAM. `nCpuMoeLayers` moves exactly 432 MiB per layer:
-            #   20: card peak 15670 of 16303 MiB at ~118k, rejected (633 MiB
-            #       headroom is the margin the runbook already refused)
-            #   21: 13798 MiB resident, card peak 15043 (1260 free);
-            #       1686 / 77.2 tok/s at 16,699 tokens, 1653 / 58.3 at 118k
-            # The n-gram embedding (`per_layer_token_embd`, 10987 MiB) stays
-            # in host memory, and its sparse lookups keep very little of it
-            # resident: RssFile (~8.5 GB) is the offloaded experts' mmap.
-            # `free` still shows ~22 GB available.
-            #
-            # `mmproj = false`: Qwen4 lost `vision` to Qwen3-VL-8B (17 vs
-            # 21 of 23 on the OCR replay at nCpuMoeLayers = 24, the least
-            # offload where its image encoder doesn't OOM), and the
-            # projector costs these two roles throughput.
-            #
-            # The template takes reasoning_effort low/high/xhigh/off and
-            # llama.cpp 400s anything else, including pi's default
-            # `medium`; `high` is the model card's default.
-            "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M" = {
+            # NVFP4 experts and int8 dense weights (32.0 GiB). The engine
+            # places as many experts on the card as fit beside the KV
+            # cache and keeps the rest in pinned RAM, hottest first by the
+            # shipped profile. The 11 GiB n-gram table is read from the
+            # SSD (`ple-io direct`, the default); `ram` would lock it too.
+            # 262,144 fits as well (265 / 251 tok/s); 131,072 matches what
+            # the clients are configured for.
+            Qwen4-35B-A3B-NVFP4 = {
+              architecture = "qwen4exp";
+              hfRepo = "jesdga/Qwen4-35B-A3B-Basalt";
+              revision = "4fb875b2d5464e9e0db9071a43d78f9786720b03";
+              sha256 = "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0";
+              size = 34384266513;
               aliases = [
                 "text"
                 "code"
               ];
-              ctxSize = 131072;
-              cacheTypeK = "q8_0";
-              cacheTypeV = "q8_0";
-              nCpuMoeLayers = 21;
-              mmproj = false;
-              thinkingLevelMap.medium = "high";
+              maxContext = 131072;
+              kv = "int8";
             };
 
-            # Fallback generalist. The model #524 displaced, kept as a
-            # named peer rather than the default: 14B-class *dense* text
-            # quality, no vision, and a hard 40960 ceiling that is the
-            # model's (n_ctx_train), not the card's — the inverse of the
-            # VL-8B situation above.
+            # `vision`: 20.7/23 on the paperless-ocr replay against
+            # Qwen3-VL-8B's 21/23 (Qwen4 scored 17/23 on either engine, so
+            # it can't take this role). Thinking stays on, the template's
+            # default: 10.5 s a document against 2.0 s with it off, for
+            # one more check (19.7/23); the callers are background jobs.
             #
-            # It lost `text` to gpt-oss on measurements, not taste (3282
-            # vs 10817 tok/s prefill, 62.8 vs 189.5 generation, 40k vs
-            # 128k context on #518's fixed prompt), and a dense model can
-            # still behave differently from a sparse one on the same
-            # request. `text-qwen` is what makes that comparison a request
-            # header rather than a rebuild.
+            # The image encoder caps a picture at 280 tokens. Gemma 3 lost
+            # #524 to a 256-token cap, but this model read both
+            # handwritten documents as well as the incumbent.
             #
-            # Measured resident: 12226 MiB under the router.
-            "Qwen/Qwen3-14B-GGUF:Q4_K_M" = {
-              aliases = [ "text-qwen" ];
-              ctxSize = 40960;
-              cacheTypeK = "q8_0";
-              cacheTypeV = "q8_0";
+            # Loaded: 10.6 GiB on the card, 5.4 GiB of RAM, card peak
+            # 14.1 GiB while reading images.
+            Gemma-4-26B-A4B-it-NVFP4-F8 = {
+              architecture = "gemma4";
+              hfRepo = "jesdga/Gemma-4-Basalt";
+              revision = "aec7c37c4ed2c0066d56d8597aa064f0114c81e6";
+              sha256 = "47b5c5a4fcabee663544a4a6b1f7551bfe780b4925b02b6f1cd0ff5ae8e2db9d";
+              size = 18425226881;
+              aliases = [ "vision" ];
+              maxContext = 131072;
+              kv = "fp8";
+              vision = true;
             };
           };
 
           # Evaluation-facing contract for `task llm:radar` and
-          # `task llm:gate`. The module publishes this with the active
-          # context/KV/offload settings, so eval code need not read the
-          # router's private model preset.
+          # `task llm:gate`, as on llama.cpp hosts.
           evaluation = {
             residentBudgetMiB = 15360;
             targets = {
@@ -241,48 +176,12 @@
 
           # Bound on the LAN so the servers can reach it, but only they
           # get through the firewall; every other client goes via one of
-          # their HTTPS routes. Addresses come from the hostSpecs rather
-          # than literals so the allowlist can't drift from the servers'
-          # actual pinned IPs.
+          # their HTTPS routes. Addresses come from the hostSpecs so the
+          # allowlist can't drift from the servers' pinned IPs.
           listenAddress = "0.0.0.0";
           allowedClients = [
             hostSpecs.amos1.serverLanIp
             hostSpecs.hpp-1.serverLanIp
-          ];
-          # terra is a gaming machine first. Ten idle minutes and the GPU
-          # goes back to whatever else wants it.
-          sleepIdleSeconds = 600;
-
-          # Web search in the bundled web UI (#515): preseed two keyless
-          # hosted MCP servers as the UI's default `mcpServers`. The
-          # browser calls them directly. Both send `Access-Control-Allow-
-          # Origin: *`, so `--ui-mcp-proxy` (an SSRF forward proxy) stays
-          # off, and llama-server runs nothing on their behalf. These
-          # are first-visit defaults only: a browser that already has
-          # saved UI settings keeps them until "Reset to Default". The
-          # value is a JSON *string* because that is how the UI stores
-          # the key itself. Runbook: docs/runbooks/local-llm.md, "Web
-          # search".
-          extraFlags = [
-            "--ui-config-file"
-            (builtins.toFile "llama-ui-config.json" (
-              builtins.toJSON {
-                mcpServers = builtins.toJSON [
-                  {
-                    id = "exa";
-                    name = "Exa";
-                    url = "https://mcp.exa.ai/mcp";
-                    enabled = true;
-                  }
-                  {
-                    id = "parallel";
-                    name = "Parallel";
-                    url = "https://search.parallel.ai/mcp";
-                    enabled = true;
-                  }
-                ];
-              }
-            ))
           ];
         };
 

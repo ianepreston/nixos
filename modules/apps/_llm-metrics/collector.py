@@ -91,6 +91,20 @@ ACTIVITY = sorted(COUNTERS)
 # Everything a backed-off model republishes.
 KEPT = set(COUNTERS) | set(GAUGES)
 
+# Basalt (#1232) publishes its own names; renamed onto the same series so
+# one dashboard reads both engines. It has no decode-call counter and no
+# observed-context high-water, so those two stay llama.cpp-only.
+BASALT_COUNTERS = {
+    "basalt_prompt_tokens_total": "llamacpp:prompt_tokens_total",
+    "basalt_prompt_seconds_total": "llamacpp:prompt_seconds_total",
+    "basalt_generation_tokens_total": "llamacpp:tokens_predicted_total",
+    "basalt_decode_seconds_total": "llamacpp:tokens_predicted_seconds_total",
+}
+BASALT_GAUGES = {
+    "basalt_requests_running": "llamacpp:requests_processing",
+}
+# Basalt lists `starting` and `failed` as well; both leave every state 0.
+
 
 def read_api_key():
     # Every read needs the key: llama.cpp 1.0.0 put /v1/models
@@ -124,6 +138,30 @@ def parse_prometheus(text):
             try:
                 out[parts[0]] = float(parts[1])
             except ValueError:
+                pass
+    return out
+
+
+def parse_basalt(text):
+    """Basalt's per-model series, labels dropped, keyed by llama.cpp's names.
+
+    `/metrics?model=X` holds one model's series, each wanted one with a
+    single `model_name` label, so dropping the labels loses nothing.
+    """
+    wanted = {**BASALT_COUNTERS, **BASALT_GAUGES}
+    out = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        name, _, rest = line.partition("{")
+        if not rest:
+            name, _, rest = line.partition(" ")
+        else:
+            rest = rest.rpartition("}")[2]
+        if name in wanted:
+            try:
+                out[wanted[name]] = float(rest.split()[0])
+            except (ValueError, IndexError):
                 pass
     return out
 
@@ -197,8 +235,62 @@ prev_state = load_state()
 now = time.time()
 next_state = {}
 
+
+def publish_basalt(server, base, models):
+    """One Basalt server's models: state, and counters read every time.
+
+    No back-off: Basalt answers /metrics from its router process without
+    touching the engine, so a read neither loads an unloaded model nor
+    resets a loaded one's idle-unload clock.
+    """
+    for model in models:
+        name = model["id"]
+        alias = ",".join(sorted(model.get("aliases") or []))
+        state = (model.get("status") or {}).get("value", "")
+        common = {"llama_server": server, "model": name, "alias": alias}
+        for candidate in STATES:
+            emit(
+                "llama_model_state",
+                "gauge",
+                STATE_HELP,
+                labels(state=candidate, **common),
+                int(candidate == state),
+            )
+        url = "{!s}/metrics?model={!s}&format=prometheus".format(
+            base, urllib.parse.quote(name, safe="")
+        )
+        try:
+            parsed = parse_basalt(fetch(url, api_key))
+            failed = 0
+        except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
+            sys.stderr.write(f"{server!s}: /metrics for {name!s} failed: {exc!s}\n")
+            parsed = {}
+            failed = 1
+        emit("llama_model_metrics_error", "gauge", ERROR_HELP, labels(**common), failed)
+        emit("llama_model_scrape_paused", "gauge", PAUSED_HELP, labels(**common), 0)
+        publish_values(parsed, common)
+
+
+def publish_values(parsed, common):
+    for src, (dst, help_text) in COUNTERS.items():
+        if src in parsed:
+            emit(
+                dst, "counter", help_text + COUNTER_NOTE, labels(**common), parsed[src]
+            )
+    for src, (dst, help_text) in GAUGES.items():
+        if src in parsed:
+            emit(dst, "gauge", help_text, labels(**common), parsed[src])
+
+
+STATE_HELP = "Router-reported state of this model, one series per state (loaded means resident and awake; sleeping means the child is alive but has handed its VRAM back)."
+ERROR_HELP = "Whether the last /metrics read for this model failed."
+PAUSED_HELP = "Whether this loaded model has gone idle and is no longer being read, so that it can reach sleepIdleSeconds; its counters are republished from the last read."
+COUNTER_NOTE = " On llama.cpp it resets when the model is evicted and survives sleep/wake; Basalt keeps it across unloads."
+
+
 for server in sorted(ENDPOINTS):
-    base = ENDPOINTS[server].rstrip("/")
+    endpoint = ENDPOINTS[server]
+    base = endpoint["url"].rstrip("/")
     try:
         models = json.loads(fetch(base + "/v1/models", api_key))["data"]
     except Exception as exc:  # noqa: BLE001 - preserve scrape failure metrics
@@ -221,6 +313,10 @@ for server in sorted(ENDPOINTS):
         1,
     )
 
+    if endpoint.get("engine") == "basalt":
+        publish_basalt(server, base, models)
+        continue
+
     for model in models:
         name = model["id"]
         # Joined rather than one series per alias: the label
@@ -235,7 +331,7 @@ for server in sorted(ENDPOINTS):
             emit(
                 "llama_model_state",
                 "gauge",
-                "Router-reported state of this model, one series per state (loaded means resident and awake; sleeping means the child is alive but has handed its VRAM back).",
+                STATE_HELP,
                 labels(state=candidate, **common),
                 int(candidate == state),
             )
@@ -325,31 +421,18 @@ for server in sorted(ENDPOINTS):
         emit(
             "llama_model_metrics_error",
             "gauge",
-            "Whether the last /metrics read for this loaded model failed.",
+            ERROR_HELP,
             labels(**common),
             failed,
         )
         emit(
             "llama_model_scrape_paused",
             "gauge",
-            "Whether this loaded model has gone idle and is no longer being read, so that it can reach sleepIdleSeconds; its counters are republished from the last read.",
+            PAUSED_HELP,
             labels(**common),
             int(paused_at is not None),
         )
-
-        for src, (dst, help_text) in COUNTERS.items():
-            if src in parsed:
-                emit(
-                    dst,
-                    "counter",
-                    help_text
-                    + " Resets when the model is evicted; survives sleep/wake.",
-                    labels(**common),
-                    parsed[src],
-                )
-        for src, (dst, help_text) in GAUGES.items():
-            if src in parsed:
-                emit(dst, "gauge", help_text, labels(**common), parsed[src])
+        publish_values(parsed, common)
 
 # Atomic write via tempfile + rename, so node_exporter never
 # reads a half-written file.

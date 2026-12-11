@@ -55,12 +55,14 @@
 #
 # ## Local inference
 #
-# Both agents are pointed at the fleet's own llama-servers, so an agent
-# loop runs on amos1/terra instead of a paid API: `~/.pi/agent/models.json`
-# for pi, `~/.config/opencode/opencode.json` for opencode. `llamaHosts`
-# below is the single description both are rendered from. See
-# modules/system/llama-cpp.nix for the servers and modules/apps/llm.nix /
-# modules/apps/llm-terra.nix for the routes.
+# Both agents are pointed at the fleet's own inference servers (amos1's
+# llama-server, terra's Basalt since #1232), so an agent loop runs on
+# amos1/terra instead of a paid API: `~/.pi/agent/models.json` for pi,
+# `~/.config/opencode/opencode.json` for opencode. `llamaHosts` below is
+# the single description both are rendered from. See
+# modules/system/llama-cpp.nix and modules/system/basalt.nix for the
+# servers and modules/apps/llm.nix / modules/apps/llm-terra.nix for the
+# routes.
 #
 # Notes on the shape of those files, all verified against b9190 and a real
 # agent loop on each host rather than assumed:
@@ -68,12 +70,13 @@
 # **The model ids are the routers' aliases, not GGUF names.** Router mode
 # requires an exact `model` field and rejects anything it doesn't know
 # (#519), and `myLlamaCpp.models.<name>.aliases` exists precisely so
-# clients can name a *role*. So `text`/`code`/`text-qwen`/`vision` here
+# clients can name a *role*. So `text`/`code`/`vision` here
 # survive swapping the GGUF underneath on either host; the `<repo>:<tag>`
 # names would not. The role set is per-host and is whatever that host's
-# `myLlamaCpp.models` aliases add up to — amos1's 8 GB card carries only
-# `text` and `vision`, terra all four — so these two attrsets have to be
-# edited in lockstep with modules/hosts/{amos1,terra}.nix.
+# model aliases add up to (`myLlamaCpp.models` on amos1, `myBasalt.models`
+# on terra) — amos1's 8 GB card carries only `text` and `vision`, terra
+# `text`, `code` and `vision` — so these two attrsets have to be edited in
+# lockstep with modules/hosts/{amos1,terra}.nix.
 #
 # **Tool calling needs no server-side change.** llama.cpp refuses a
 # `tools` param without `--jinja` ("tools param requires --jinja flag"),
@@ -107,12 +110,12 @@
 # window on preamble.
 #
 # **Both endpoints go through caddy, including on terra itself.** terra
-# runs the llama-server this points at, so its own requests loop out to
+# runs the server this points at, so its own requests loop out to
 # amos1's caddy and back over the LAN. That's accepted in exchange for one
 # identical file on every host: the alternative is a hostname conditional
 # in here for the sake of one hop on a wired segment. The `/v1/*` routes
 # bypass authentik when an `Authorization` header is present and are gated
-# by llama-server's own key instead, which is what makes this reachable
+# by the API key instead, which is what makes this reachable
 # without a browser session — see the header of modules/apps/llm-terra.nix.
 #
 # The `llm-terra` route 502s whenever terra is powered off. That is
@@ -266,7 +269,7 @@ _: {
       # field name and nest them differently, but not about the facts, so
       # the facts are stated once here.
       #
-      # `ctxSize` mirrors `myLlamaCpp.models.<name>.ctxSize` on each host
+      # `ctxSize` mirrors each host's configured context (`ctxSize` or `maxContext`)
       # and has to be edited in lockstep with it: the numbers are sized
       # against the card's VRAM, not the model's training limit, and the
       # reasoning for each lives in modules/hosts/{amos1,terra}.nix.
@@ -300,17 +303,17 @@ _: {
           };
         };
         # The RTX 5080 desktop: the one worth pointing an agent at, and
-        # only up when terra is.
+        # only up when terra is. It serves through Basalt (#1232), not
+        # llama.cpp; `ctxSize` mirrors `myBasalt.models.<name>.maxContext`.
         #
-        # Four roles rather than amos1's two. `text` and `code` are
+        # Three roles rather than amos1's two. `text` and `code` are
         # separate names on purpose (#518): throughput is not code
         # quality. Which writes better patches is what
         # `task llm:agent-eval` (#613) measures, through pi by default or
         # opencode with `AGENT=opencode` (#1189). #1197 put Qwen4-35B-A3B
-        # on both roles, so today they name one model; the
-        # `thinkingLevelMap` mirrors its terra entry (pi's default
-        # `medium` effort is a 400 there). `text-qwen` is a dense 14B, kept
-        # selectable as a different kind of model.
+        # on both roles, so today they name one model. No
+        # `thinkingLevelMap`: Basalt's Qwen4 dialect maps pi's `medium` to
+        # the template's `high` itself.
         terra = {
           routeSuffix = "-terra";
           models = {
@@ -319,24 +322,16 @@ _: {
               ctxSize = 131072;
               maxTokens = 16384;
               vision = false;
-              thinkingLevelMap.medium = "high";
             };
             code = {
               label = "Qwen4-35B-A3B";
               ctxSize = 131072;
               maxTokens = 16384;
               vision = false;
-              thinkingLevelMap.medium = "high";
-            };
-            text-qwen = {
-              label = "Qwen3-14B";
-              ctxSize = 40960;
-              maxTokens = 8192;
-              vision = false;
             };
             vision = {
-              label = "Qwen3-VL-8B";
-              ctxSize = 98304;
+              label = "Gemma-4-26B-A4B";
+              ctxSize = 131072;
               maxTokens = 8192;
               vision = true;
             };
@@ -418,8 +413,8 @@ _: {
         );
       };
 
-      # llm.yaml because that is where `myLlamaCpp` reads the same key
-      # from — one token covers both hosts' llama-servers and caddy's
+      # llm.yaml because that is where `myLlamaCpp` and `myBasalt` read the
+      # same key from — one token covers both hosts' servers and caddy's
       # upstream injection (see modules/apps/llm-caddy-auth.nix). Decrypted
       # with the host-derived age identity that modules/system/sops.nix
       # writes to ~/.config/sops/age/host.txt, so the host must be a

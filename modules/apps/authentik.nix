@@ -467,6 +467,30 @@
                       upstream does.
                     '';
                   };
+                  bypassBearerEnvVars = lib.mkOption {
+                    type = lib.types.listOf lib.types.str;
+                    default = [ ];
+                    example = [
+                      "LLAMA_API_KEY"
+                      "LLAMA_SANDBOX_API_KEY"
+                    ];
+                    description = ''
+                      Environment variables in caddy's EnvironmentFile,
+                      each holding a token an API client may present on
+                      `bypassAuthPaths`. Empty (the default) leaves the
+                      token to the upstream. Requires
+                      `upstreamBearerEnvVar`.
+
+                      When set, caddy checks the token itself: a bypassed
+                      request carrying `Bearer <one of these>` reaches the
+                      upstream with `upstreamBearerEnvVar`'s token in its
+                      place, and one carrying any other `Authorization`
+                      gets a 401 from caddy. Use it for an upstream that
+                      accepts only one key, when more than one client key
+                      has to stay separately revocable (terra's Basalt,
+                      #1232).
+                    '';
+                  };
                   homepage = lib.mkOption {
                     type = lib.types.nullOr homepageSubmodule;
                     default = null;
@@ -852,19 +876,29 @@
         }
 
         (lib.mkIf (fwApps != { }) {
-          assertions = lib.mapAttrsToList (name: app: {
-            assertion =
-              (app.port != null) != (app.staticRouteConfig != null)
-              && (
-                app.staticRouteConfig == null
-                || (app.proxyConfig == "" && app.bypassAuthPaths == [ ] && app.upstreamBearerEnvVar == null)
-              );
-            message = ''
-              myAuthentik.forwardAuthApps.${name}: set exactly one of `port`
-              or `staticRouteConfig`; static routes cannot use upstream
-              proxy settings, bypass paths, or an upstream bearer token.
-            '';
-          }) fwApps;
+          assertions =
+            lib.mapAttrsToList (name: app: {
+              assertion =
+                (app.port != null) != (app.staticRouteConfig != null)
+                && (
+                  app.staticRouteConfig == null
+                  || (app.proxyConfig == "" && app.bypassAuthPaths == [ ] && app.upstreamBearerEnvVar == null)
+                );
+              message = ''
+                myAuthentik.forwardAuthApps.${name}: set exactly one of `port`
+                or `staticRouteConfig`; static routes cannot use upstream
+                proxy settings, bypass paths, or an upstream bearer token.
+              '';
+            }) fwApps
+            ++ lib.mapAttrsToList (name: app: {
+              assertion =
+                app.bypassBearerEnvVars == [ ] || (app.upstreamBearerEnvVar != null && app.bypassAuthPaths != [ ]);
+              message = ''
+                myAuthentik.forwardAuthApps.${name}: `bypassBearerEnvVars` needs
+                `upstreamBearerEnvVar` (the token the upstream receives) and
+                `bypassAuthPaths` (where client tokens are checked).
+              '';
+            }) fwApps;
 
           myAuthentik.extraBlueprints = [ fwBlueprintDir ];
 
@@ -905,11 +939,45 @@
               bypassMatcher =
                 if app.upstreamBearerEnvVar == null then
                   "@bypass_auth path ${lib.concatStringsSep " " app.bypassAuthPaths}"
-                else
+                else if app.bypassBearerEnvVars == [ ] then
                   ''
                     @bypass_auth {
                       path ${lib.concatStringsSep " " app.bypassAuthPaths}
                       header Authorization *
+                    }''
+                else
+                  # One `header` line per accepted token: values of the same
+                  # field are OR-ed. Caddy expands the placeholders at match
+                  # time, and an unset variable matches no real header.
+                  ''
+                    @bypass_auth {
+                      path ${lib.concatStringsSep " " app.bypassAuthPaths}
+                      ${lib.concatMapStringsSep "\n" (
+                        var: "header Authorization \"Bearer {env.${var}}\""
+                      ) app.bypassBearerEnvVars}
+                    }'';
+              # With caddy checking client tokens, a bypassed request reaches
+              # the upstream with the upstream's own token, and any other
+              # token is refused here rather than passed through.
+              bypassHandlers =
+                if app.bypassBearerEnvVars == [ ] then
+                  ''
+                    handle @bypass_auth {
+                      reverse_proxy ${upstream}
+                    }''
+                else
+                  ''
+                    handle @bypass_auth {
+                      reverse_proxy ${upstream} {
+                        ${bearerHeader}
+                      }
+                    }
+                    @bypass_refused {
+                      path ${lib.concatStringsSep " " app.bypassAuthPaths}
+                      header Authorization *
+                    }
+                    handle @bypass_refused {
+                      respond "invalid API key" 401
                     }'';
             in
             {
@@ -932,9 +1000,7 @@
                   # requests.
                   ''
                     ${bypassMatcher}
-                    handle @bypass_auth {
-                      reverse_proxy ${upstream}
-                    }
+                    ${bypassHandlers}
                     handle {
                       ${gatedBlock}
                     }

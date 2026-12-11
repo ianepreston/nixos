@@ -10,10 +10,12 @@
 # from llm.yaml wherever it runs, so terra's llama-server and amos1's
 # enforce the same token and caddy injects the same value for either
 # route. Worth knowing before assuming the two endpoints are isolated —
-# a client holding the key can reach both. llama-server also accepts the
-# coding sandbox's own key (`llama-cpp/sandbox_api_key`, #998); caddy never
-# sees it, and a /v1/* request carrying it passes the bypass because only
-# the header's presence is checked here.
+# a client holding the key can reach both. The coding sandbox has its own
+# key (`llama-cpp/sandbox_api_key`, #998). amos1's llama-server accepts it
+# itself, so on `llm` caddy only checks that a header is present. terra's
+# Basalt takes one key, so the `llm-terra` route checks both tokens and
+# forwards the primary one (#1232); that is what LLAMA_SANDBOX_API_KEY is
+# for here.
 #
 # Stacked as a second EnvironmentFile rather than merged into caddy.nix's
 # own template: this belongs to the llm modules, and `EnvironmentFile` is
@@ -32,16 +34,18 @@
       (
         { config, ... }:
         {
-          sops.secrets."llama-cpp/api_key" = {
-            sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
-          };
+          sops = {
+            secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+            secrets."llama-cpp/sandbox_api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
 
-          sops.templates."llm-caddy.env" = {
-            content = ''
-              LLAMA_API_KEY=${config.sops.placeholder."llama-cpp/api_key"}
-            '';
-            owner = "caddy";
-            restartUnits = [ "caddy.service" ];
+            templates."llm-caddy.env" = {
+              content = ''
+                LLAMA_API_KEY=${config.sops.placeholder."llama-cpp/api_key"}
+                LLAMA_SANDBOX_API_KEY=${config.sops.placeholder."llama-cpp/sandbox_api_key"}
+              '';
+              owner = "caddy";
+              restartUnits = [ "caddy.service" ];
+            };
           };
 
           systemd.services.caddy.serviceConfig.EnvironmentFile = [
