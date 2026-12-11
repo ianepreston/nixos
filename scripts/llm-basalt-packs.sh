@@ -19,6 +19,8 @@ action=$3
 apply=${4:-false}
 
 attr() { scripts/llm-host-attr.sh "$host" "$@"; }
+# As root on the host: sudo there, ssh from elsewhere (scripts/llm-host-run.sh).
+on_host() { scripts/llm-host-run.sh "$host" "$user" "$@"; }
 dir=$(attr operator.cacheDirectory)
 port=$(attr operator.port)
 key_file=$(attr operator.apiKeyFile)
@@ -28,8 +30,7 @@ case $action in
   list)
     echo -e "\x1B[32m[+] $host — configured packs:\x1B[0m"
     for m in $configured; do echo "      $m.basalt"; done
-    # shellcheck disable=SC2029 # client-side expansion is intended; the values come from the flake's contract
-    ssh "$user@$host" "sudo bash -se -- $dir $port $key_file" <<'EOF'
+    on_host bash -se -- "$dir" "$port" "$key_file" <<'EOF'
 set -euo pipefail
 DIR=$1 PORT=$2 ENV_FILE=$3
 key=$(grep -oP 'LLAMA_API_KEY=\K.*' "$ENV_FILE" 2>/dev/null || true)
@@ -49,7 +50,7 @@ EOF
     ;;
   fetch)
     echo -e "\x1B[32m[+] $host — re-running basalt-packs.service (follow it with journalctl -fu basalt-packs on $host)\x1B[0m"
-    ssh "$user@$host" "sudo systemctl restart basalt-packs.service && sudo journalctl -u basalt-packs.service -n 20 --no-pager -o cat"
+    on_host bash -c 'systemctl restart basalt-packs.service && journalctl -u basalt-packs.service -n 20 --no-pager -o cat'
     ;;
   prune)
     if [ "$apply" = true ]; then
@@ -57,8 +58,8 @@ EOF
     else
       echo -e "\x1B[32m[+] dry run against $host (APPLY=true to delete)\x1B[0m"
     fi
-    # shellcheck disable=SC2029 # client-side expansion is intended; the values come from the flake's contract
-    ssh "$user@$host" "sudo bash -se -- $dir $apply $configured" <<'EOF'
+    # shellcheck disable=SC2086 # $configured is a list of whitespace-free names
+    on_host bash -se -- "$dir" "$apply" $configured <<'EOF'
 set -euo pipefail
 DIR=$1 APPLY=$2
 shift 2
