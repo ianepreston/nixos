@@ -1,7 +1,8 @@
-# llm-terra - HTTPS + SSO front door for terra's llama-server
+# llm-terra - HTTPS + SSO front door for terra's Basalt server
 #
 # Route only. No service, no state, no database: terra runs the actual
-# llama-server (see modules/system/llama-cpp.nix and modules/hosts/terra.nix)
+# server (Basalt since #1232; see modules/system/basalt.nix and
+# modules/hosts/terra.nix)
 # and this is the reverse-proxy entry that gives it TLS and authentik
 # without replicating caddy/authentik/tailscale onto a workstation.
 # Nothing here to back up, hence no `recovery:` dispatcher — the restore
@@ -18,7 +19,7 @@
 #
 # Backend hop is plaintext HTTP over the LAN. That is a deliberate call:
 # the only thing crossing it is prompt/completion traffic and terra's
-# own `--api-key` bearer token, between two machines on the same trusted
+# own API key, between two machines on the same trusted
 # wired segment, and the alternative (a self-signed cert on terra plus
 # `reverse_proxy https://` with a trust override) buys little against a
 # threat model where an attacker already has the LAN.
@@ -27,7 +28,7 @@
 #
 # OpenAI-compatible clients send a bearer token; they cannot follow an
 # authentik login redirect. So the API paths skip forward_auth and are
-# gated instead by llama-server's own `--api-key`.
+# gated by a token instead.
 #
 # Path alone isn't the right condition, though. llama-server enforces its
 # key on nearly everything it serves — `/props` and `/slots` as well as
@@ -58,6 +59,20 @@
 # 1.0.0 now keys `/v1/models` upstream too (`/v1/health` stays public;
 # #1185), but the header condition stays the gate here regardless of
 # which version is running.
+#
+# ## Why caddy checks the token on this route (#1232)
+#
+# Basalt takes exactly one API key. llama-server took a list, which is how
+# the coding sandbox got its own key (`llama-cpp/sandbox_api_key`, #998),
+# revocable without touching the fleet's clients. So this route checks
+# both tokens itself (`bypassBearerEnvVars`), swaps either for the primary
+# key on the way upstream, and answers any other token with a 401. terra
+# only ever sees the primary key. paperless-ngx, which calls terra
+# directly, already sends that one.
+#
+# Basalt's `/v1/models` keys like llama.cpp's, so nothing here changed for
+# it. Its own web page at `/` is a stats page, not a chat UI: the
+# llama.cpp web UI and its MCP web search (#515) went with the engine.
 { inputs, ... }:
 {
   flake.modules.nixos.llm-terra =
@@ -75,23 +90,28 @@
         inputs.self.modules.nixos.llm-metrics
       ];
 
-      # Per-model usage for terra's router (#553). Polled from here
+      # Per-model usage for terra's server (#553). Polled from here
       # rather than scraped directly, which is also what keeps a
       # powered-off terra out of `InstanceDown` — see
       # modules/apps/llm-metrics.nix.
       myLlmMetrics.endpoints.terra = {
         host = upstreamHost;
         inherit port;
+        engine = "basalt";
       };
 
       myAuthentik.forwardAuthApps.llm-terra = {
         inherit upstreamHost port;
         displayName = "LLM (terra)";
-        # dashboard-icons has no llama.cpp entry; ollama is the closest
-        # local-inference icon in the set.
+        # dashboard-icons has no llama.cpp or Basalt entry; ollama is the
+        # closest local-inference icon in the set.
         iconUrl = "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/ollama.png";
         bypassAuthPaths = [ "/v1/*" ];
         upstreamBearerEnvVar = "LLAMA_API_KEY";
+        bypassBearerEnvVars = [
+          "LLAMA_API_KEY"
+          "LLAMA_SANDBOX_API_KEY"
+        ];
         homepage = {
           group = "Infrastructure";
           icon = "ollama";

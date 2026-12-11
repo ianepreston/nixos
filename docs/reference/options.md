@@ -30,7 +30,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Routing and dashboard](#routing-and-dashboard): `myCaddy`, `myHomepage`
 - [Observability](#observability): `myObservability`
 - [Coding-sandbox SSH observation](#coding-sandbox-ssh-observation): `mySandboxObserve`
-- [Local LLM inference](#local-llm-inference): `myLlamaCpp`, `myLlmMetrics`
+- [Local LLM inference](#local-llm-inference): `myLlamaCpp`, `myBasalt`, `myLlmMetrics`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
 - [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myVibes`
@@ -784,6 +784,35 @@ anything without a trailing `*` is an exact match.
   ```
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
+### `myAuthentik.forwardAuthApps.<name>.bypassBearerEnvVars`
+
+Environment variables in caddy's EnvironmentFile,
+each holding a token an API client may present on
+`bypassAuthPaths`. Empty (the default) leaves the
+token to the upstream. Requires
+`upstreamBearerEnvVar`.
+
+When set, caddy checks the token itself: a bypassed
+request carrying `Bearer <one of these>` reaches the
+upstream with `upstreamBearerEnvVar`'s token in its
+place, and one carrying any other `Authorization`
+gets a 401 from caddy. Use it for an upstream that
+accepts only one key, when more than one client key
+has to stay separately revocable (terra's Basalt,
+#1232).
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "LLAMA_API_KEY"
+    "LLAMA_SANDBOX_API_KEY"
+  ]
+  ```
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
 ### `myAuthentik.forwardAuthApps.<name>.displayName`
 
 Human-facing app name (authentik tile + homepage label).
@@ -1381,7 +1410,290 @@ account, certificate principal and published units.
 
 ## Local LLM inference
 
-The llama.cpp router a host serves and the metrics endpoints a host publishes for routers; procedures are in the [local LLM runbook](../runbooks/local-llm.md).
+The llama.cpp router or Basalt server a host serves and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).
+
+### `myBasalt.allowedClients`
+
+Source addresses (iptables `-s` syntax) allowed to reach `port`.
+Empty opens nothing, which is right for a loopback bind.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "192.0.2.11"
+  ]
+  ```
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.cudaCapability`
+
+The host GPU's compute capability. Basalt compiles for exactly one,
+and only Blackwell: 12.0 (RTX 50-series) or 12.1 (GB10).
+
+- **Type:** `one of "12.0", "12.1"`
+- **Default:** none (required)
+- **Example:** `"12.0"`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.enable`
+
+Whether to enable Basalt, a multi-model inference server for Blackwell GPUs.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Example:** `true`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.evalTargets`
+
+Read-only evaluation export for local tooling, in the shape of
+`myLlamaCpp.evalTargets` plus `engine = "basalt"`.
+
+- **Type:** `attribute set`
+- **Default:** _computed from other options; see the declaration_
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.evaluation.residentBudgetMiB`
+
+GPU memory available to a candidate after the host's desktop
+workload has taken its share. An evaluation budget, not nominal
+card capacity.
+
+- **Type:** `positive integer, meaning >0`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.evaluation.targets`
+
+Alias-level evaluation roles, as `myLlamaCpp.evaluation.targets`.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.evaluation.targets.<name>.modalities`
+
+Input modalities a candidate must support for this alias.
+
+- **Type:** `list of (one of "text", "image")`
+- **Default:**
+
+  ```nix
+  [
+    "text"
+  ]
+  ```
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.evaluation.targets.<name>.role`
+
+The job this alias is evaluated to replace.
+
+- **Type:** `one of "generalist", "coding", "vision"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.idleUnloadSeconds`
+
+Idle seconds after which the loaded model's engine process exits
+(`idle-unload`), handing back all of its VRAM and its pinned RAM.
+The next request pays a load (about 4 to 9 s from the SSD).
+
+Deliberately not `idle-sleep`, which frees VRAM but keeps the RAM
+copy of the experts: on a 32 GB machine that RAM is what a game
+needs (#1232).
+
+- **Type:** `positive integer, meaning >0`
+- **Default:** none (required)
+- **Example:** `300`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.listenAddress`
+
+Bind address. Anything but loopback needs `allowedClients`, which
+decides who gets through the firewall.
+
+- **Type:** `string`
+- **Default:** `"127.0.0.1"`
+- **Example:** `"0.0.0.0"`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models`
+
+The packs this host serves, keyed by the pack's file name without
+`.basalt`. The key is also the model's name in `/v1/models`;
+clients should use an alias.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.aliases`
+
+Role names this model answers to.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "text"
+  ]
+  ```
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.architecture`
+
+Basalt's architecture id for the pack (`-DBASALT_MODELS`).
+The package compiles exactly the architectures configured
+here; a pack of one left out fails at load.
+
+- **Type:** `one of "qwen4exp", "gemma4"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.hfRepo`
+
+Hugging Face repository the pack is downloaded from.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Example:** `"jesdga/Qwen4-35B-A3B-Basalt"`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.kv`
+
+KV cache format (`kv`). Each model accepts only some.
+
+- **Type:** `one of "fp16", "int8", "fp8"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.maxContext`
+
+Longest context (`max-context`).
+
+- **Type:** `positive integer, meaning >0`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.revision`
+
+Full commit of `hfRepo` to download from.
+
+- **Type:** `string matching the pattern [0-9a-f]{40}`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.sha256`
+
+The pack's sha256 (Hugging Face's LFS object id).
+
+- **Type:** `string matching the pattern [0-9a-f]{64}`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.size`
+
+The pack's size in bytes, checked before hashing.
+
+- **Type:** `positive integer, meaning >0`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.models.<name>.vision`
+
+Image input (`vision = "dynamic"`): the encoder borrows the
+prompt path's buffers per request and keeps no VRAM at rest.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.apiKeyFile`
+
+Runtime credential file on the serving host; never its contents.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.apiKeyFormat`
+
+Credential file encoding.
+
+- **Type:** `value "env" (singular enum)`
+- **Default:** `"env"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.baseUrl`
+
+OpenAI API base URL on the serving host.
+
+- **Type:** `string`
+- **Default:** `"http://127.0.0.1:8080/v1"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.cacheDirectory`
+
+Directory holding the downloaded packs.
+
+- **Type:** `string`
+- **Default:** `"/var/lib/basalt/packs"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.models`
+
+Configured model names, including unloaded ones.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.platform`
+
+Where operator commands run.
+
+- **Type:** `value "linux" (singular enum)`
+- **Default:** `"linux"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.port`
+
+API port on the serving host.
+
+- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
+- **Default:** `8080`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.operator.thinkingLevelMaps`
+
+Per-model pi thinkingLevelMap; empty for Basalt.
+
+- **Type:** `attribute set of attribute set of (null or string)`
+- **Default:** `{ }`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myBasalt.port`
+
+TCP port the server listens on.
+
+- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
+- **Default:** `8080`
+- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
 
 ### `myLlamaCpp.allowedClients`
 
@@ -1810,6 +2122,20 @@ run locally, and an endpoint that is down publishes
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
+- **Declared in:** [`modules/apps/llm-metrics.nix`](../../modules/apps/llm-metrics.nix)
+
+### `myLlmMetrics.endpoints.<name>.engine`
+
+Which server answers there. Basalt (terra, #1232)
+serves every model's counters from its router
+process, whatever the model's state, and reading
+them neither loads a model nor resets its idle
+clock, so none of the llama.cpp hazards below apply
+and there is no back-off. Its `basalt_*` series are
+renamed onto the same `llama_*` names.
+
+- **Type:** `one of "llama-cpp", "basalt"`
+- **Default:** `"llama-cpp"`
 - **Declared in:** [`modules/apps/llm-metrics.nix`](../../modules/apps/llm-metrics.nix)
 
 ### `myLlmMetrics.endpoints.<name>.host`

@@ -717,19 +717,26 @@ def check_context(response: dict, ctx: int, target_prompt: int) -> dict:
 
 
 def gpu_usage(nvidia_csv: str, ps_out: str, model_id: str) -> int | None:
-    """MiB held by the llama-server child serving model_id, or None.
+    """MiB held by the process serving model_id, or None.
 
-    The router spawns one child per loaded model with `--alias <id>`;
+    llama.cpp's router spawns one child per loaded model with
+    `--alias <id>`. Basalt (#1232) runs one engine process at a time, the
+    `basalt` executable without the `serve` subcommand its server was
+    started with, so whichever one is running serves the loaded model;
+    the caller has already checked that model_id is the loaded one.
     nvidia-smi reports memory per pid.
     """
     pids = set()
     for line in ps_out.splitlines():
         parts = line.split()
-        if len(parts) < 2 or "llama-server" not in line:
+        if len(parts) < 2:
             continue
-        for flag, value in zip(parts, parts[1:]):  # noqa: RUF007 - preserve existing adjacent-pair traversal
-            if flag == "--alias" and value == model_id:
-                pids.add(parts[0])
+        if "llama-server" in line:
+            for flag, value in zip(parts, parts[1:]):  # noqa: RUF007 - preserve existing adjacent-pair traversal
+                if flag == "--alias" and value == model_id:
+                    pids.add(parts[0])
+        elif parts[1].rsplit("/", 1)[-1] == "basalt" and parts[2:3] != ["serve"]:
+            pids.add(parts[0])
     used = None
     for line in nvidia_csv.splitlines():
         cols = [c.strip() for c in line.split(",")]

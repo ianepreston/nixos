@@ -234,7 +234,7 @@
           PAPERLESS_LOGOUT_REDIRECT_URL = "https://${authentikHost}/application/o/paperless-ngx/end-session/";
 
           # AI-assisted classification (#527): correspondent / type /
-          # tags / title suggestions from terra's llama-server. The
+          # tags / title suggestions from terra's `text` (Basalt, #1232). The
           # subsystem is text-only — the classifier reads `doc.content`,
           # which paperless has already produced with tesseract/ocrmypdf
           # — so nothing here wants terra's `vision` alias. Handwriting
@@ -258,12 +258,11 @@
           # That token is PAPERLESS_AI_LLM_API_KEY, set in extraEnvLines
           # above — `settings` renders into /nix/store, so it can't hold
           # a secret. The classifier asks for a tool call
-          # (`chat_with_tools(tool_required=True)`), which llama-server
-          # serves because `--jinja` defaults on — see the tool-calling
-          # note in modules/programs/vibes.nix.
+          # (`chat_with_tools(tool_required=True)`), which Basalt holds
+          # to the tool's schema with its built-in grammar.
           PAPERLESS_AI_LLM_BACKEND = "openai-like";
 
-          # terra's llama-server directly over the LAN, not the
+          # terra's server directly over the LAN, not the
           # llm-terra HTTPS route: every call goes through
           # `PinnedHostHTTPTransport`, which resolves the endpoint once
           # and pins the address, so this has to be the name that
@@ -277,8 +276,8 @@
           # opt-in.
           PAPERLESS_AI_LLM_ENDPOINT = "http://terra.ipreston.net:8080/v1";
 
-          # The router alias, verbatim — not the GGUF name. That is the
-          # whole point of the aliases in modules/system/llama-cpp.nix:
+          # The role alias, verbatim — not the model's name. That is the
+          # whole point of the aliases (`myBasalt.models` on terra):
           # swapping the model underneath stays a change to
           # modules/hosts/terra.nix.
           PAPERLESS_AI_LLM_MODEL = "text";
@@ -300,12 +299,10 @@
           # fallback at all.
           #
           # huggingface rather than pointing the `openai-like` embedding
-          # backend at terra: llama-server runs with `--models-max 1`, so
-          # one suggestion — retrieve with an embedding model, then
-          # classify with `text` — would evict and reload a model on
-          # every request. Serving embeddings from terra is llama-cpp
-          # module work (an `--embeddings` child, a re-budgeted
-          # `--models-max`), not paperless work.
+          # backend at terra: terra serves one model at a time and has no
+          # embedding model at all, so one suggestion — retrieve with an
+          # embedding model, then classify with `text` — would swap models
+          # on every request.
           PAPERLESS_AI_LLM_EMBEDDING_BACKEND = "huggingface";
 
           # Upstream's own default, pinned explicitly. The store is a

@@ -20,7 +20,7 @@
       nvidia-exporter
       server
       server-apps
-      # Fronts terra's llama-server with TLS + authentik; no inference of
+      # Fronts terra's Basalt server with TLS + authentik; no inference of
       # its own (see modules/apps/llm-terra.nix).
       llm-terra
       # amos1's *own* llama-server: the daemon plus its route.
@@ -111,8 +111,10 @@
           # Always-on local inference on the RTX 3070. Complements terra's
           # larger model, which is only reachable when that desktop is on.
           #
-          # Two models, one at a time (#519), same router shape as terra
-          # — see modules/hosts/terra.nix for the mechanism. amos1 wants it
+          # Two models, one at a time (#519): llama.cpp's router, which
+          # terra also ran until #1232 moved it to Basalt (an RTX 3070 is
+          # not a card Basalt builds for) — see
+          # modules/system/_llama-cpp/README.md for the mechanism. amos1 wants it
           # arguably more: it is the always-on host, so its single model
           # choice is what constrains the fleet whenever terra is powered
           # off, and the two models below sit within 110 MiB of each other
@@ -122,8 +124,13 @@
           # 12.4 GB of models against an 8.0 GB card. Nothing about this is
           # concurrent serving.
           #
-          # Vision-capable (#524) — see modules/hosts/terra.nix for how
-          # `-hf` picks up the mmproj and why PDFs don't work.
+          # Vision-capable (#524). `-hf` resolves and downloads the repo's
+          # mmproj (the vision projector) alongside the weights with no
+          # extra option, and the router reports `input_modalities:
+          # ["text","image"]` for that model only. The mtmd path takes
+          # **images only**: a `data:application/pdf` URL is rejected with
+          # "Invalid url format", so a caller wanting PDF understanding has
+          # to rasterize the pages itself.
           #
           # Nothing loads at boot, which matters more here than on terra:
           # the GPU's other job is Jellyfin's NVENC transcoding, and staying
@@ -241,9 +248,9 @@
             # Loopback-only: caddy is the sole client, so no allowedClients
             # and no firewall hole.
             port = 8091;
-            # Shorter than terra's 600s: the GPU has a second job here, and
-            # handing VRAM back to transcoding promptly matters more than
-            # avoiding an occasional model reload.
+            # The GPU has a second job here, and handing VRAM back to
+            # transcoding promptly matters more than avoiding an occasional
+            # model reload.
             sleepIdleSeconds = 300;
           };
 

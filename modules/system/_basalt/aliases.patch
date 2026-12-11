@@ -1,0 +1,82 @@
+diff --git a/serve/service.py b/serve/service.py
+index 108c6d7..67e5a1a 100644
+--- a/serve/service.py
++++ b/serve/service.py
+@@ -114,7 +114,7 @@ class Service:
+         """This model's row in /v1/models."""
+         value = "loading" if self.loading else "loaded" if self.loaded() else "unloaded"
+         return {"id": self.model, "object": "model", "created": int(self.started_at), "owned_by": "basalt",
+-                "source": "preset",
++                "source": "preset", "aliases": list(self.extra_names),
+                 "status": {"value": value},
+                 "asleep": getattr(self.engine, "asleep", False) is True,
+                 "meta": {"n_ctx": self.engine.max_context or getattr(self.engine, "known_ctx", 0)
+@@ -187,7 +187,7 @@ class Service:
+ 
+     def served_names(self) -> list[str]:
+         """The model names a request may use: the one /v1/models lists, and the model file's own name."""
+-        names = [self.model]
++        names = [self.model, *self.extra_names]
+         path = getattr(self.engine, "model_path", None)
+         if isinstance(path, str) and path:
+             names.append(path.replace("\\", "/").rsplit("/", 1)[-1])
+@@ -198,7 +198,9 @@ class Service:
+                  fit_max_tokens: bool = False, grammar: bool = GRAMMAR_DEFAULT, grammar_engine: bool = True,
+                  dialect: Dialect | None = None, video_max_tokens: int = VIDEO_MAX_TOKENS,
+                  more_samplers: bool = False, gbnf_grammar: bool = False):
+-        self.engine, self.model, self.vision = engine, model_name, vision
++        self.engine, self.vision = engine, vision
++        # An alias of "a,b" answers to both names and lists the first (nixos patch: one engine for two roles).
++        self.model, *self.extra_names = [n.strip() for n in model_name.split(",") if n.strip()] or [model_name]
+         # the tokenizer and the chat template may be `Lazy`: built by the first request that needs one (a start with
+         # many models builds none), and so are the control texts read from the tokenizer
+         self._tok, self._template, self._literals, self._marks = tokenizer, template, None, None
+diff --git a/serve/startup.py b/serve/startup.py
+index a889f73..576da89 100644
+--- a/serve/startup.py
++++ b/serve/startup.py
+@@ -51,7 +51,10 @@ class Slot:
+ class Registry:
+     def __init__(self, entries: list[tuple[str, str] | tuple[str, str, int]]):
+         """`entries`: (name, model file name[, configured max_context]) of each configured model, in order."""
+-        self.slots = [Slot(e[0], e[1], max_context=int(e[2]) if len(e) > 2 else 0) for e in entries]
++        self.slots = []
++        for e in entries:
++            first, *more = [n.strip() for n in e[0].split(",") if n.strip()] or [e[0]]
++            self.slots.append(Slot(first, e[1], names=more, max_context=int(e[2]) if len(e) > 2 else 0))
+         self.cv = threading.Condition()
+         self.done = False                       # every slot has left `starting`
+         self.fatal: str | None = None           # a failure of the whole start, not of one model: the server ends
+diff --git a/serve/tests/test_model_name.py b/serve/tests/test_model_name.py
+index 0afa241..43c4180 100644
+--- a/serve/tests/test_model_name.py
++++ b/serve/tests/test_model_name.py
+@@ -154,5 +154,28 @@ class SeveralModels(Base):
+                 self.assert_name_404(path, "")
+ 
+ 
++class SeveralNames(Base):
++    """An alias of "a,b" answers to both names, lists the first, and leaves other names a 404."""
++    MODELS = (("text,code", "qwen.basalt"), ("vision", "gemma.basalt"))
++
++    def test_both_names_route_and_others_do_not(self):
++        for path, body in PATHS.items():
++            for name in ("text", "code", "vision"):
++                with self.subTest(path=path, name=name):
++                    status, raw = self.post(path, {"model": name, **body})
++                    self.assertEqual(status, 200, raw)
++            with self.subTest(path=path, name="text,code"):
++                self.assert_name_404(path, "text,code")
++
++    def test_listing_shows_the_first_name_and_the_rest_as_aliases(self):
++        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
++        try:
++            c.request("GET", "/v1/models")
++            rows = json.loads(c.getresponse().read())["data"]
++        finally:
++            c.close()
++        self.assertEqual([(r["id"], r["aliases"]) for r in rows], [("text", ["code"]), ("vision", [])])
++
++
+ if __name__ == "__main__":
+     unittest.main()

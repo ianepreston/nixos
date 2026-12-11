@@ -7,9 +7,9 @@ for hosts that serve other machines on the LAN.
 
 Deliberately daemon-only. The HTTPS/authentik front door is *not* part
 of this module: on a server the route is a `myAuthentik.forwardAuthApps`
-entry next to the rest of the app fleet, and terra (a workstation, no
-caddy/authentik/tailscale) is fronted by a route on amos1 instead. See
-`modules/hosts/amos1.nix` for that side.
+entry next to the rest of the app fleet. terra, the workstation this used
+to serve as well, runs Basalt since #1232 (`modules/system/basalt.nix`) and
+is fronted by a route on the servers (`modules/apps/llm-terra.nix`).
 
 ## Router mode (#519)
 
@@ -68,8 +68,8 @@ Linux hosts that run this, no two configured models fit in VRAM at once
 (see #524), so this is deliberately swap-on-demand, not concurrent serving.
 The measured costs are in the runbook. Swapping is not uniformly cheap,
 though: a model with `nCpuMoeLayers` set also has to stream its offloaded
-expert weights back into host RAM, so terra's `code` is the slow one to
-bring up.
+expert weights back into host RAM, which made terra's `code` the slow one
+to bring up while terra ran this.
 
 ## Model files and the CUDA build
 
@@ -129,9 +129,9 @@ an app actually makes (`tandoor-image-import`, `paperless-classify`,
 `/v1/chat/completions` body. That's because the app's own system
 prompt, JSON schema and tool list affect the result as much as the
 model does. Bodies are captured with a packet capture on amos1, where the
-production apps run: every hop to a llama-server is plain HTTP (amos1's
-loopback `:8091`, terra's LAN `:8080`), whether it goes through Caddy or,
-like paperless, straight to terra.
+production apps run: every hop to an inference server is plain HTTP
+(amos1's loopback `:8091`, terra's Basalt on LAN `:8080`), whether it goes
+through Caddy or, like paperless, straight to terra.
 
 Tier 2 (#613) uses the same checkout differently. Its `coding/` tasks are
 changes this repo has already merged: a seed commit, an issue-style prompt and

@@ -260,6 +260,14 @@ class Gates(unittest.TestCase):
         csv = "2001, 6208\n2002, 900\n3000, 45\n"
         self.assertEqual(llm_eval.gpu_usage(csv, ps, "org/a-GGUF:Q4_K_M"), 6208)
         self.assertIsNone(llm_eval.gpu_usage(csv, ps, "org/c-GGUF:Q4_K_M"))
+        basalt = (
+            "  PID ARGS\n"
+            " 4000 /nix/store/p/bin/python3 -m serve.server --engine-bin /nix/store/b/bin/basalt --config c.json\n"
+            " 4001 /nix/store/b/bin/basalt --serve --model /var/lib/basalt/packs/q.basalt\n"
+            " 3000 electron --type=gpu-process\n"
+        )
+        csv = "4001, 13400\n4000, 2\n3000, 45\n"
+        self.assertEqual(llm_eval.gpu_usage(csv, basalt, "q"), 13400)
         self.assertFalse(llm_eval.check_vram(6208, 6200, 16384, 16384)["pass"])
         self.assertTrue(llm_eval.check_vram(6000, 6200, 16384, 16384)["pass"])
         self.assertFalse(llm_eval.check_vram(6000, 6200, None, 16384)["pass"])

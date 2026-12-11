@@ -131,8 +131,10 @@ in
         llm = {
           description = "llama.cpp API key for the fleet's LLM endpoints";
           env = "LLAMA_API_KEY";
-          # A sandbox-only key that llama-server accepts beside the primary
-          # one (modules/system/_llama-cpp/nixos.nix). llm.yaml, not
+          # A sandbox-only key beside the primary one: amos1's llama-server
+          # accepts it itself (modules/system/_llama-cpp/nixos.nix), and the
+          # `llm-terra` route checks it for terra's Basalt, which takes one
+          # key (modules/apps/llm-terra.nix). llm.yaml, not
           # coding-sandbox.yaml, because the serving hosts must read it too
           # and coding-sandbox.yaml (the GitHub App key) excludes servers.
           sopsFile = "llm.yaml";

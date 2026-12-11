@@ -43,12 +43,12 @@ CONTRACTS = {
     "terra": {
         "residentBudgetMiB": 15360,
         "targets": {
-            "code": alias_target("coding", "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M"),
-            "text": alias_target("generalist", "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M"),
+            "code": alias_target("coding", "Qwen4-35B-A3B-NVFP4"),
+            "text": alias_target("generalist", "Qwen4-35B-A3B-NVFP4"),
             "vision": alias_target(
                 "vision",
-                "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M",
-                98304,
+                "Gemma-4-26B-A4B-it-NVFP4-F8",
+                131072,
                 ("text", "image"),
             ),
         },

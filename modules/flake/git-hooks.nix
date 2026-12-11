@@ -119,8 +119,12 @@
           pass_filenames = false;
         };
 
-        # Whitespace hygiene
-        trim-trailing-whitespace.enable = true;
+        # Whitespace hygiene. A patch's blank context lines are a single
+        # space, which this hook would strip and so break the patch.
+        trim-trailing-whitespace = {
+          enable = true;
+          excludes = [ "\\.patch$" ];
+        };
         end-of-file-fixer.enable = true;
       };
     };

@@ -1,10 +1,14 @@
 # Local LLM Inference
 
-The inference owner is `modules/system/llama-cpp.nix`, with a common typed
-model schema and preset renderer under `_llama-cpp/`. NixOS uses CUDA/systemd;
-Apple Silicon uses Metal/launchd. Platform operator tasks consume the published
-`myLlamaCpp.operator` contract (platform, cache, API URL, credential path and
-configured routing names), rather than reading private service settings.
+Two engines serve the fleet. `modules/system/llama-cpp.nix` (llama.cpp) runs on
+amos1 and the Apple Silicon `work` host, with a common typed model schema and
+preset renderer under `_llama-cpp/`; NixOS uses CUDA/systemd, Apple Silicon
+uses Metal/launchd. terra runs [Basalt](#terra-basalt) instead
+(`modules/system/basalt.nix`, #1232). Both publish the same operator contract
+(`myLlamaCpp.operator` / `myBasalt.operator`: platform, cache, API URL,
+credential path and configured model names) and `evalTargets`, and operator
+tasks read whichever a host enables through `scripts/llm-host-attr.sh`, never
+private service settings.
 
 ## Apple Silicon (`work`)
 
@@ -91,7 +95,7 @@ To roll back, remove the Darwin `llama-cpp` import and `myLlamaCpp` block from
 Remove any manually copied provider example separately.
 Downloaded weights and the credential remain until explicitly deleted.
 
-## Linux (terra and amos1)
+## Linux (amos1; terra until #1232)
 
 `llama-server` (llama.cpp's OpenAI-compatible HTTP API) runs on the host with
 the GPU, wired up by `modules/system/llama-cpp.nix` — a thin wrapper over
@@ -99,7 +103,7 @@ nixpkgs' `services.llama-cpp` that adds a CUDA build, a sops-fed API key, and a
 source-scoped firewall hole. A host enables inference with one attr set:
 
 ```nix
-# modules/hosts/terra.nix
+# modules/hosts/terra.nix before #1232
 myLlamaCpp = {
   enable = true;
   cudaCapabilities = [ "12.0" ];      # RTX 5080 / Blackwell / sm_120
@@ -128,20 +132,99 @@ myLlamaCpp = {
 
 Two instances run today, and they are not redundant copies of each other:
 
-| | terra | amos1 |
+| | terra (Basalt) | amos1 (llama.cpp) |
 | --- | --- | --- |
 | GPU | RTX 5080, 16 GB | RTX 3070, 8 GB, shared with Jellyfin |
-| `vision` | Qwen3-VL-8B Q4_K_M @ 98304 | Qwen3-VL-4B Q4_K_M @ 32768 |
-| `text` | Qwen4-35B-A3B Q4_K_M @ 131072 | Qwen3-8B Q4_K_M @ 16384 |
+| `vision` | Gemma 4 26B A4B NVFP4 @ 131072 | Qwen3-VL-4B Q4_K_M @ 32768 |
+| `text` | Qwen4-35B-A3B NVFP4 @ 131072 | Qwen3-8B Q4_K_M @ 16384 |
 | `code` | same model as `text` | — |
-| `text-qwen` | Qwen3-14B Q4_K_M @ 40960 | — |
-| resident VRAM | 13576 / 13798 / 12226 MiB | 6080 / 6190 MiB |
-| idle window | 600 s | 300 s |
+| loaded | 10.6 GiB card + 5.4 GiB RAM / ~13.5 GiB card + ~19 GiB pinned RAM | 6080 / 6190 MiB |
+| idle window | 300 s, then the engine exits | 300 s sleep |
 | availability | only when the desktop is on | always |
 | URL | `llm-terra.<serverDomain>` | `llm.<serverDomain>` |
 
 So `llm.*` is the one to point a client at by default, and `llm-terra.*` is
 the larger model of either kind when that machine happens to be up.
+
+## terra: Basalt
+
+terra serves through [Basalt](https://github.com/jesdga95/basalt), a
+Blackwell-only engine with its own kernels and NVFP4 experts, since #1232. On
+the RTX 5080 it ran Qwen4-35B-A3B at 21.6k tok/s prefill and 274 tok/s
+generation on #518's 16,701-token prompt (198 with its drafter off), against
+llama.cpp's ~1.7k and 77 with the same model. That is the whole case for a
+second engine: it is not a drop-in replacement, and it can't run on amos1
+(Basalt builds only for compute capability 12.0 and 12.1).
+
+```nix
+# modules/hosts/terra.nix
+myBasalt = {
+  enable = true;
+  cudaCapability = "12.0";
+  idleUnloadSeconds = 300;
+  models.Qwen4-35B-A3B-NVFP4 = {
+    architecture = "qwen4exp";              # -DBASALT_MODELS
+    hfRepo = "jesdga/Qwen4-35B-A3B-Basalt";
+    revision = "<commit>";                  # pinned download
+    sha256 = "<LFS oid>";
+    size = 34384266513;
+    aliases = [ "text" "code" ];
+    maxContext = 131072;
+    kv = "int8";
+  };
+  models.Gemma-4-26B-A4B-it-NVFP4-F8 = { /* … */ aliases = [ "vision" ]; vision = true; };
+};
+```
+
+What differs from llama.cpp, and why each is wired the way it is:
+
+- **One model at a time, swapped by restarting the engine.** Basalt's router
+  answers on the port and starts one engine process per loaded model. A swap
+  between `text`/`code` and `vision` costs 4–9 s from the NVMe. `text` and
+  `code` are one entry, so switching between them costs nothing: upstream
+  takes one alias per entry, and `_basalt/aliases.patch` lets an alias of
+  `Qwen4-35B-A3B-NVFP4,text,code` answer to all three. `/v1/models` then lists
+  the model's name as `id` and the roles as `aliases`, as llama.cpp does, so
+  the eval tooling resolves names the same way.
+- **Memory is the price, and idle-unload pays it back.** Qwen4's experts that
+  don't fit the card sit in ~19 GB of page-locked RAM while it is loaded, which
+  the kernel can't reclaim. A 14 GB `stress-ng` "game" against a loaded engine
+  took `MemAvailable` to 768 MiB with 12 s of full-pressure stalls. So the
+  engine exits after `idleUnloadSeconds` and takes all of it along: back to
+  ~215 MiB RSS and the card at GNOME's 1.4 GiB, and the same proxy then ran
+  with no swap and no stalls. `idle-sleep` would free only VRAM and keep the
+  RAM, which is the half that matters here. Wait five minutes after an LLM
+  session before starting a game; `sudo systemctl restart basalt` frees it at
+  once. Nothing loads at boot (`lazy`).
+- **The n-gram table stays on the SSD.** Qwen4's 11 GiB n-gram embedding is
+  read in 4 KiB rows from the pack (`ple-io direct`, the default). `ple-io ram`
+  is faster and locks all 11 GiB, which terra can't spare.
+- **Packs are pinned downloads, not a cache.** `basalt-packs.service`
+  downloads each configured pack into `/var/lib/basalt/packs` from its pinned
+  Hugging Face revision, checks the size and sha256, and writes a marker so a
+  restart costs a stat. `basalt.service` requires it, so a first start waits
+  for ~52 GB. To move a pack, change `revision`, `sha256` and `size` together
+  (the LFS oid and size are in `https://huggingface.co/api/models/<repo>?blobs=true`).
+  A pack the config no longer names is reported, never deleted:
+  `task llm:models:prune HOST=terra APPLY=true` removes it.
+  `task llm:models HOST=terra` lists what is on disk against the config.
+- **One API key.** Basalt takes `--api-key-file` and nothing else, so the
+  coding sandbox's own key is checked by the servers' `llm-terra` Caddy route,
+  which swaps it for the primary key on the way through
+  (`myAuthentik.forwardAuthApps.<app>.bypassBearerEnvVars`). paperless-ngx
+  calls terra directly with the primary key.
+- **Reasoning effort is the dialect's job.** Basalt maps every effort onto
+  what each template accepts (Qwen4's `medium` becomes `high`), so terra needs
+  no `thinkingLevelMap`. Requests that name no effort get the template's
+  default; Gemma 4 thinks by default, which is what `vision` was adopted with
+  (20.7/23 on the paperless-ocr replay at 10.5 s a document; 19.7 at 2.0 s with
+  thinking off).
+- **The build is local and CUDA 13.** `_basalt/package.nix` builds the pinned
+  commit from nixpkgs-unstable's CUDA for one architecture and the models
+  configured, nothing else. Like llama.cpp's, no binary cache serves it.
+
+Lost with the switch: the llama.cpp web UI on `llm-terra.*` (Basalt's page at
+`/` is a stats page) and its preseeded web search, and `text-qwen`.
 
 ## Router mode: one model at a time
 
@@ -164,14 +247,14 @@ put Qwen3.8-27B on `code`. #1197 then put Qwen4-35B-A3B on both: 9 of 10 tasks
 against Qwen3.8's 7 at four times its generation speed, and a tier-1 tie with
 gpt-oss-20b on `text` that the blinded pairwise review broke 6–0. On `text`
 that trades gpt-oss's speed (10817 / 189.5 tok/s against ~1690 / 77 on
-#518's prompt) for quality. `text-qwen` keeps a dense 14B available on the same
-terms.
+#518's prompt) for quality. #1232 then moved terra to Basalt, which runs the
+same model several times faster (above) and dropped `text-qwen`.
 
 `--models-max` is pinned to **1**. This is swap-on-demand, not concurrent
-serving: terra's three are ~45 GB of models against a 16.3 GB card, amos1's pair
-is 12.4 GB against 8.0 GB, and nothing fits two at once. Asking for a model that
-isn't resident evicts the one that is. That costs 3–4 s on terra's NVMe with the
-page cache cold, and 2–5 s on amos1 — cheap enough that the swap is not worth
+serving: amos1's pair is 12.4 GB against 8.0 GB (terra's three llama.cpp models
+were ~45 GB against 16.3 GB), and nothing fits two at once. Asking for a model
+that isn't resident evicts the one that is. That costs 2–5 s on amos1 (3–4 s on
+terra's NVMe when it ran llama.cpp) — cheap enough that the swap is not worth
 designing around.
 
 Three consequences worth knowing:
@@ -181,8 +264,8 @@ Three consequences worth knowing:
   one and `400 model 'x' not found` for a name it doesn't have. A client that
   used to send a placeholder stops working.
 - **`aliases` is the stable name to point clients at.** Both hosts register
-  `text` and `vision` alongside the full `<repo>:<quant>` names, and terra adds
-  `code` and `text-qwen`, so swapping the GGUF underneath a role is a change to
+  `text` and `vision` alongside the full model names, and terra adds `code`,
+  so swapping the weights underneath a role is a change to
   `modules/hosts/<host>.nix` and not to every client. The role set is per-host:
   a client asking amos1 for `code` gets `400 model not found`, which is the
   correct answer rather than a silent downgrade.
@@ -301,7 +384,7 @@ The two hosts hit *different* ceilings on those models, which is why their
 numbers differ (the vision models' budgets are worked through in the comments in
 `modules/hosts/terra.nix` and `modules/hosts/amos1.nix`):
 
-- **terra's `text-qwen` runs out of model, not card.** 40960 is Qwen3-14B's
+- **terra's `text-qwen` (until #1232) ran out of model, not card.** 40960 is Qwen3-14B's
   `n_ctx_train`; past it quality degrades without RoPE scaling. f16 KV at 40960
   does not fit at all (it would be ~6.4 GB of cache on top of ~9 GB of
   weights); q8_0 fits with a couple of GB spare — the deployed service reports
@@ -711,8 +794,9 @@ ENDPOINT=http://127.0.0.1:8090 task llm:bench -- vram --reserve-mib 6144 --durin
 task llm:bench -- watch --duration 1200 --process 'serve/server.py' --label 'game + strata'
 ```
 
-Stop or idle `llama-cpp.service` before benchmarking another engine, so the two
-don't compete for the card. On a workstation, that's the operator's decision.
+Stop or idle the host's own server (`llama-cpp.service`, or `basalt.service`
+on terra) before benchmarking another engine, so the two don't compete for the
+card. On a workstation, that's the operator's decision.
 
 ## Driving it from a coding agent
 
@@ -764,10 +848,11 @@ both drive the fleet's GPUs:
 | pi | `~/.pi/agent/models.json` | `!cat <path>` |
 | opencode | `~/.config/opencode/opencode.json` | `{file:<path>}` |
 
-Both get the same six entries — `text` and `vision` on `amos1`, plus `code` and
-`text-qwen` alongside those two on `terra` — rendered from one `llamaHosts`
-attrset in that module rather than written twice. It mirrors each host's
-`myLlamaCpp.models` and has to be edited in lockstep with it. The two agents disagree about nearly every field name
+Both get the same five entries — `text` and `vision` on `amos1`, plus `code`
+alongside those two on `terra` — rendered from one `llamaHosts` attrset in that
+module rather than written twice. It mirrors each host's model set
+(`myLlamaCpp.models` on amos1, `myBasalt.models` on terra) and has to be edited
+in lockstep with it. The two agents disagree about nearly every field name
 (`contextWindow` vs `limit.context`, `input` vs `modalities.input`) but not
 about the facts.
 
@@ -778,7 +863,7 @@ separate update cadence for features this setup does not need.
 Five things make this work, none of which needed a server-side change:
 
 - **The model ids are the routers' `aliases`, not GGUF names.** `text`,
-  `code`, `text-qwen` and `vision` survive swapping the weights underneath; the
+  `code` and `vision` survive swapping the weights underneath; the
   `<repo>:<quant>` names would not. That is what makes #518's open question —
   which model actually writes better patches — a picker entry rather than a
   rebuild.
@@ -843,13 +928,16 @@ and not much else, and an unreliable search hurts a model more than a person.
 
 | client | how it's wired | where |
 | --- | --- | --- |
-| web UI on `llm-terra.*` | preseeded `mcpServers` default, called from the browser | `modules/hosts/terra.nix` (`--ui-config-file`) |
 | pi | both servers, `direct` exposure, Parallel's `send_feedback` hidden | `myPi.mcpServers` in `modules/programs/vibes.nix` |
 | opencode | built-in `websearch` tool, `exa` provider | `opencode.json` in `modules/programs/vibes.nix` |
 
 ### The web UI
 
-terra's llama-server passes `--ui-config-file` a JSON file whose `mcpServers`
+**Gone since #1232**: terra serves through Basalt, whose page is a stats page
+with no chat UI, and amos1's web UI was never preseeded. Kept for the record,
+and for whoever preseeds amos1's:
+
+terra's llama-server passed `--ui-config-file` a JSON file whose `mcpServers`
 lists both servers. The router serves that as `ui_settings` in `/props`, and
 the web UI applies it **once, on a browser's first visit**, then never again,
 so a user's own changes stick. A browser that already has saved UI settings
@@ -902,7 +990,8 @@ in play. A query string is an outbound channel too.
 
 ### How the models do
 
-Measured 2026-12-04 against terra's router with a harness that emulates the
+Measured 2026-12-04 against terra's llama.cpp router (before #1197 and
+#1232 changed its models) with a harness that emulates the
 web UI's MCP loop, plus real pi and opencode runs. The questions were past
 every model's training cutoff (the NixOS 26.11 release date, the 2026 World
 Cup final).
