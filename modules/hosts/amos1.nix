@@ -18,6 +18,9 @@
     ++ (with inputs.self.modules.nixos; [
       nvidia-server
       nvidia-exporter
+      # Full-rate FP16/BF16 tensor cores on the RTX 3070 (#1250); the
+      # opt-in is `gpu_unlock.targets=` in boot.kernelParams below.
+      gpu-unlock
       server
       server-apps
       # Fronts terra's Basalt server with TLS + authentik; no inference of
@@ -38,9 +41,25 @@
           ];
           boot = {
             loader = {
-              systemd-boot.enable = true;
+              # 5, not base.nix's 20: gpu-unlock's firmware takes the initrd
+              # from ~30 MB to ~100 MB (#1250), each distinct initrd is its
+              # own copy on the 511 MB ESP, and a weekly nixpkgs bump
+              # usually means a new one. Four or five of them would fill
+              # the ESP and fail every bootloader install, autoUpgrade's
+              # included.
+              systemd-boot = {
+                enable = true;
+                configurationLimit = 5;
+              };
               efi.canTouchEfiVariables = true;
             };
+
+            # gpu-unlock's opt-in (#1250), naming the RTX 3070 (`10de:2484`,
+            # the only GPU). Applying it takes a reboot, and so does undoing
+            # it. If the card wedges after one, boot the previous generation
+            # or delete this word in the systemd-boot editor (`e`): without
+            # it the module loads and does nothing.
+            kernelParams = [ "gpu_unlock.targets=0000:09:00.0" ];
 
             # Fan RPM and motherboard temperatures (#637). Until this,
             # the only hwmon devices here were `nvme`, `k10temp` and the
