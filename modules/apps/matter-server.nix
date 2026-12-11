@@ -17,27 +17,44 @@
 # inbound multicast mDNS (UDP 5353) on `iot`. Revisit the gate and test
 # commissioning when Matter hardware is available.
 _: {
-  flake.modules.nixos.matter-server = _: {
-    myObservability.monitoredSystemdUnits = [ "matter-server" ];
+  flake.modules.nixos.matter-server =
+    { pkgs, ... }:
+    let
+      # orjson is unpatched (ACE when serializing, deserialization cache
+      # poisoning); the meteorjson fork replaces it. See
+      # lib/orjsonMeteorjson.nix.
+      python = pkgs.python3.override {
+        self = python;
+        packageOverrides = import ../../lib/orjsonMeteorjson.nix;
+      };
+    in
+    {
+      myObservability.monitoredSystemdUnits = [ "matter-server" ];
 
-    myRecovery.apps.matter-server = {
-      kind = "volume";
-      order = 130;
-      units = [ "matter-server.service" ];
-      paths = [ "/var/lib/private/matter-server" ];
-    };
+      myRecovery.apps.matter-server = {
+        kind = "volume";
+        order = 130;
+        units = [ "matter-server.service" ];
+        paths = [ "/var/lib/private/matter-server" ];
+      };
 
-    services.matter-server = {
-      enable = true;
-    };
+      services.matter-server = {
+        enable = true;
+        # Same as nixpkgs' top-level python-matter-server, on the patched set.
+        package = python.pkgs.toPythonApplication (
+          python.pkgs.python-matter-server.overridePythonAttrs (old: {
+            dependencies = old.dependencies ++ old.optional-dependencies.server;
+          })
+        );
+      };
 
-    # DynamicUser puts state under /var/lib/private/<service>; the public
-    # /var/lib/matter-server is a symlink. Preserve the actual storage
-    # path (same pattern as authentik). dynamicUser makes the preservation
-    # entry match systemd's on-disk owner rather than resetting it (#949).
-    myAppState.matter-server = {
-      stateDir = "/var/lib/private/matter-server";
-      dynamicUser = true;
+      # DynamicUser puts state under /var/lib/private/<service>; the public
+      # /var/lib/matter-server is a symlink. Preserve the actual storage
+      # path (same pattern as authentik). dynamicUser makes the preservation
+      # entry match systemd's on-disk owner rather than resetting it (#949).
+      myAppState.matter-server = {
+        stateDir = "/var/lib/private/matter-server";
+        dynamicUser = true;
+      };
     };
-  };
 }
