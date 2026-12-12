@@ -117,9 +117,9 @@
           # modules/system/_llama-cpp/README.md for the mechanism. amos1 wants it
           # arguably more: it is the always-on host, so its single model
           # choice is what constrains the fleet whenever terra is powered
-          # off, and the two models below sit within 110 MiB of each other
-          # (6080 and 6190 MiB measured), making `--models-max 1` eviction a
-          # like-for-like swap with no headroom cliff between them.
+          # off, and the two models below sit within 730 MiB of each other
+          # (6080 and 6810 MiB measured), making `--models-max 1` eviction a
+          # swap with no headroom cliff between them, inside the 7680 MiB budget.
           #
           # 12.4 GB of models against an 8.0 GB card. Nothing about this is
           # concurrent serving.
@@ -201,14 +201,16 @@
                 cacheTypeV = "q8_0";
               };
 
-              # Generalist. The model #524 displaced, back as a peer: an
-              # 8B-class text model against the 4B, for the jobs where the
-              # 4B's instruction-following is the binding constraint and no
-              # image is involved. 6199 MiB at 16384 per #517 and 6190 MiB
-              # measured under the router, i.e. within 110 MiB of the vision
-              # model above, so swapping between them never changes what
-              # Jellyfin can expect to find free.
-              "Qwen/Qwen3-8B-GGUF:Q4_K_M" = {
+              # Generalist (#1246). Qwen3.5-9B replaced Qwen3-8B, the model
+              # #524 displaced. On the private text fixtures it scored
+              # 183.0/218 against 173.7, generated at 63.9 against 47.7
+              # tok/s, and tied 0/10 on the coding tasks. Its cost is VRAM:
+              # 6810 MiB resident at 16384 (gate reading) against 5998, so
+              # unlike the 4B vision model above, swapping between the two
+              # now moves what Jellyfin can expect to find free by about
+              # 800 MiB. Qwen3.5 thinks by default; the eval saw no
+              # `finish_reason=length` at this context.
+              "unsloth/Qwen3.5-9B-GGUF:Q4_K_M" = {
                 aliases = [ "text" ];
                 ctxSize = 16384;
                 cacheTypeK = "q8_0";

@@ -207,16 +207,13 @@
     },
     "amos1": {
       "text": {
-        "incumbent": "Qwen/Qwen3-8B-GGUF:Q4_K_M",
+        "incumbent": "unsloth/Qwen3.5-9B-GGUF:Q4_K_M",
         "sources": {
           "bfcl": {
-            "rows": [
-              "qwen3 8b"
-            ],
-            "note": "Best of the FC (42.57) and prompting (40.43) rows on 2026-12-04; the alias serves tool calls through llama-server's native function calling."
+            "absent": "Qwen3.5-9B has no row on the BFCL leaderboard as of the #1246 evaluation."
           },
           "livebench": {
-            "absent": "Qwen3-8B is not in LiveBench's current default release."
+            "absent": "Qwen3.5-9B is not in LiveBench's current default release."
           },
           "hf-releases": {
             "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."

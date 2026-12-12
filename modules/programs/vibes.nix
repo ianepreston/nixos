@@ -289,7 +289,7 @@ _: {
           routeSuffix = "";
           models = {
             text = {
-              label = "Qwen3-8B";
+              label = "Qwen3.5-9B";
               ctxSize = 16384;
               maxTokens = 4096;
               vision = false;
