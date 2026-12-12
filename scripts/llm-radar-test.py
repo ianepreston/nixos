@@ -56,7 +56,7 @@ CONTRACTS = {
     "amos1": {
         "residentBudgetMiB": 7680,
         "targets": {
-            "text": alias_target("generalist", "Qwen/Qwen3-8B-GGUF:Q4_K_M", 16384),
+            "text": alias_target("generalist", "unsloth/Qwen3.5-9B-GGUF:Q4_K_M", 16384),
             "vision": alias_target(
                 "vision",
                 "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M",
@@ -554,9 +554,16 @@ class ShortlistPolicyTest(unittest.TestCase):
     """#779: which scored leads earn artifact resolution, and why."""
 
     def test_incumbent_comparator_suppresses_a_weaker_challenger(self):
-        # amos1 `text` is the comparator with declared rows (BFCL); terra
-        # `text` shares the role but records an absence, so the same lead
-        # meets the source floor there.
+        # No fleet comparator declares leaderboard rows since #1246 (the
+        # amos1 `text` incumbent has none), so the test declares them for
+        # amos1 `text` itself. terra `text` shares the role but records an
+        # absence, so the same lead meets the source floor there.
+        rows = {"bfcl": {"rows": ["qwen3 8b"], "note": "synthetic"}}
+        entry = radar.POLICY["comparators"]["amos1"]["text"]
+        with patch.dict(entry["sources"], rows):
+            self._comparator_suppresses_a_weaker_challenger()
+
+    def _comparator_suppresses_a_weaker_challenger(self):
         leads = [
             scored("bfcl", "Qwen3-8B (FC)", 42.57),
             scored("bfcl", "Qwen3-8B (Prompt)", 40.43),
