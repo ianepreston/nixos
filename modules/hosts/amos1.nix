@@ -111,18 +111,19 @@
           # Always-on local inference on the RTX 3070. Complements terra's
           # larger model, which is only reachable when that desktop is on.
           #
-          # Two models, one at a time (#519): llama.cpp's router, which
-          # terra also ran until #1232 moved it to Basalt (an RTX 3070 is
-          # not a card Basalt builds for) — see
-          # modules/system/_llama-cpp/README.md for the mechanism. amos1 wants it
-          # arguably more: it is the always-on host, so its single model
-          # choice is what constrains the fleet whenever terra is powered
-          # off, and the two models below sit within 730 MiB of each other
-          # (6080 and 6810 MiB measured), making `--models-max 1` eviction a
-          # swap with no headroom cliff between them, inside the 7680 MiB budget.
+          # One model behind two aliases (#1246): llama.cpp's router (#519),
+          # which terra also ran until #1232 moved it to Basalt (an RTX 3070
+          # is not a card Basalt builds for) — see
+          # modules/system/_llama-cpp/README.md for the mechanism. amos1 is
+          # the always-on host, so its single model choice is what
+          # constrains the fleet whenever terra is powered off. Qwen3.5-9B
+          # serves both `text` and `vision`, so `--models-max 1` never
+          # evicts one for the other and a text request followed by an
+          # image request pays no reload.
           #
-          # 12.4 GB of models against an 8.0 GB card. Nothing about this is
-          # concurrent serving.
+          # Until #1246 this was two models, Qwen3-8B and Qwen3-VL-4B, within
+          # 110 MiB of each other. Merging them cost the 4B's 6064 MiB
+          # for 7186 MiB, but not a cliff between aliases.
           #
           # Vision-capable (#524). `-hf` resolves and downloads the repo's
           # mmproj (the vision projector) alongside the weights with no
@@ -145,14 +146,17 @@
           # model (hazard 4 in modules/apps/llm-metrics.nix).
           #
           # VRAM budget (8.0 GB, shared with Jellyfin's NVENC transcoding),
-          # worst case of the two, which is the vision model:
-          #   Qwen3-VL-4B Q4_K_M weights ~2.5 GB
-          #   mmproj (Q8_0, auto-picked) ~0.45 GB
-          #   KV cache @ 32768 ctx       ~2.3 GB  (36 layers x 8 KV heads
-          #                                        x 128 dim x 2 x q8_0
-          #                                        = ~72 KB/token; f16 is
-          #                                        ~144 KB/token)
-          #   compute buffers            ~0.9 GB
+          # measured by the tier-0 gate at 32768 ctx: 7186 MiB resident.
+          #   Qwen3.5-9B Q4_K_M weights  ~5.3 GB
+          #   mmproj (F16, shipped in the repo) ~0.85 GB
+          #   KV cache @ 32768 ctx       ~0.5 GB  (8 full-attention layers
+          #                                        x 4 KV heads x 256 dim
+          #                                        x 2 x q8_0 = ~16
+          #                                        KB/token; the other 24
+          #                                        layers are Gated
+          #                                        DeltaNet and keep a
+          #                                        fixed state instead)
+          #   compute buffers + state    the rest
           #
           # Contention numbers stand as measured in #517 with a model
           # resident: 1080p h264_nvenc peaks the card at 6586 MiB, 4K
@@ -166,53 +170,49 @@
             cudaCapabilities = [ "8.6" ]; # RTX 3070, Ampere / sm_86
 
             models = {
-              # Vision. Measured resident: 6188 MiB on the bench, 6132 MiB
-              # on the pre-router service after a real image request, and
-              # 6080 MiB under the router — below what Qwen3-8B held at
-              # 16384, so the Jellyfin headroom #517 validated carries over
-              # unchanged.
+              # Qwen3.5-9B for both `text` and `vision` (#1246, #1247).
               #
-              # 40960 does not clear that bar: it puts the model at
-              # 6800 MiB, 612 MiB worse, which eats into the ~1.5 GB a 4K
-              # transcode wants. Qwen3-VL-8B is out of the question here at
-              # all — 7374 MiB at only 16384 ctx. So 32768 is the ceiling,
-              # set by Jellyfin rather than by the model (Qwen3-VL trains to
-              # 262144).
+              # text: replaced Qwen3-8B. On the private text fixtures it
+              # scored 183.0/218 against 173.7, generated at 63.9 against
+              # 47.7 tok/s, and tied 0/10 on the coding tasks.
               #
-              # Known weakness of the 4B specifically: given a three-field
-              # ingredient schema it duplicates the food name into `unit` on
-              # 10 of 11 ingredients. Schema `description` fields do not fix
-              # it — llama.cpp compiles a JSON schema to a GBNF grammar and
-              # drops descriptions — but an instruction in the prompt body
-              # does. That lever belongs to the calling app, so Tandoor may
-              # or may not have it. This is the cost of the 8 GB budget;
-              # route to terra's `vision` when it matters. Document OCR
-              # itself was flawless on both.
+              # vision: replaced Qwen3-VL-4B. On the `paperless-ocr`
+              # fixtures it scored 20.0/23 against 19.0 with thinking off
+              # and 20.0/23 with it on, so it reads handwriting at least
+              # as well. Its footprint is the cost: 7186 MiB resident at
+              # 32768 against the 4B's 6064, leaving about 490 MiB under
+              # the 7680 MiB budget. Qwen3-VL-8B was 7374 MiB at only
+              # 16384, so the ceiling the old comment here called "set by
+              # Jellyfin" now sits higher; the gate reading is the number.
               #
-              # Paperless's handwriting hook calls this alias from both
-              # servers (modules/apps/paperless-ngx.nix, #986), so a swap
-              # here should be checked against the `paperless-ocr`
-              # fixtures. On those, the 4B read handwriting at least as
-              # well as terra's 8B.
-              "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M" = {
-                aliases = [ "vision" ];
-                ctxSize = 32768;
-                cacheTypeK = "q8_0";
-                cacheTypeV = "q8_0";
-              };
-
-              # Generalist (#1246). Qwen3.5-9B replaced Qwen3-8B, the model
-              # #524 displaced. On the private text fixtures it scored
-              # 183.0/218 against 173.7, generated at 63.9 against 47.7
-              # tok/s, and tied 0/10 on the coding tasks. Its cost is VRAM:
-              # 6810 MiB resident at 16384 (gate reading) against 5998, so
-              # unlike the 4B vision model above, swapping between the two
-              # now moves what Jellyfin can expect to find free by about
-              # 800 MiB. Qwen3.5 thinks by default; the eval saw no
-              # `finish_reason=length` at this context.
+              # One entry means one context size, so `text` is served at
+              # 32768 too. That is about 380 MiB over its 16384 reading
+              # (6810 MiB), paid only while a text request is resident.
+              #
+              # Qwen3.5 thinks by default and the old vision model did not.
+              # With thinking on the 9B took 50 s per OCR page against 6 s,
+              # and one trial used 3671 of the hook's 4096 max_tokens.
+              # `chat_template_kwargs.enable_thinking = false` per request
+              # turns it off (245 tokens, 6 s). Paperless's handwriting
+              # hook sends it. The other `vision` callers (Tandoor,
+              # SparkyFitness) do not, and `text` callers think, which the
+              # text eval measured as it is. The module has no per-model
+              # server default for it, so that stays an app-side lever.
+              #
+              # Paperless's handwriting hook calls the `vision` alias from
+              # both servers (modules/apps/paperless-ngx.nix, #986), so a
+              # change here should be checked against the `paperless-ocr`
+              # fixtures.
+              #
+              # The 4B's known weakness (a three-field ingredient schema
+              # duplicating the food name into `unit`) has no fixture here,
+              # so it was not re-measured on the 9B.
               "unsloth/Qwen3.5-9B-GGUF:Q4_K_M" = {
-                aliases = [ "text" ];
-                ctxSize = 16384;
+                aliases = [
+                  "text"
+                  "vision"
+                ];
+                ctxSize = 32768;
                 cacheTypeK = "q8_0";
                 cacheTypeV = "q8_0";
               };
