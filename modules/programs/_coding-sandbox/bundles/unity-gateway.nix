@@ -27,6 +27,11 @@ let
     '';
 
     build-system = [ python.hatchling ];
+    # Upstream floors these at 1.44; nixpkgs-unstable ships 1.43.
+    pythonRelaxDeps = [
+      "opentelemetry-exporter-otlp-proto-http"
+      "opentelemetry-sdk"
+    ];
     dependencies = with python; [
       databricks-sdk
       httpx
