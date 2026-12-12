@@ -521,17 +521,16 @@
     },
     "nix-secrets": {
       "locked": {
-        "lastModified": 1797117683,
+        "lastModified": 1797118021,
         "narHash": "sha256-E09gTaS02W+SirobBiAeX49GIrT9vCVCyhq43vUlSLg=",
-        "ref": "paperless-lookup-prod",
-        "rev": "3b929d64de21548031ffda279967d16a6a83ae12",
+        "ref": "main",
+        "rev": "17104a1c44289f69e6e9f9a5d2a1024ed123cc1b",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"
       },
       "original": {
-        "ref": "paperless-lookup-prod",
-        "rev": "3b929d64de21548031ffda279967d16a6a83ae12",
+        "ref": "main",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"
