@@ -10,12 +10,12 @@ let
   unity-gateway = python.buildPythonApplication rec {
     pname = "unity-gateway";
     # renovate: datasource=github-releases depName=databricks/unity-gateway
-    version = "0.2.1";
+    version = "0.2.2";
     src = pkgsUnstable.fetchFromGitHub {
       owner = "databricks";
       repo = "unity-gateway";
-      tag = "v0.2.1";
-      hash = "sha256-wGlATpVeOzgHmWLRD7bMQZCnvxk2bBUYfkrT/QB8L2c=";
+      tag = "v0.2.2";
+      hash = "sha256-6hZQaWzPNpLfxaXothRwH/GTGWvv3xfcBassxB0gx5c=";
     };
     pyproject = true;
 
@@ -27,12 +27,20 @@ let
     '';
 
     build-system = [ python.hatchling ];
+    # Upstream floors these at 1.44; nixpkgs-unstable ships 1.43.
+    pythonRelaxDeps = [
+      "opentelemetry-exporter-otlp-proto-http"
+      "opentelemetry-sdk"
+    ];
     dependencies = with python; [
       databricks-sdk
       httpx
       mcp
+      opentelemetry-exporter-otlp-proto-http
+      opentelemetry-sdk
       questionary
       tomlkit
+      truststore
       typer
       websockets
     ];
