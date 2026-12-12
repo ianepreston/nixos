@@ -135,10 +135,10 @@ Two instances run today, and they are not redundant copies of each other:
 | | terra (Basalt) | amos1 (llama.cpp) |
 | --- | --- | --- |
 | GPU | RTX 5080, 16 GB | RTX 3070, 8 GB, shared with Jellyfin |
-| `vision` | Gemma 4 26B A4B NVFP4 @ 131072 | Qwen3-VL-4B Q4_K_M @ 32768 |
-| `text` | Qwen4-35B-A3B NVFP4 @ 131072 | Qwen3.5-9B Q4_K_M @ 16384 |
+| `vision` | Gemma 4 26B A4B NVFP4 @ 131072 | Qwen3.5-9B Q4_K_M @ 32768 |
+| `text` | Qwen4-35B-A3B NVFP4 @ 131072 | Qwen3.5-9B Q4_K_M @ 32768 (same model) |
 | `code` | same model as `text` | — |
-| loaded | 10.6 GiB card + 5.4 GiB RAM / ~13.5 GiB card + ~19 GiB pinned RAM | 6080 / 6810 MiB |
+| loaded | 10.6 GiB card + 5.4 GiB RAM / ~13.5 GiB card + ~19 GiB pinned RAM | 7186 MiB |
 | idle window | 300 s, then the engine exits | 300 s sleep |
 | availability | only when the desktop is on | always |
 | URL | `llm-terra.<serverDomain>` | `llm.<serverDomain>` |

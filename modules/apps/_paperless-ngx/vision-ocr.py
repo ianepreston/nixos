@@ -120,6 +120,10 @@ def transcribe(mime: str, image: bytes, timeout: float) -> tuple[str, str]:
         "model": os.environ["VISION_OCR_MODEL"],
         "temperature": 0,
         "max_tokens": 4096,
+        # Qwen3.5 thinks by default and spends ~3000 of these tokens doing it
+        # (one trial reached 3671 of 4096), turning a 6 s page into a 50 s one
+        # that can truncate. The key is ignored by a template without it.
+        "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
             {
                 "role": "user",

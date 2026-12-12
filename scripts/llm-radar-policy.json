@@ -221,13 +221,13 @@
         }
       },
       "vision": {
-        "incumbent": "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M",
+        "incumbent": "unsloth/Qwen3.5-9B-GGUF:Q4_K_M",
         "sources": {
           "ocrbench-v2": {
-            "absent": "Qwen3-VL is not on the OCRBench v2 English table."
+            "absent": "Qwen3.5-9B is not on the OCRBench v2 English table."
           },
           "olmocr-bench": {
-            "absent": "olmOCR-Bench ranks document pipelines; Qwen3-VL has no row."
+            "absent": "olmOCR-Bench ranks document pipelines; Qwen3.5-9B has no row."
           },
           "hf-releases": {
             "absent": "hf-releases is unscored; release leads are reviewed against the envelope only, never an incumbent score."

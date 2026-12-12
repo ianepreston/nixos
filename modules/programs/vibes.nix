@@ -290,12 +290,12 @@ _: {
           models = {
             text = {
               label = "Qwen3.5-9B";
-              ctxSize = 16384;
+              ctxSize = 32768;
               maxTokens = 4096;
               vision = false;
             };
             vision = {
-              label = "Qwen3-VL-4B";
+              label = "Qwen3.5-9B";
               ctxSize = 32768;
               maxTokens = 4096;
               vision = true;

@@ -56,10 +56,10 @@ CONTRACTS = {
     "amos1": {
         "residentBudgetMiB": 7680,
         "targets": {
-            "text": alias_target("generalist", "unsloth/Qwen3.5-9B-GGUF:Q4_K_M", 16384),
+            "text": alias_target("generalist", "unsloth/Qwen3.5-9B-GGUF:Q4_K_M", 32768),
             "vision": alias_target(
                 "vision",
-                "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M",
+                "unsloth/Qwen3.5-9B-GGUF:Q4_K_M",
                 32768,
                 ("text", "image"),
             ),
