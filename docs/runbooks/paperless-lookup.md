@@ -8,8 +8,9 @@ and the script lives in
 [`_paperless-lookup/paperless-lookup.py`](../../modules/programs/_paperless-lookup/paperless-lookup.py).
 Originals stay in Paperless. A curated note links to a document by its URL.
 
-It points at **hpp-1 (dev)** for now. The reader account and the test documents
-exist only there. See [Moving to prod](#moving-to-prod).
+It points at **amos1 (prod)** (#1225). The dev instance on hpp-1 keeps a reader
+account and two test documents for exercising the tool; see
+[Prod setup](#prod-setup) and [Verifying](#verifying).
 
 ## Using it
 
@@ -123,13 +124,29 @@ delete the file on the server:
 ssh -t hpp-1 sudo rm /root/paperless-agent-reader.token
 ```
 
-## Moving to prod
+## Prod setup
 
-1. Create `agent-reader` and its token on amos1 as described above.
-2. Decide which prod documents agents may read. Any document without an owner
-   is readable by this account.
-3. Replace the token in terra's sops file with the prod one.
-4. In `modules/programs/paperless-lookup.nix`, set `instance = hostSpecs.amos1;`.
+On amos1 every document is owned by one user, so nothing is visible to a
+view-only account until it is shared. Two things make `agent-reader` see
+everything:
+
+- a one-time `assign_perm("view_document", reader, doc)` (from
+  `guardian.shortcuts`) over all documents that existed at setup (21 on
+  2026-12-12);
+- a Paperless workflow, `share-with-agent-reader` (trigger *Document Added*,
+  all sources; action *Assignment* with `agent-reader` under view users), which
+  shares each new document as it is consumed.
+
+The workflow lives in the Paperless database, not in this flake; restic covers
+that database. It cannot filter by owner, so a document another user adds is
+shared with the agent too. To keep a document out of reach, remove
+`agent-reader`'s view permission on it, or disable the workflow.
+
+On amos1 `paperless-manage shell` runs as the `paperless` user, so the
+`/root/...` token path above is not writable there. Write the token under
+`settings.DATA_DIR` (`/var/lib/paperless-ngx`) instead, read it with `sudo cat`,
+and delete it after storing it. To re-provision, repeat the account steps, the
+sharing loop and the workflow on amos1, then store the token on terra.
 
 ## Verifying
 

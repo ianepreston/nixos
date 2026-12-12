@@ -7,14 +7,14 @@
 # A plain command on PATH, so every harness the Omnigent host runs reaches it
 # through its shell tool. The CLI contract (JSON shape, exit codes) is the
 # header of _paperless-lookup/paperless-lookup.py. Why a CLI rather than an
-# MCP server, the reader account, the token and the dev-to-prod move:
+# MCP server, the reader account, the token and the prod setup:
 # docs/runbooks/paperless-lookup.md.
 { hostSpecs, ... }:
 {
   flake.modules.homeManager.paperless-lookup =
     { config, pkgs, ... }:
     let
-      instance = hostSpecs.hpp-1;
+      instance = hostSpecs.amos1;
       # paperless-ngx.nix's vhost name. There is no cross-host endpoint
       # contract (`myServiceEndpoints` is host-local), so it is restated.
       url = "https://paperless-ngx.${instance.serverDomain}";
