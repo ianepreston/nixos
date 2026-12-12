@@ -45,8 +45,14 @@ NATIVE_TEXT_CHARS_PER_PAGE = 50
 # Fraction of whitespace tokens that are dictionary words. Calibrated on
 # amos1's 16 documents on 2026-11-20: the two handwritten photos scored
 # 0.56 and 0.37, every other document 0.63 or higher, and the one clean
-# OCR'd scan 0.85.
-POOR_OCR_RATIO = 0.6
+# OCR'd scan 0.85. Raised from 0.6 on 2026-12-12 after two more handwritten
+# forms scored 0.70 and 0.75: handwriting on a mostly printed form leaves
+# the printed words intact, so tesseract's ratio stays high while the
+# handwritten entries are lost. A third document, printed, scored 0.44 and
+# was transcribed well. The vision text is appended under the tesseract
+# text, so a page that did not need it costs a few seconds of GPU, not
+# content. 0.8 sits just under the clean scan.
+POOR_OCR_RATIO = 0.8
 PROMPT = (
     "Transcribe every piece of text in this document photo, including all "
     "handwritten entries, exactly as written. Do not summarize or correct "
