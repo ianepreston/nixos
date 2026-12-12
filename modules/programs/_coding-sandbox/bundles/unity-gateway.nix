@@ -31,8 +31,11 @@ let
       databricks-sdk
       httpx
       mcp
+      opentelemetry-exporter-otlp-proto-http
+      opentelemetry-sdk
       questionary
       tomlkit
+      truststore
       typer
       websockets
     ];
