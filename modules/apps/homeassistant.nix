@@ -133,7 +133,7 @@
           owner = "greghesp";
           repo = "ha-bambulab";
           tag = "v3.0.0";
-          hash = "sha256-yMWlv7sjhi5r7ZRKRF4z71VBDVWridMKDrwlW3U5oC4=";
+          hash = "sha256-TG721ufE56FD8avqAmxz7fT02Wh9duf/WtE9o35K8ms=";
         };
         dependencies = [ hapy.beautifulsoup4 ];
       };
