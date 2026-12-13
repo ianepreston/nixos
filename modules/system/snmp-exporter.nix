@@ -43,10 +43,10 @@
 # leaves them readable YAML rather than a replaceStrings target.
 #
 # One Omada auth (`omada_v3`, authPriv/SHA/AES) covers both switches and
-# APs. AP firmware older than 1.4.3 Build 20260818 doesn't implement
-# AuthPriv and silently downgrades the APs to AuthNoPriv + MD5; on
-# current firmware the APs reject anything weaker than the site setting
-# (`incoming packet is not authentic`, #686).
+# APs. AuthPriv is verified on AP firmware 1.4.3 Build 20260818, where
+# the APs reject anything weaker than the site setting (`incoming packet
+# is not authentic`, #686); it fails on 1.3.x, which silently downgrades
+# the APs to AuthNoPriv + MD5.
 #
 # Listener is loopback-only; VictoriaMetrics scrapes locally via the
 # multi-target relabel pattern in modules/system/victoriametrics.nix.

@@ -1407,8 +1407,8 @@ _: {
               # `system` supplies sysName/sysUpTime so the two APs are
               # distinguishable in a dashboard.
               #
-              # if_mib needs AP firmware 1.4.3 Build 20260818 or later
-              # (#693). A solo walk is 37ms, 463 PDUs, 447 series per
+              # if_mib is verified served by AP firmware 1.4.3 Build
+              # 20260818 (#693). A solo walk is 37ms, 463 PDUs, 447 series per
               # AP — three orders of magnitude off the switches above,
               # so the 10s default scrape_timeout is ample.
               #
