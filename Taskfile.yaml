@@ -183,6 +183,7 @@ tasks:
     cmd: nix-collect-garbage --delete-older-than 7d
   iso:
     desc: Build the installer/recovery ISO
+    # A stale ISO result symlink confuses libvirt.
     cmd: |
       rm -rf result
       nix build --impure .#nixosConfigurations.iso.config.system.build.isoImage && ln -sf result/iso/*.iso latest.iso

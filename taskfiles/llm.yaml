@@ -3,7 +3,7 @@
 # Local LLM discovery, evaluation and model-cache tasks for llama.cpp and
 # Basalt. See docs/runbooks/local-llm.md for engine-specific procedures.
 #
-# Model weights are downloaded by llama-server itself (`-hf`), not by nix,
+# For llama-server, model weights are downloaded with `-hf`, not by Nix,
 # so they accumulate as `myLlamaCpp.models` changes — a 14B at Q4_K_M is
 # ~9 GB a go. Nothing reclaims them automatically: an auto-prune on a
 # timer would delete a model the moment a switch is half-applied, and the

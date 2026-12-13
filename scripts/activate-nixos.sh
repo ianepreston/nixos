@@ -52,10 +52,10 @@
 # ssh:// store, which runs one plain `ssh` per command, so each of those picks
 # up the ControlPath socket from ~/.ssh/config. ssh-ng:// is NOT used there.
 # Whether ssh-ng:// can reuse the master depends on the Nix version and store
-# options: upstream
-# Nix 2.24-2.34 starts its own master on a private `-S` socket (which bypasses
-# a pre-opened one) only when the store's max-connections is above 1; at the
-# default of 1 each store connection is a plain ssh, like ssh://. Either way,
+# options: upstream Nix 2.24-2.34 starts its own master on a private `-S`
+# socket (which bypasses a pre-opened one) only when the store's
+# max-connections is above 1; at the default of 1 each store connection is a
+# plain ssh, like ssh://. Either way,
 # when `ssh -O check` with the same options finds no master, Nix opens a fresh
 # connection and waits for its fixed `-oLocalCommand=echo started` handshake
 # (see the preflight's store probe). The copy leg is given -oControlMaster=no
