@@ -153,7 +153,7 @@
               };
             };
 
-            # Keep 8091: it avoids an 8080 service conflict and preserves the established endpoint.
+            # Keep 8091, not the 8080 default: the endpoint is established, and moving it would be churn for a cosmetic default.
             # Loopback-only: Caddy is the sole client; no firewall hole.
             port = 8091;
             # The GPU has a second job here, and handing VRAM back to
