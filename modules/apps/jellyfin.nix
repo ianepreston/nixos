@@ -11,7 +11,7 @@
 # Auth: shared credentials with authentik via LDAP rather than OIDC.
 # Most jellyfin clients are TVs / native apps that can't do an SSO
 # redirect anyway, so OIDC's only benefit (the web-client redirect)
-# wasn't worth depending on the archived 9p4/jellyfin-plugin-sso.
+# isn't worth depending on the archived 9p4/jellyfin-plugin-sso.
 # `jellyfin/jellyfin-plugin-ldapauth` is officially maintained under
 # the jellyfin org and binds against the authentik LDAP outpost
 # (services.authentik-ldap on loopback :3389). LDAP binds run a
@@ -21,9 +21,8 @@
 # otherwise fail every bind with "no compatible authenticator class
 # found". LDAP is therefore password-only; browser SSO keeps full MFA.
 # This module requests the outpost via `myAuthentik.ldap.enable`; the
-# blueprint creates
-# everything including a pre-stamped outpost token so no UI steps are
-# needed (see goauthentik/authentik#9711). Only manual one-time bit
+# blueprint creates everything including a pre-stamped outpost token so
+# no UI steps are needed (see goauthentik/authentik#9711). Only manual one-time bit
 # is installing the LDAP plugin DLL inside jellyfin and filling its
 # config form — see docs/runbooks/jellyfin.md.
 #
@@ -77,11 +76,9 @@
         "/mnt/content/Movies"
         "/mnt/content/TV"
       ];
-      # doCheck = false: ruff (git-hooks.nix) is the single Python authority.
-      # The program lives in a colocated tracked source file (extracted from an
-      # inline Nix string, following the #697 pattern) so the ruff gate lints
-      # and formats it; writePython3's flake8 pass is dropped to avoid the
-      # ruff-format/flake8 W503 conflict. See modules/apps/llm-metrics.nix.
+      # doCheck = false: ruff (git-hooks.nix) lints the colocated source;
+      # writePython3's flake8 pass conflicts with ruff-format (W503). See
+      # modules/apps/llm-metrics.nix.
       trickplayCleanup = pkgs.writers.writePython3Bin "jellyfin-trickplay-cleanup" {
         doCheck = false;
       } (builtins.readFile ./_jellyfin/trickplay-cleanup.py);
@@ -95,7 +92,7 @@
         units = [ "jellyfin.service" ];
         # `paths` enumerates jellyfin's state subdirs rather than the whole of
         # /var/lib/jellyfin, because metadata/ is excluded from the backup
-        # (#569 — ~11 GB of provider artwork a library scan re-downloads).
+        # (provider artwork a library scan re-downloads; see the exclude below).
         # This is load-bearing, not cosmetic: `_restore-sqlite` restores with
         # `--delete`, which removes anything under an included path that the
         # snapshot lacks, so including the parent would wipe the live artwork
@@ -134,9 +131,8 @@
         enable = true;
         package = pkgsUnstable.jellyfin;
         # Run as the shared server-env user so jellyfin can read media
-        # off the NFS-mounted Synology share at /mnt/content. UIDs are
-        # pinned to match the NAS (server-dev=1029, server-prod=1030,
-        # group servers=65536) so NFS doesn't have to translate.
+        # off the NFS share at /mnt/content; see
+        # docs/agents/app-packaging.md "NFS UID alignment".
         user = hostSpec.serverUser;
         group = hostSpec.serverGroup;
       };
@@ -149,10 +145,10 @@
         user = hostSpec.serverUser;
       };
 
-      # Keep provider-downloaded artwork out of restic — closes #569.
-      # /var/lib/jellyfin/metadata was 11 of the 12 GB of jellyfin state
-      # on amos1 (People 5.3 G of actor headshots, library 4.9 G, Studio
-      # 40 M) and is 100% jpg/png: not a single NFO file lives there.
+      # Keep provider-downloaded artwork out of restic.
+      # /var/lib/jellyfin/metadata is the bulk of jellyfin state on amos1
+      # (~11 of 12 GB, mostly actor headshots) and is all jpg/png: no NFO
+      # file lives there.
       # Movies, TV and Collections all run with SaveLocalMetadata=true,
       # so their NFO *and* any manually-overridden artwork are written
       # next to the media on /mnt/content rather than here; only the

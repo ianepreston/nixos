@@ -1,6 +1,6 @@
 # Valheim dedicated server (ghcr.io/community-valheim-tools/valheim-server
-# container, formerly lloesche/valheim-server). Gameplay is UDP and there is no
-# web UI to put behind Caddy/Authentik.
+# container). Gameplay is UDP and there is no web UI to put behind
+# Caddy/Authentik.
 #
 # This file is the module contract: the `myValheim` option surface, the per-app
 # secrets, the container declaration, the host firewall rule, and the module
@@ -17,15 +17,11 @@
 #   _valheim/player-notify.nix  player-presence notifier + roster. Merged only
 #                               when `playerNotify` is set.
 #
-# The full operational narrative — the crossplay backend mechanics, the PlayFab
-# join-code failure modes and incident history, the peer-relay stall analysis,
-# the memory/RESTART_CRON evidence, the GetPublicIP log runaway, and the mods
-# notes — lives in `_valheim/README.md`. Option and alert-rule descriptions
-# that say "at the top of this file" or "modules/apps/valheim.nix" mean the
-# sections summarised below and, for the detail, that runbook. Every
-# environment variable the image accepts — default, values, and what this
-# module does with it — is tabulated in its "Full environment-variable
-# reference" section (#793).
+# The operational runbook — crossplay mechanics, PlayFab join-code failure
+# modes, peer-relay stalls, the memory/RESTART_CRON evidence, the GetPublicIP
+# log runaway, mods, and a table of every environment variable the image
+# accepts — is `_valheim/README.md`. Option descriptions that say "at the top
+# of this file" mean the sections summarised below.
 #
 # ## Two instances
 #
@@ -52,10 +48,10 @@
 # A PlayFab join code resolves to a network endpoint, not a server identity,
 # and this container runs `--network=host`. Two hosts behind one NAT on the
 # same game port register the identical `<public-ip>:<port>` and silently
-# answer each other's codes (the 2026-09-11 incident). That holds whichever
-# backend each runs — a Steam-backend server registers a PlayFab lobby too
-# (2026-09-21) — so every concurrently running host behind a public IP needs
-# its own `gamePort`. Full account in `_valheim/README.md`.
+# answer each other's codes. That holds whichever backend each runs — a
+# Steam-backend server registers a PlayFab lobby too — so every concurrently
+# running host behind a public IP needs its own `gamePort`. Full account in
+# `_valheim/README.md`.
 #
 # ## Mods and dev experiments (BepInEx, server arguments)
 #
@@ -65,10 +61,9 @@
 # /config/bepinex before every container start. `worldModifiers` sets the
 # difficulty preset and modifiers, validated at eval time; `serverArgs`
 # passes any other verified game argument. hpp-1 declares its experiments
-# in its host file; amos1 runs only FiresGhettoNetworking (#671). Dev runs
-# the same crossplay backend as prod, so a mod that misbehaves on PlayFab
-# shows it there — but under a handful of peers, not prod's load. See
-# "Mods and dev experiments" in `_valheim/README.md` (#772).
+# in its host file. Dev runs the same crossplay backend as prod, so a mod
+# that misbehaves on PlayFab shows it there — but under a handful of peers,
+# not prod's load. See "Mods and dev experiments" in `_valheim/README.md`.
 #
 #   _valheim/bepinex-plugins.nix     pinned plugin packages + their layout.
 #   _valheim/bepinex-materialize.sh  the pre-start installer.
@@ -87,23 +82,16 @@ _: {
       # Bump to reseed. WORLD_NAME is the basename of the world's .db/.fwl in
       # /config/worlds_local; the image generates a fresh map whenever that
       # basename has no save behind it. So incrementing this starts a brand
-      # new world on next container start — which is the intended mechanism
-      # for wiping and re-rolling. g2 is the 1.0 / Deep North reseed: the
-      # final biome only generates in terrain a world has never streamed in,
-      # so carrying g1 forward would leave the new content stranded behind
-      # already-explored map.
+      # new world on next container start — the intended mechanism for
+      # wiping and re-rolling. New biomes from a game update only generate in
+      # terrain a world has never streamed in, which is the usual reason to
+      # bump.
       #
-      # This is deliberately one value rather than a hostSpec option: a
-      # reseed is a "start over" decision, and a per-host knob would just
-      # be numbers to keep in sync. So a bump reseeds both hosts' worlds,
-      # which is fine — the hostName prefix keeps them distinct saves, and
-      # dev's is scratch. What made that hurt in 2026-09-11 was not two
-      # worlds but two *reachable-by-accident* worlds: both hosts shared
-      # one PlayFab endpoint and one Discord channel, so players followed
-      # a dev join code into the dev copy and lost three days of building
-      # there. Distinct game ports and a dev-only join-code channel remove
-      # both accidents, so a double reseed costs nothing. See "Endpoint
-      # exclusivity" in the header.
+      # Deliberately one value rather than a hostSpec option: a reseed is a
+      # "start over" decision, so a bump reseeds both hosts' worlds. The
+      # hostName prefix keeps them distinct saves and dev's is scratch; what
+      # keeps players out of the dev copy is "Endpoint exclusivity" in the
+      # header, not separate generations.
       #
       # The old world's files are *not* deleted — they stay in
       # /var/lib/containers/valheim/config/worlds_local (and in restic) under
@@ -555,8 +543,7 @@ _: {
               # `optionalAttrs` rather than declaring all three unconditionally.
               # A secret with no consumer is still decrypted to /run on every
               # activation, and its `restartUnits` would name a unit that does
-              # not exist on that host — pointless at best. Verified on hpp-1:
-              # /run/secrets/valheim/ holds server_password alone.
+              # not exist on that host.
               #
               # Both webhook keys are present in every host's sops file
               # regardless of the toggles, so flipping one back on needs no
@@ -572,11 +559,9 @@ _: {
                 # alertmanager's `discord/alerts_webhook`) this merges with
                 # that key's other declaration.
                 #
-                # Consumed directly (the notifier reads the path in its script)
-                # rather than through a template, so the restart trigger has to
-                # live on the secret — there's no template to bind it to. See
-                # docs/agents/app-state.md "restartUnits goes on the template, not the secret",
-                # direct-consumption exception.
+                # Read by path in the notifier's script, not through a
+                # template, so `restartUnits` lives on the secret (the
+                # direct-consumption exception in docs/agents/app-state.md).
                 ${cfg.joincodeWebhookSecret} = {
                   inherit (hostSpec) sopsFile;
                   # Only the follower, deliberately. valheim-joincode-watchdog
@@ -589,28 +574,19 @@ _: {
                 };
               }
               // lib.optionalAttrs cfg.playerNotify {
-                # Deliberately a second key rather than reusing
-                # `discord_webhook`, even though both currently hold the same
-                # URL. Join codes and player join/leave are different feeds with
-                # different volumes — the join code fires a handful of times a
-                # day, player traffic fires on every session — so they want to be
-                # separately routable to different channels. Splitting the key now
-                # means repointing this feed is a `task secrets:edit:<host>` away
-                # instead of a module change. Same direct-consumption exception as
-                # above: read by path in the notifier's script, so `restartUnits`
-                # lives on the secret.
+                # A second key rather than reusing `discord_webhook`, even if
+                # both hold the same URL: join codes and player join/leave are
+                # different feeds, so each can be repointed with
+                # `task secrets:edit:<host>` alone. Same direct-consumption
+                # exception as above.
                 "valheim/player_webhook" = {
                   inherit (hostSpec) sopsFile;
                   restartUnits = [ "valheim-player-notify.service" ];
                 };
               };
 
-              # restartUnits lives on the template (not the secret): the container
-              # consumes the rendered template via environmentFiles, and sops-nix
-              # writes secrets and re-renders templates in separate phases. Binding
-              # the restart to the template guarantees it fires after the re-render
-              # flushes the rotated credential. See docs/agents/app-state.md "restartUnits goes on
-              # the template, not the secret".
+              # restartUnits on the template, not the secret — see
+              # docs/agents/app-state.md.
               templates."valheim.env" = {
                 content = ''
                   SERVER_PASS=${config.sops.placeholder."valheim/server_password"}
@@ -635,21 +611,14 @@ _: {
             # Inbound game ports — only on a Steam-backend host.
             #
             # Under crossplay the client cannot connect by LAN or loopback
-            # address at all (verified on amos1: joining by IP stopped working
-            # the moment CROSSPLAY=true landed, while the join code works), and
-            # outbound relay traffic to PlayFab needs no inbound rule. So on a
-            # crossplay host nothing can reach these ports by design and
-            # opening them is exposure that buys nothing — hence the gate
-            # rather than an unconditional block.
+            # address at all, and outbound relay traffic to PlayFab needs no
+            # inbound rule, so opening these ports would be exposure that buys
+            # nothing.
             #
             # `gamePort` is the game port and `gamePort + 1` its query port.
-            # The gate is on the backend, the range on the port option — a
-            # host's port does not change when it switches backend. Upstream
-            # documents three ports and the image's own compose files open all
-            # three, but the third is the PlayFab one, so a Steam-backend
-            # server never binds it — verified with `ss -ulnp` on hpp-1, where
-            # valheim_server.x86_64 held 2456 and 2457 only. Opening exactly
-            # what is bound rather than copying upstream's range.
+            # Upstream documents a third port and its compose files open it,
+            # but that one is PlayFab's and a Steam-backend server never binds
+            # it (checked with `ss -ulnp`), so only the bound pair is opened.
             #
             # Deliberately not interface-scoped. The audience is LAN clients
             # and tailnet clients, and the latter arrive over behemoth's subnet
@@ -664,23 +633,8 @@ _: {
             ];
 
             virtualisation.oci-containers.containers.valheim = {
-              # `ghcr.io/community-valheim-tools/valheim-server` is the canonical
-              # image. The project was formerly lloesche/valheim-server-docker (the
-              # GitHub repo now redirects to the community org) and it still mirrors
-              # builds to the old Docker Hub name, but that image self-describes as
-              # a "Legacy container image mirror" and the README only promises
-              # drop-in compatibility "for the moment" — so track the real one.
-              #
-              # This was a same-revision cutover, not a version bump: Docker Hub
-              # `lloesche/valheim-server:latest` and GHCR `1.2.0`/`latest` both carry
-              # org.opencontainers.image.revision=a134fb4dc7a850eec5b3ba7f0bc89bce434f0348.
-              # The digest differs purely because each registry serves its own
-              # manifest index; it is not different content.
-              #
-              # GHCR also publishes real semver tags (1.0.0, 1.1.0, 1.2.0), which the
-              # old Docker Hub mirror did not — hence the `<version>@sha256:` pin
-              # used everywhere else in this repo, rather than the digest-of-`latest`
-              # pin this line used to carry.
+              # The GHCR image is canonical; Docker Hub `lloesche/valheim-server`
+              # is only a legacy mirror with no semver tags, so don't switch to it.
               #
               # Tolerable that updates land as soon as Renovate sees them: the
               # container self-updates the game on its own UPDATE_CRON anyway, so
@@ -707,8 +661,8 @@ _: {
                 # combination that still lets a console player in.
                 #
                 # It does *not* suppress the game's public-IP lookup, so it is
-                # not a mitigation for the GetPublicIP logging loop — see that
-                # section in the header (#590).
+                # not a mitigation for the GetPublicIP logging loop (README
+                # "GetPublicIP log-rate runaway").
                 SERVER_PUBLIC = "false";
                 # Switch the networking backend from Steam to PlayFab so
                 # non-Steam clients can join and traffic is relayed rather
@@ -721,28 +675,24 @@ _: {
 
                 # Weekly rather than upstream's daily default — every restart
                 # rotates the join code, and the metrics say the daily clean
-                # slate was insurance against a leak that isn't there. Full
-                # evidence in the "Phase 1" section at the top of this file
-                # (#458).
+                # slate was insurance against a leak that isn't there. Evidence
+                # in README "Restart cadence vs. the join code".
                 #
                 # This is the container's own crontab, not a systemd calendar
                 # spec, and it runs in host local time: the oci-containers
                 # wrapper in modules/system/oci-containers.nix sets
                 # `TZ = config.time.timeZone` on every container. So Mondays
-                # 05:10 America/Edmonton, same wall-clock slot the daily
-                # bounce used.
+                # 05:10 America/Edmonton.
                 #
                 # `RESTART_IF_IDLE` (default true) skips rather than defers,
                 # so a restart that lands on a populated server is lost until
-                # the next occurrence — 14 days, not 48 hours as under the
-                # daily cron. That is acceptable precisely because the RSS
-                # data says nothing depends on the bounce happening; if it
-                # ever does, that is a reason to reconsider the slot, not to
-                # go back to daily.
+                # the next occurrence, 14 days after the last restart. That is
+                # acceptable because the RSS data says nothing depends on the
+                # bounce happening.
                 RESTART_CRON = "10 5 * * 1";
 
-                # Drop the three stack-frame lines of the GetPublicIP wedge (see
-                # that section at the top of this file). The loop emits five lines
+                # Drop the three stack-frame lines of the GetPublicIP wedge (README
+                # "GetPublicIP log-rate runaway"). The loop emits five lines
                 # per iteration; these three are pure noise, carrying no
                 # incremental information after the first occurrence, so this cuts
                 # the flood by 60% without losing a single diagnostic.
@@ -750,8 +700,7 @@ _: {
                 # The two informative lines are kept on purpose, because the flood
                 # is also the detector: `JournalLogRateHigh` fires on journald
                 # event rate, so filtering all five would make the wedge silent and
-                # nothing else would notice it (that is exactly the gap #590 was
-                # opened about). The ~160/s that survives still clears the 50/s
+                # nothing else would notice it. The ~160/s that survives still clears the 50/s
                 # threshold comfortably, so detection is unchanged while the burn
                 # rate drops 2.5x. Filtering the remaining
                 # "Could not extract valid IP address" line would take this to 80%
@@ -775,18 +724,16 @@ _: {
                 # "Mods" section at the top of this file.
                 #
                 # Set only when true, rather than always emitting
-                # `BEPINEX = "false"`. The image's own default is off, so the
-                # two are equivalent to the container — but the var is part of
+                # `BEPINEX = "false"` (the image's default). The var is part of
                 # the generated unit, so emitting it unconditionally would
-                # rewrite podman-valheim.service on amos1, which runs
-                # without it, and bounce it for no behavioural reason —
-                # rotating the join code out from under every player
-                # holding one.
+                # rewrite podman-valheim.service on a host without BepInEx and
+                # bounce it for no behavioural reason — rotating the join code
+                # out from under every player holding one.
                 BEPINEX = "true";
               }
               // lib.optionalAttrs (serverArgv != [ ]) {
                 # Same reasoning as BEPINEX: absent rather than empty when
-                # unset, so amos1's unit does not change. The assertion
+                # unset, so a host that sets nothing keeps its unit. The assertion
                 # above and the `worldModifiers` enums guarantee the
                 # space-join round-trips through the image's unquoted
                 # expansion token for token.

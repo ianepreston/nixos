@@ -35,11 +35,10 @@ in
       myAuthentik.forwardAuthApps.lidarr = {
         port = 8686;
         displayName = "Lidarr";
-        # Unlike the other arrs (Infrastructure — admin tooling Ian
-        # alone drives), the music library is Taylor's: she picks what
-        # gets grabbed. `Home` is the existing household group (Ian +
-        # Taylor, same binding Home Assistant uses), so no new group is
-        # needed to give her access.
+        # Unlike the other arrs (Infrastructure — admin tooling), the
+        # music library is driven by another household member. `Home` is
+        # the existing household group (same binding Home Assistant uses),
+        # so no new group is needed to give them access.
         authentikGroup = "Home";
         # Skip forward_auth for the REST API, healthcheck, and iCal feeds
         # so non-browser clients (mobile apps, calendar subscribers) can
@@ -82,8 +81,6 @@ in
       };
 
       systemd = {
-        # World-readable music sweep.
-        #
         # Lidarr doesn't just transfer a grab into place — it rewrites
         # every track on import (cover-art embed / tag write), and that
         # rewrite goes through a temp file created at mode 0600, which

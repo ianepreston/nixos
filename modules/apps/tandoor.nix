@@ -27,18 +27,17 @@
 #
 # Departures from the module defaults, all via `extraConfig`:
 #
-#   * GUNICORN_MEDIA — the upstream container fronted gunicorn with an
-#     nginx that served /media directly; the nix unit is bare gunicorn,
-#     and Django only routes /media/ when GUNICORN_MEDIA is set (see
-#     recipes/urls.py:43). Without it every recipe image 404s. Static
+#   * GUNICORN_MEDIA — the nix unit is bare gunicorn (no nginx serving
+#     /media as in upstream's container), and Django only routes /media/
+#     when GUNICORN_MEDIA is set (see recipes/urls.py:43). Without it every recipe image 404s. Static
 #     assets need no equivalent: collectstatic runs at build time and
 #     whitenoise serves $out/lib/tandoor-recipes/staticfiles. Serving
 #     /media from caddy instead is not an option: the unit's UMask=0066
 #     means uploads land 0600 tandoor_recipes, which only the app itself
 #     can read.
 #   * GUNICORN_CMD_ARGS — the module sets only `--bind`, which leaves
-#     gunicorn on its default of one sync worker. The container ran 3
-#     workers x 2 threads (boot.sh), and with GUNICORN_MEDIA every
+#     gunicorn on its default of one sync worker. Upstream's container
+#     runs 3 workers x 2 threads (boot.sh), and with GUNICORN_MEDIA every
 #     thumbnail is also a request through that pool, so a single worker
 #     serializes a recipe list page. Overriding the var wholesale means
 #     `address`/`port` below no longer reach gunicorn on their own —
@@ -52,11 +51,10 @@
 #   * ALLOWED_HOSTS — defaults to `cfg.address`, which would reject the
 #     caddy vhost.
 #
-# Postgres stays on the existing `tandoor` role/db over TCP + a sops
-# password (myPostgresApp). The module's `database.createLocally` path
-# would rename role and db to `tandoor_recipes` — destructive, and it
-# buys only the loss of a password we already manage. Same call as
-# paperless-ngx.
+# Postgres uses the `tandoor` role/db over TCP + a sops password
+# (myPostgresApp). Don't switch to the module's `database.createLocally`:
+# it would rename role and db to `tandoor_recipes` — destructive on an
+# existing host. Same call as paperless-ngx.
 #
 # ## AI features, pointed at the fleet's own llama-server (#525)
 #
@@ -97,7 +95,7 @@
 # gunicorn on the `gthread` worker (config.py:107 promotes `sync` when
 # threads > 1), whose accept loop keeps notifying the arbiter from outside
 # the request threads — so the 30 s `timeout` is an idle check, not a
-# request deadline. A single sync worker would have been one.
+# request deadline (it would be one on a single sync worker).
 #
 # Those threads do cost something, in one place worth knowing about.
 # Tandoor installs its usage-logging callback by assigning the *global*
@@ -245,7 +243,7 @@ _: {
           MEDIA_ROOT = mediaRoot;
           ALLOWED_HOSTS = tandoorHost;
 
-          # Reuse the existing tandoor role/db over TCP; see header.
+          # tandoor role/db over TCP; see header.
           DB_ENGINE = "django.db.backends.postgresql";
           POSTGRES_HOST = "127.0.0.1";
           POSTGRES_PORT = "5432";

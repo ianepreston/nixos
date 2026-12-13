@@ -2,8 +2,8 @@ version: 1
 metadata:
   name: komga
 entries:
-  # As of authentik 2025.10 the default email scope mapping returns
-  # email_verified: false (security change, goauthentik/authentik#16205).
+  # authentik's default email scope mapping returns email_verified: false
+  # (since 2025.10, goauthentik/authentik#16205).
   # Komga rejects OIDC logins whose email_verified claim isn't true
   # (gotson/komga#1054), so use a custom email scope that hardcodes true.
   # Safe here because all authentik users are admin-provisioned.
@@ -36,13 +36,12 @@ entries:
         - !KeyOf scope-komga-email
         - !Find [authentik_providers_oauth2.scopemapping, [managed, "goauthentik.io/providers/oauth2/scope-profile"]]
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
-      # authentik 2026.x added OAuth2Provider.grant_types (ArrayField,
-      # default=[]). The authorize view rejects any flow whose grant isn't
-      # listed ("Invalid grant_type for provider" -> request malformed), so a
-      # provider created fresh on 2026.x from a blueprint that omits this is
-      # unusable. Providers created under older authentik were back-filled by
-      # the migration, which is why this only bit on a freshly-provisioned host
-      # (amos1) and not one carried over from an earlier version (hpp-1).
+      # authentik 2026.x OAuth2Provider.grant_types (ArrayField, default=[]):
+      # the authorize view rejects any flow whose grant isn't listed ("Invalid
+      # grant_type for provider" -> request malformed), so a provider created
+      # from a blueprint that omits it is unusable. Providers that predate
+      # 2026.x were back-filled by the upgrade migration, so the omission
+      # only shows on a freshly provisioned host. Every OIDC blueprint sets it.
       grant_types:
         - authorization_code
         - refresh_token

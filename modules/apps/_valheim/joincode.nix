@@ -1,10 +1,6 @@
 # Valheim crossplay join-code notifier and watchdog (and the watchdog's timer).
-# Crossplay-only: ../valheim.nix guards this fragment with
-# `mkIf cfg.crossplay`, so a Steam-backend host renders none of it.
-#
-# Extracted from ../valheim.nix; returns a NixOS config fragment. Operational
-# narrative and incident history live in ./README.md; inline references to "the
-# top of this file" mean that runbook.
+# ../valheim.nix merges this fragment only under `crossplay`. Runbook:
+# ./README.md.
 {
   pkgs,
   config,
@@ -67,23 +63,17 @@ in
     # a window in which a code is in neither pass and is never
     # announced.
     #
-    # Dedupe state lives in RuntimeDirectory (/run), not /var/lib, on
-    # purpose: a reboot restarts the server and therefore rotates the
-    # code, so losing the marker exactly when it stops being true is
-    # the correct behaviour — and it keeps this out of the
-    # preservation/restic bookkeeping in server-apps.nix entirely.
+    # Dedupe state lives in RuntimeDirectory (/run), not /var/lib: a
+    # reboot restarts the server and rotates the code, so losing the
+    # marker then is correct, and it keeps this out of the
+    # preservation/restic bookkeeping.
     #
-    # That rationale holds for reboots and is why it is still /run,
-    # but it is not the whole rule any more. A *container* restart
-    # also re-registers, and PlayFab will hand back the same digits
-    # off the deterministic custom ID — so "restarted" and "rotated"
-    # are not the same event, and the marker can outlive the code's
-    # validity without outliving its value. #683 is exactly that
-    # case: recovering from an unconfirmed code re-registered the
-    # identical number and the marker swallowed the announcement
-    # that it worked again. `handle_active` below drops the marker
-    # when the watchdog has flagged the episode, so liveness gets
-    # announced even when the digits do not change (#683).
+    # A *container* restart also re-registers, and PlayFab can hand
+    # back the same digits (a code resolves to the endpoint), so the
+    # marker can outlive the code's validity without outliving its
+    # value. `handle_active` below drops the marker when the watchdog
+    # has flagged the episode, so liveness gets announced even when
+    # the digits do not change.
     valheim-joincode-notify = {
       description = "Post the Valheim crossplay join code to Discord when it changes";
       # The sops edge is load-bearing, not decorative: without it this
@@ -154,40 +144,24 @@ in
           # in the process cmdline. A failed POST must not kill the
           # watcher — log it and keep following the journal.
           #
-          # `--max-time` is what extends that to a *hung* POST
-          # (#705). curl bounds only the connect phase by default
-          # (CURLOPT_CONNECTTIMEOUT 300s); CURLOPT_TIMEOUT is 0,
-          # "never times out during transfer", so a peer that
-          # completes the handshake and then stops answering is
-          # waited on forever. This call runs inside the
-          # single-threaded `dispatch` read-loop, so that stalls all
-          # journal routing: `pending` stops being written and stops
-          # being cleared. Either announcements go silent with no
-          # alert (#683 by another route), or a code stays pending
-          # while the watchdog restarts the container every 15
-          # minutes (#701) — and #704's is-active guard does not
-          # catch it, because a unit blocked in `recv` still reports
-          # active.
+          # `--max-time` bounds a *hung* POST: curl's default transfer
+          # timeout is infinite, and this runs inside the
+          # single-threaded `dispatch` read-loop, so a hang stalls all
+          # journal routing — `pending` stops being written and
+          # cleared, and the watchdog's is-active guard cannot see it
+          # because a unit blocked in `recv` still reports active.
           #
-          # Bare `--max-time`, not server-backups.nix's
-          # `-m 10 --retry 5`: `--retry` re-runs the whole request
-          # after each timeout, so `-m` bounds one attempt rather
-          # than the call. Fine for a backup oneshot, wrong for a
-          # follow loop where every later event pays the latency.
+          # Bare `--max-time`, not `-m 10 --retry 5`: `--retry` re-runs
+          # the request after each timeout, so `-m` would bound one
+          # attempt rather than the call, and every later event in the
+          # loop pays the latency.
           #
-          # Accepted cost of going bare: a timed-out POST is not
-          # retried inline, and `handle_active` has already cleared
-          # `pending`, so the watchdog cannot cover it either. The
-          # announcement is delayed, not lost — the marker is only
-          # written on success, so the next `is active` line posts
-          # it. That line recurs on ordinary lobby re-registration,
-          # not just on a restart: 27 of them in 30 days on amos1,
-          # two of them days apart on an unrestarted container. A
-          # `--retry 2 --retry-max-time 45` variant would close the
-          # gap at 48s of blocked loop (measured) instead of 15s;
-          # rejected because the window needs a stall that both
-          # exceeds 15s and then ends, and no POST has failed at
-          # all in 30 days.
+          # Accepted cost: a timed-out POST is not retried inline, and
+          # `handle_active` has already cleared `pending`, so the
+          # watchdog cannot cover it either. The announcement is
+          # delayed, not lost — the marker is only written on success,
+          # and the `is active` line recurs on ordinary lobby
+          # re-registration, which posts it.
           if printf 'url = "%s"\n' "$webhook" \
             | ${pkgs.curl}/bin/curl -fsS --max-time 15 -K - \
                 -X POST -H 'Content-Type: application/json' -d "$payload"; then
@@ -199,27 +173,23 @@ in
         }
 
         # A registration, i.e. a code the server has *offered*. Not
-        # announced — that is still the `is active` line's job, and
-        # #661 is what happens when this line is trusted instead.
-        # Recorded so that a confirmation which never arrives becomes
-        # observable: valheim-joincode-watchdog alerts on the age of
-        # this file and valheim-metrics publishes it as a gauge.
+        # announced — only the `is active` line is trustworthy (see
+        # Pass 1). Recorded so that a confirmation which never arrives
+        # becomes observable: valheim-joincode-watchdog alerts on the
+        # age of this file and valheim-metrics publishes it as a gauge.
         #
         # An unchanged code already pending keeps its original
         # timestamp. The server re-logs `registered with` on every
-        # lobby re-registration (3 times on 2026-09-12 alone), and
-        # rewriting the epoch each time would walk the deadline
-        # forward forever and the watchdog would never fire. Same
-        # code with no confirmation in between is one unconfirmed
-        # episode, not a new one.
+        # lobby re-registration, and rewriting the epoch each time
+        # would walk the deadline forward forever and the watchdog
+        # would never fire.
         handle_reg() {
           code="$1"
           when="$2"
           # `pcode` is pre-set because this script runs under
           # `set -u`: a torn or empty pending file makes `read`
           # return non-zero having assigned nothing, and an unbound
-          # expansion below would take the whole unit down. Same
-          # class of foot-gun as #640, different trigger.
+          # expansion below would take the whole unit down.
           pcode=
           if [ -f "$pending" ]; then
             read -r pcode _rest < "$pending" || true
@@ -229,26 +199,20 @@ in
           fi
           # Reaching here means a *different* code is now pending,
           # which is a new episode: drop the watchdog's
-          # already-announced flag so this one can be announced on
-          # its own merits. Without this, a restart that re-registers
-          # under a fresh number and fails again inherits the old
-          # flag and goes unreported.
+          # already-announced flag so this one gets announced.
+          # Without this, a restart that re-registers under a fresh
+          # number and fails again inherits the old flag and goes
+          # unreported.
           #
-          # `retried` deliberately does *not* go with it, though it
-          # is tempting: a new code looks like a new episode, so
-          # restarting its clock looks right. It is the one thing
-          # that must not happen here. `retried` is the only pacing
-          # the watchdog's restart loop has, and this branch is
-          # reachable *from that loop* — a probe whose
-          # re-registration comes back with different digits (#661
-          # saw PlayFab mint two codes seconds apart). Clearing it
-          # there would drop the spacing to grace + one tick and
-          # bounce the container every ~3 minutes, which is exactly
-          # what joincodeRetryInterval and ValheimServerRestartLoop
-          # exist to prevent. Spacing means "when did I last
-          # restart", and nothing a restart can itself cause may
-          # reset it; the episode genuinely ending is
-          # handle_active's job, and it clears `retried` there.
+          # Don't clear `retried` here, tempting as it is. It is the
+          # only pacing the watchdog's restart loop has, and this
+          # branch is reachable *from that loop* — a probe whose
+          # re-registration comes back with different digits (PlayFab
+          # can mint two codes seconds apart). Clearing it would drop
+          # the spacing to grace + one tick and bounce the container
+          # every ~3 minutes, which joincodeRetryInterval and
+          # ValheimServerRestartLoop exist to prevent. Only
+          # handle_active, when the episode genuinely ends, clears it.
           rm -f "$alerted"
           printf '%s %s\n' "$code" "$when" > "$pending"
         }
@@ -256,22 +220,15 @@ in
         # A confirmation. Clears the pending registration, then
         # announces under the usual dedupe.
         #
-        # The `alerted` branch is the one non-obvious part. A
-        # container restart does not necessarily rotate the code:
-        # PlayFab hands back the same digits via the deterministic
-        # custom ID, which is exactly what happened recovering from
-        # #683 — the fix-restart re-registered 496995 and the marker
-        # suppressed the announcement as "already announced". By the
-        # dedupe rule that is correct; in context it is wrong, because
-        # what changed was whether the code *resolves*, not what it
-        # is. So when the watchdog has told the channel this code is
-        # broken, drop the marker and let the confirmation through:
+        # The `alerted` branch: a container restart can re-register
+        # the same digits, which the dedupe would suppress as "already
+        # announced". When the watchdog has told the channel this code
+        # is broken, drop the marker and let the confirmation through:
         # the news is liveness, not novelty.
         #
-        # Deliberately *not* dropping the marker on every `reg`. That
-        # would re-announce on each ordinary lobby re-registration —
-        # 1-3 unchanged-code messages a day, which is the stale-burst
-        # the dedupe exists to prevent.
+        # Don't drop the marker on every `reg` instead: that would
+        # re-announce on each ordinary lobby re-registration — the
+        # stale burst the dedupe exists to prevent.
         handle_active() {
           code="$1"
           # `retried` clears with `pending`: the episode is over, so
@@ -304,85 +261,42 @@ in
         # `--show-cursor` appends a `-- cursor: <id>` line after the
         # last entry, which is what -n 1 is here to produce cheaply.
         #
-        # `|| true` because NixOS generates this script with `set -e`
-        # in the wrapper, so with pipefail any stage of this pipeline
-        # exiting non-zero aborts the whole unit. See the longer note
-        # on the replay guard in valheim-player-notify below (#640).
-        # An empty cursor is already handled: it selects the
-        # follow-from-now branch further down.
-        #
-        # No stage here is currently known to exit non-zero at
-        # runtime. An earlier version of this comment blamed
-        # journalctl "legitimately exiting 1 when the container has
-        # logged nothing this boot yet"; that was never measured and
-        # is wrong — journalctl exits 0 for a unit with no entries,
-        # for an unknown unit, and when it cannot read the journal,
-        # and reaches 1 only on malformed arguments, which is a
-        # build-time bug rather than a runtime state. The real #640
-        # culprit was grep, in the backlog pass below. So treat this
-        # as deliberate insurance for a future edit that reintroduces
-        # a filter which does exit non-zero on no-match, not as a
-        # guard against something live.
+        # `|| true` because NixOS generates this script with `set -e`,
+        # so with pipefail any stage exiting non-zero aborts the unit.
+        # No stage here currently does (journalctl exits 0 for a unit
+        # with no entries); it is insurance for a future filter that
+        # exits non-zero on no-match, as grep does. An empty cursor
+        # selects the follow-from-now branch further down.
         cursor="$("$journalctl" -u podman-valheim.service -b -n 1 -o cat --show-cursor 2>/dev/null \
           | "$sed" -n 's/^-- cursor: //p')" || true
 
         # Pass 1 — backlog. The pattern matches the *authoritative*
-        # line, which is
+        # line,
         #
         #   Session "<name>" with join code <N> and IP <ip>:<port> is active with <n> player(s)
         #
-        # and not the `registered with join code <N>` line this used
-        # to key on. That one reports the code the server *offered* at
-        # re-registration, which PlayFab is free to reject and
-        # replace. On 2026-09-18 it did: re-registration echoed
-        # 496995, PlayFab minted 809934 and then 555295 a second
-        # later, the session went live on 555295 — and this watcher
-        # announced 496995, which no remote player could resolve
-        # (#661). Nothing in the unit's own output looked wrong,
-        # because the stale code matched the dedupe marker from that
-        # morning and was skipped as "already announced".
+        # not `registered with join code <N>`, which reports the code
+        # the server *offered* — PlayFab is free to reject and replace
+        # it, and announcing it posts a code nobody can resolve. The
+        # `is active` line cannot name a dead code: the server emits
+        # it only after its own `Retry join-code check` countdown
+        # confirms the code resolves. It is also the line the runbook
+        # tells an operator to grep by hand.
         #
-        # The `is active` line cannot name a dead code: the server
-        # emits it only after its own `Retry join-code check`
-        # countdown confirms the code resolves. It is also the line
-        # the header comment tells an operator to grep by hand, so
-        # watcher and runbook now agree rather than disagreeing
-        # silently.
+        # It can, however, fail to appear at all. Hence the `reg`
+        # shape below: not to announce from, but to know that a
+        # confirmation is *owed*, so its absence becomes something the
+        # watchdog can act on.
         #
-        # It can, however, fail to appear at all — the corollary
-        # #661 did not have to think about and #683 is. A line that
-        # cannot lie is still no use when it is never written, and
-        # keying on it alone made silence carry two meanings. Hence
-        # the `reg` shape below: not to announce from (that is still
-        # forbidden), but to know that a confirmation is *owed*, so
-        # its absence becomes a fact the watchdog can act on rather
-        # than the absence of a fact.
+        # Don't also match `Created new join code <N>`: it fires ~3s
+        # earlier but names every candidate, including ones that go on
+        # to fail the retry check.
         #
-        # Deliberately *not* also matching `Created new join code
-        # <N>`. It fires ~3s earlier, but it names every candidate
-        # including ones that go on to fail the retry check — 809934
-        # above is exactly such a code.
+        # `sed -n` capture rather than a positional read: the IP field
+        # makes the match variable-length. Only the newest match is
+        # dispatched; earlier ones in this boot are already stale.
+        # `|| true` as for the cursor above.
         #
-        # `sed -n` capture rather than `grep -oE` plus a positional
-        # read: the IP field makes the match variable-length, so
-        # counting whitespace fields no longer finds the code. Only
-        # the newest match is announced; earlier ones in this boot are
-        # already stale.
-        #
-        # `|| true` for the same reason as the cursor above: under
-        # pipefail + the wrapper's `set -e`, a non-zero exit in this
-        # pipeline kills the unit — which is what 4 failed starts on
-        # 2026-09-15 were, clearing only once a code appeared at
-        # 05:19:59 (#640).
-        #
-        # That was `grep` exiting 1 on no-match, and this pass no
-        # longer runs grep: `sed -n ...p` exits 0 whether or not it
-        # printed. The guard is therefore no longer load-bearing, and
-        # is kept only so that swapping the filter back to something
-        # grep-like cannot silently re-arm #640. "No code yet" is
-        # exactly what the empty branch below is written to handle,
-        # and it is reached via sed's empty output, not via this
-        # guard.
         # `-o short-unix` rather than `-o cat` for this pass only.
         # The backlog can end on an *unconfirmed* registration, and
         # seeding the watchdog's deadline from it needs that line's
@@ -392,13 +306,13 @@ in
         # where the line has just arrived and now is its timestamp.
         #
         # Both sed programs stay anchored on `.*` prefixes, so the
-        # added `<epoch>.<usec> <host> <unit>:` prefix changes
-        # nothing about what they match. The two shapes cannot
-        # collide: the confirmation reads `" with join code"` and the
-        # registration `"registered with join code"`, and only the
-        # former carries `and IP … is active`. The image's third
-        # shape (`New session server … that has join code ,` — note
-        # the empty code) matches neither.
+        # `<epoch>.<usec> <host> <unit>:` prefix changes nothing about
+        # what they match. The two shapes cannot collide: the
+        # confirmation reads `" with join code"` and the registration
+        # `"registered with join code"`, and only the former carries
+        # `and IP … is active`. The image's third shape (`New session
+        # server … that has join code ,` — note the empty code)
+        # matches neither.
         backlog="$("$journalctl" -u podman-valheim.service -b --lines=all -o short-unix 2>/dev/null \
           | "$sed" -n -E \
               -e 's/^([0-9]+)\.[0-9]+ .*with join code ([0-9]+) and IP .* is active.*/active \2 \1/p' \
@@ -407,7 +321,7 @@ in
         if [ -n "$backlog" ]; then
           # Only the newest event matters. If that is a confirmation,
           # announce it; if it is a registration with no confirmation
-          # after it, this boot is *currently* in the #683 state and
+          # after it, this boot currently has an unconfirmed code and
           # the watchdog takes it from the pending file. Any earlier
           # code in the backlog is stale either way.
           printf '%s\n' "$backlog" | dispatch
@@ -427,15 +341,12 @@ in
           set -- -b -f --lines=0
         fi
 
-        # `-u` is what keeps this streaming: sed otherwise block-
-        # buffers into a pipe and the announcement waits on a full
-        # buffer's worth of journal, which on an idle server is
-        # unbounded. It is the counterpart of the `grep
-        # --line-buffered` this replaces.
-        # No timestamp field emitted here, unlike the backlog pass:
-        # `dispatch` fills a missing one with `date +%s`, which is
-        # right for a line that has this instant come off the
-        # journal.
+        # `-u` keeps this streaming: sed otherwise block-buffers into
+        # a pipe and the announcement waits on a full buffer, which on
+        # an idle server is unbounded.
+        # No timestamp field here, unlike the backlog pass: `dispatch`
+        # fills a missing one with `date +%s`, which is right for a
+        # line that has just come off the journal.
         "$journalctl" -u podman-valheim.service "$@" -o cat \
           | "$sed" -n -E -u \
               -e 's/.*with join code ([0-9]+) and IP .* is active.*/active \1/p' \
@@ -444,49 +355,35 @@ in
       '';
     };
 
-    # The other half of #683: announce the *absence* of a
-    # confirmation. valheim-joincode-notify is edge-triggered on the
-    # `is active` line, so when that line never comes it emits
-    # nothing — and nothing is also what a healthy idle server emits.
-    # On 2026-09-20 an upstream NullReferenceException in
-    # `ZPlayFabMatchmaking.OnCheckJoinCodeSuccess` killed the
-    # confirmation state machine a second after registration, and
-    # amos1 advertised an unresolvable code for 3h32m while every
-    # signal on the host read healthy. A player found it.
+    # Announces the *absence* of a confirmation.
+    # valheim-joincode-notify is edge-triggered on the `is active`
+    # line, so when that line never comes it emits nothing — and
+    # nothing is also what a healthy idle server emits. An upstream
+    # NullReferenceException in
+    # `ZPlayFabMatchmaking.OnCheckJoinCodeSuccess` can kill the
+    # confirmation state machine a second after registration, leaving
+    # the server advertising an unresolvable code for hours while
+    # every signal on the host reads healthy.
     #
     # A timer rather than a read timeout inside the notifier's follow
     # loop: `read -t` only expires when the journal goes quiet, so on
-    # a busy server the deadline would keep being reset — silent
-    # exactly when the server is in use. Polling a timestamp is
-    # indifferent to journal volume.
+    # a busy server the deadline would keep being reset. Polling a
+    # timestamp is indifferent to journal volume.
     #
     # It also re-registers, by restarting the container every
     # joincodeRetryInterval for as long as the code stays
-    # unconfirmed (#701). An earlier version of this comment
-    # declined to automate that on one data point; the second data
-    # point arrived (#694) and changed the shape of the answer as
-    # well as the answer.
+    # unconfirmed. Within an episode every registration fails however
+    # it is triggered, and outside one every registration confirms in
+    # 1-2s, so a restart does not fix anything: it asks whether the
+    # outage has ended, which the server never does on its own (the
+    # NRE kills the join-code state machine while the lobby-refresh
+    # loop keeps running). Asking slowly forever is the only recovery
+    # there is.
     #
-    # What changed is what a restart *is*. Within an episode every
-    # registration fails — container restart, in-container
-    # `supervisorctl restart`, a fresh PlayFab identity and a
-    # reverted one all failed inside episode 2 — and outside one
-    # every registration confirms in 1-2s. So a restart does not
-    # fix anything; it asks whether the outage has ended, and the
-    # server will never ask on its own (the NRE kills the join-code
-    # state machine permanently while the lobby-refresh loop keeps
-    # running). Asking repeatedly is therefore the only recovery
-    # there is, and asking slowly forever beats asking hard and
-    # giving up: both observed episodes would have shrunk from
-    # 1h19m/3h32m to <= 15 minutes.
-    #
-    # "Bounces a prod game server" is also a smaller claim than it
-    # was. Under crossplay there is no connect-by-address fallback,
-    # so an unresolvable code admits nobody and an episode is a
-    # zero-player server by construction — confirmed across all 5
-    # failed registrations in #694. The roster guard below is a
-    # safety net against that argument being wrong, not the
-    # argument.
+    # Under crossplay there is no connect-by-address fallback, so an
+    # unresolvable code admits nobody and an episode is a zero-player
+    # server by construction. The roster guard below is a safety net
+    # against that being wrong.
     valheim-joincode-watchdog = {
       description = "Alert to Discord and re-register when a Valheim join code is never confirmed";
       # Same sops edge as the notifier above — without it the first
@@ -516,9 +413,7 @@ in
         # branch. That is a D-Bus call to PID 1, so it needs
         # AF_UNIX (already here, for the webhook's resolver) and
         # writes nothing ProtectSystem covers; NoNewPrivileges is
-        # irrelevant to a unit already running as root. Verified on
-        # hpp-1 2026-09-21 with a systemd-run carrying this exact
-        # property set: the restart went through, exit 0.
+        # irrelevant to a unit already running as root.
         ProtectHome = true;
         ProtectSystem = "strict";
         PrivateTmp = true;
@@ -550,8 +445,7 @@ in
 
         # `if` rather than `&&`/`||` chains throughout this unit:
         # NixOS injects `set -e` into `script =`, so a bare test
-        # returning non-zero kills the run. That is #640, and the
-        # early-exit style above is what keeps it from coming back.
+        # returning non-zero kills the run.
         read -r code when _rest < "$pending" || exit 0
         case "$when" in
           "" | *[!0-9]*) exit 0 ;;
@@ -565,34 +459,23 @@ in
 
         # ## Announce — once per episode
         #
-        # `alerted` used to short-circuit the whole unit. It now
-        # guards only the Discord half, and that narrowing is the
-        # point of #701: one message per episode, many restarts.
-        # Leaving the retry behind this flag would fire exactly one
-        # restart per episode, which is the capped design the
-        # episode model rules out.
+        # `alerted` guards only the Discord half: one message per
+        # episode, many restarts. Putting the retry behind it too
+        # would fire exactly one restart per episode.
         if [ ! -e "$alerted" ]; then
           webhook="$(cat ${config.sops.secrets.${config.myValheim.joincodeWebhookSecret}.path})"
           server=${config.virtualisation.oci-containers.containers.valheim.environment.SERVER_NAME}
 
-          # The wording matters more than it looks. #661 was a stale
-          # code presented as usable, and this message names a code
-          # too — so it has to say plainly that the code is *not*
-          # expected to work. Never reuse the healthy announcement's
-          # phrasing here.
+          # The wording matters: this message names a code too, so it
+          # has to say plainly that the code is *not* expected to
+          # work. Never reuse the healthy announcement's phrasing here.
           #
-          # It no longer asks for a restart. #694 established these
-          # arrive in multi-hour episodes in which every
-          # registration fails, so the operator woken at 05:00 would
-          # be hand-running a probe the host is already running on a
-          # timer. Saying so is what stops the channel reading the
-          # silence as "nobody is doing anything".
-          #
-          # Except where it isn't: without the player roster the
-          # re-registration below never runs (see the roster guard), so
-          # on a `playerNotify = false` host (hpp-1) the message has to
-          # ask for the restart after all (#771). `selfheal` picks the
-          # branch; the `true` one is the text this has always sent.
+          # Where the host re-registers by itself the message does not
+          # ask for a restart, so nobody hand-runs a probe the host
+          # already runs on a timer. Without the player roster the
+          # re-registration below never runs (see the roster guard),
+          # so on a `playerNotify = false` host the message asks for
+          # the restart instead. `selfheal` picks the branch.
           payload="$(${pkgs.jq}/bin/jq -nc \
             --arg code "$code" \
             --arg server "$server" \
@@ -625,36 +508,17 @@ in
           # `alerted` unset so the next tick retries, which is the
           # right direction to fail for an outage alert.
           #
-          # `--max-time` is not decoration here: the announce
-          # runs *before* the retry below, so a webhook that
-          # blackholes rather than refuses would hang this unit with
-          # the retry still unreached.
-          #
-          # Nothing would end that hang. `Type=oneshot` defaults to
-          # `TimeoutStartUSec=infinity` — not the manager's 1min30s
-          # `DefaultTimeoutStartUSec`, which is the easy thing to
-          # assume; read off amos1, both this unit and
-          # authentik-ldap-token-fetcher report infinity. And curl
-          # bounds only the *connect* phase by default
-          # (CURLOPT_CONNECTTIMEOUT 300s); CURLOPT_TIMEOUT defaults
-          # to 0, "never times out during transfer", so a peer that
-          # completes the handshake and then stops answering is
-          # waited on forever. The timer cannot rescue it either: a
+          # `--max-time` is load-bearing: the announce runs *before*
+          # the retry below, and nothing else would end a hung POST.
+          # `Type=oneshot` defaults to `TimeoutStartUSec=infinity`
+          # (not the manager's 1min30s `DefaultTimeoutStartUSec`),
+          # curl's default transfer timeout is infinite, and a timer
           # trigger on an already-running unit merges into the
-          # existing job rather than starting a second run. So one
-          # hung POST disables the whole watchdog until someone
-          # intervenes — not for an episode, indefinitely.
-          #
-          # A host-side network fault is one of the things that
-          # makes PlayFab registration fail in the first place, so
-          # that correlation is real rather than theoretical. A
-          # fast failure was always fine: curl exits non-zero, the
+          # existing job. So one hung POST would disable the watchdog
+          # indefinitely — and a host-side network fault is one of the
+          # things that makes PlayFab registration fail in the first
+          # place. A fast failure is fine: curl exits non-zero, the
           # `else` branch logs it, and the retry below still runs.
-          #
-          # The notifier's two POSTs carry the same bound for a
-          # different reason (#705): they sit in a follow loop, not
-          # a oneshot, so a hang there stalls journal routing rather
-          # than disabling a timer-driven run.
           if printf 'url = "%s"\n' "$webhook" \
             | ${pkgs.curl}/bin/curl -fsS --max-time 15 -K - \
                 -X POST -H 'Content-Type: application/json' -d "$payload"; then
@@ -665,7 +529,7 @@ in
           fi
         fi
 
-        # ## Re-register — repeatedly, for as long as it takes (#701)
+        # ## Re-register — repeatedly, for as long as it takes
         #
         # Everything below is independent of the block above: the
         # first tick of an episode does both, every later tick does
@@ -704,27 +568,20 @@ in
           exit 0
         fi
 
-        # Roster guard. #694's argument that an episode is a
-        # zero-player server by construction is a strong one — under
-        # crossplay there is no connect-by-address fallback, so an
-        # unresolvable code admits nobody — but it is an argument,
-        # and #590 is a reminder that log lines can go missing. So
-        # check, and fail towards not restarting.
+        # Roster guard. An episode should be a zero-player server by
+        # construction (see the unit comment), but log lines can go
+        # missing, so check, and fail towards not restarting.
         #
         # `ready` is what makes the roster answerable at all: the
         # notifier rebuilds it from scratch on every start and only
-        # writes the marker afterwards, so during a rebuild the file
-        # is an authoritative-looking lie (see the playerRoster
-        # notes above). Missing marker, unreadable file, non-numeric
+        # writes the marker afterwards (see playerRosterReady in
+        # paths.nix). Missing marker, unreadable file, non-numeric
         # count and a non-zero count all land in the same `*` arm,
         # because "cannot tell" and "someone is on" call for the
-        # same thing: do not bounce the server. The standing cost is
-        # that a crossplay host with playerNotify = false gets
-        # detection and never recovery. That is hpp-1, deliberately:
-        # dev is terminal-attended, so a restart by hand is cheap, and
-        # turning the roster on there would mean either posting dev
-        # join/leave to the players' channel or splitting the roster
-        # from its Discord feed (#771).
+        # same thing: do not bounce the server. So a crossplay host
+        # with playerNotify = false gets detection and never
+        # recovery; the alert text above tells the operator to
+        # restart by hand.
         if [ ! -e "$rosterReady" ]; then
           exit 0
         fi
@@ -779,16 +636,13 @@ in
         echo "re-registering join code $code: restarting podman-valheim (attempt $count, pending ''${age}s)"
 
         # --no-block so this oneshot returns at once. A blocking
-        # restart holds the unit open for the container's stop —
-        # 8-9s measured on amos1, but bounded only by podman's own
-        # stop timeout, and `Type=oneshot` means this unit has no
-        # start timeout to fall back on (`TimeoutStartUSec=infinity`
-        # on amos1, not the manager's 1min30s default). So a stop
-        # that wedged would wedge the watchdog with it, and the
-        # timer could not start a second run. The exit status is
-        # worth nothing here anyway: whether the re-registration
-        # took is decided by the `is active` line the notifier
-        # watches, not by whether the unit started.
+        # restart holds the unit open for the container's stop, which
+        # is bounded only by podman's own stop timeout, and this
+        # oneshot has no start timeout (see the announce note). A
+        # wedged stop would wedge the watchdog, and the timer could
+        # not start a second run. The exit status is worth nothing
+        # anyway: whether the re-registration took is decided by the
+        # `is active` line the notifier watches.
         "$systemctl" restart --no-block podman-valheim.service
       '';
     };
@@ -796,7 +650,7 @@ in
 
   systemd.timers = {
     # Crossplay-only, like the unit it drives: a Steam-backend
-    # server has no join code and nothing to confirm (#683).
+    # server has no join code and nothing to confirm.
     #
     # 1m rather than the exporter's 2m. Total detection latency is
     # the grace window plus one tick, so this puts the Discord

@@ -1,8 +1,7 @@
 # llm-terra - HTTPS + SSO front door for terra's Basalt server
 #
 # Route only. No service, no state, no database: terra runs the actual
-# server (Basalt since #1232; see modules/system/basalt.nix and
-# modules/hosts/terra.nix)
+# server (Basalt; see modules/system/basalt.nix and modules/hosts/terra.nix)
 # and this is the reverse-proxy entry that gives it TLS and authentik
 # without replicating caddy/authentik/tailscale onto a workstation.
 # Nothing here to back up, hence no `recovery:` dispatcher — the restore
@@ -42,37 +41,28 @@
 # `Authorization` header, so it catches API clients and not browsers, and
 # the authentik-gated branch injects the key upstream itself. A browser
 # logs into authentik and simply works; an API client presents its own
-# token as before.
+# token.
 #
-# That also closes a leak this route used to accept. Through b9190
-# llama-server served `/v1/models` and `/v1/health` with no key even when
-# `--api-key` was set, so a plain path bypass exposed the model list
-# unauthenticated on these hostnames. With the header condition, an
-# unauthenticated request to `/v1/*` lands on authentik instead of
-# reaching llama-server at all.
+# The header condition is also the gate for the endpoints upstream leaves
+# unkeyed: an unauthenticated request to `/v1/*` lands on authentik instead
+# of reaching the server at all. llama.cpp keeps `/v1/health` public, and
+# under router mode `/v1/models` enumerates every model *and* its full
+# child argv and rendered preset (store path, context size, cache types) —
+# a fingerprinting leak, not a credential one. Keep the condition
+# regardless of which upstream version keys what.
 #
-# Router mode (#519) made that closure worth more: `/v1/models`
-# enumerates every model the router knows *and* each one's full child
-# argv and rendered preset — store path, context size, cache types. The
-# API key is not among them (llama.cpp strips it before rendering), so
-# this is a fingerprinting leak rather than a credential one. llama.cpp
-# 1.0.0 now keys `/v1/models` upstream too (`/v1/health` stays public;
-# #1185), but the header condition stays the gate here regardless of
-# which version is running.
+# ## Why caddy checks the token on this route
 #
-# ## Why caddy checks the token on this route (#1232)
-#
-# Basalt takes exactly one API key. llama-server took a list, which is how
-# the coding sandbox got its own key (`llama-cpp/sandbox_api_key`, #998),
+# Basalt takes exactly one API key. llama-server takes a list, which is how
+# the coding sandbox has its own key (`llama-cpp/sandbox_api_key`, #998),
 # revocable without touching the fleet's clients. So this route checks
 # both tokens itself (`bypassBearerEnvVars`), swaps either for the primary
 # key on the way upstream, and answers any other token with a 401. terra
 # only ever sees the primary key. paperless-ngx, which calls terra
 # directly, already sends that one.
 #
-# Basalt's `/v1/models` keys like llama.cpp's, so nothing here changed for
-# it. Its own web page at `/` is a stats page, not a chat UI: the
-# llama.cpp web UI and its MCP web search (#515) went with the engine.
+# Basalt's `/v1/models` is keyed like llama.cpp's. Its own web page at `/`
+# is a stats page, not a chat UI.
 { inputs, ... }:
 {
   flake.modules.nixos.llm-terra =
@@ -90,7 +80,7 @@
         inputs.self.modules.nixos.llm-metrics
       ];
 
-      # Per-model usage for terra's server (#553). Polled from here
+      # Per-model usage for terra's server. Polled from here
       # rather than scraped directly, which is also what keeps a
       # powered-off terra out of `InstanceDown` — see
       # modules/apps/llm-metrics.nix.

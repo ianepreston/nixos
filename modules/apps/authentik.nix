@@ -16,26 +16,10 @@
 #                         forward_auth
 #   * oidcApps          — apps that speak OIDC against authentik directly
 #
-# `oidcApps` also handles boot-time readiness, at two boundaries. Every
-# app's `appRestartUnit` (plus any `startupProbeUnits`) is pulled
-# `After=authentik-blueprint-ready-<app>.service`, a per-app gate that
-# waits for that app's blueprint to be APPLIED by the worker (instance
-# status "successful" in /api/v3/managed/blueprints/). That gate is itself
-# ordered after `authentik-ready.service` (Django answers
-# /-/health/ready/), so both races are covered:
-#   * #200 — a not-yet-listening Django answers 502 on the discovery URL;
-#   * #682 — Django is up but the worker has not applied the app's
-#     *new* blueprint, so discovery 404s. Apps that persist the result of
-#     a startup discovery probe (sparkyfitness writes a slash-stripped
-#     issuer and NULL endpoints into its own DB) are poisoned by this one.
-# No per-app `After=authentik.service` is needed — adding one would be
-# redundant. An app with neither `appRestartUnit` nor `startupProbeUnits`
-# gets nothing from this and must order itself if it probes discovery at
-# startup. The gates are `wants`, never `requires`, and time out: a wedged
-# blueprint degrades the app to local auth instead of holding the boot.
-# The gate only helps a blueprint's *first* application on a host; a
-# changed blueprint on an already-applied instance still reads "successful"
-# until the worker re-applies it, but discovery then already exists.
+# `oidcApps` also orders each app's `appRestartUnit` and
+# `startupProbeUnits` after a per-app `authentik-blueprint-ready-<app>`
+# gate (see the gate unit below). An app with neither must order itself
+# if it probes OIDC discovery at startup.
 #
 # Forward-auth specifics: the embedded outpost has a single global
 # `providers` list. To avoid two blueprints clobbering it, this module
@@ -48,14 +32,11 @@
 # (oidc_client_id / oidc_client_secret unless `publicClient`).
 # Worker-side env vars (consumed by `!Env` in the per-app blueprint)
 # are merged into a single env file stacked once onto authentik's
-# units, regardless of how many OIDC apps are registered. Whether the
-# app consumes an env file depends on how it reads credentials:
-# miniflux, komga, and actualbudget use the generated client-ID/secret vars.
-# tandoor and paperless-ngx set clientCredsInAppEnv = false but still consume
-# an env file: extraEnvLines puts their OIDC credentials in JSON settings.
-# DB/UI-configured apps (bookorbit, audiobookshelf, seerr, homeassistant) also set false,
-# without consuming OIDC env settings. Non-OIDC secrets can use extraEnvLines
-# or a separate template (bookorbit's database password and app tokens).
+# units, regardless of how many OIDC apps are registered. Each app also
+# gets its own env file: the generated client-ID/secret vars when
+# `clientCredsInAppEnv`, plus any `extraEnvLines` (e.g. credentials an
+# app reads from inline-JSON settings). Apps configured through their
+# own DB/UI set `clientCredsInAppEnv = false` and may leave it empty.
 #
 # Secrets in blueprints (user passwords, OAuth client secrets, token
 # values) are passed via `!Env VAR_NAME`; the `VAR_NAME` is rendered
@@ -168,13 +149,7 @@
       # requests. With both unset, the outpost falls back to its bind
       # address (http://0.0.0.0:9000), which a browser can't resolve
       # and which leaks an HTTP hop into otherwise-HTTPS auth flows.
-      # The default has been silently broken on every fresh authentik
-      # install — hpp-1 only worked because the field was set by hand
-      # in the UI before this blueprint existed. Encoding it here makes
-      # forward-auth deterministic across hosts. (This used to also be
-      # what let gatus's probes follow the redirect over HTTPS; they
-      # stop at the 302 now — see the ignore-redirect note in
-      # ../apps/gatus.nix — so only real browsers depend on it.)
+      # Fresh installs leave both unset, so set them here.
       outpostEntry = ''
         - model: authentik_outposts.outpost
           identifiers:
@@ -201,8 +176,8 @@
       # substitute `@serverDomain@` → `hostSpec.serverDomain`. Substitution
       # happens per-contributor here rather than as a sed pass over the
       # final merged dir — that pass would silently mangle any YAML value
-      # containing the literal string for an unrelated purpose (closes
-      # #154). `fwBlueprintDir` above sidesteps the placeholder entirely
+      # containing the literal string for an unrelated purpose.
+      # `fwBlueprintDir` above sidesteps the placeholder entirely
       # by interpolating the domain into the Nix string at write time;
       # any new blueprint-contribution path must do one or the other.
       renderedBlueprintDir =
@@ -257,9 +232,8 @@
         restartUnits = oidcSecretRestartUnits app;
       };
 
-      # Worker-side env line for one OIDC app. Uppercased app name keeps
-      # the existing `<APP>_OIDC_CLIENT_*` convention every blueprint
-      # references via `!Env`.
+      # Worker-side env lines for one OIDC app: `<APP>_OIDC_CLIENT_*`, the
+      # names every OIDC blueprint references via `!Env`.
       oidcWorkerEnvLines =
         appName: app:
         let
@@ -271,9 +245,6 @@
         in
         if app.publicClient then idLine + "\n" else idLine + "\n" + secretLine + "\n";
 
-      # Per-app env file content. Combines configurable client-id/secret
-      # env vars (when `clientCredsInAppEnv`) with whatever extra lines
-      # the app needs (db password, secret_key, inline-JSON env vars).
       oidcAppEnvContent =
         appName: app:
         let
@@ -689,13 +660,13 @@
 
           # Authentik uses DynamicUser; real on-disk state (UI-uploaded
           # icons, certs, branding assets) lives at /var/lib/private/authentik.
-          # Postgres dump covers blueprint-managed objects; this is the
-          # gap closer. Restic doesn't follow symlinks, so /var/lib/authentik
-          # (a symlink) would capture only the link. Closes #120.
+          # Postgres dump covers blueprint-managed objects; this covers the
+          # rest. Restic doesn't follow symlinks, so /var/lib/authentik
+          # (a symlink) would capture only the link.
           # dynamicUser pins the preservation entry to systemd's on-disk
           # sentinel (nobody:nogroup 0755) so a tmpfiles re-setup on switch
           # can't hand the top-level directory back to root under the
-          # running stack (#949).
+          # running stack.
           myAppState.authentik = {
             stateDir = "/var/lib/private/authentik";
             dynamicUser = true;
@@ -714,29 +685,24 @@
           # its own and writes new ones that land back at 65534 on disk.
           # When the invariant holds, no chown is needed.
           #
-          # The hazard is stale state that pre-dates the idmap or got
-          # rewritten outside the idmapped mount: files literally owned
-          # by 65454 on disk (which is what authentik saw under earlier
-          # systemd, or what a `chown -R authentik` run from the host's
-          # mount namespace would write). uid 65454 on disk has no reverse
-          # mapping, so the kernel surfaces it as the overflow uid (nobody)
-          # inside the namespace, and authentik can't write to its own
-          # prometheus counters — the failure mode that took hpp-1 down
-          # on May 27. The previous `authentik-state-chown` unit was
-          # supposed to heal this but ran `Before=authentik.service`
-          # (when nss-systemd has no record of the dynamic user), so
-          # `id authentik` failed, the guarding `if` silently skipped,
-          # and the unit reported success.
+          # The hazard is state rewritten outside the idmapped mount: files
+          # literally owned by 65454 on disk (what a `chown -R authentik`
+          # run from the host's mount namespace writes). uid 65454 on disk
+          # has no reverse mapping, so the kernel surfaces it as the
+          # overflow uid (nobody) inside the namespace, and authentik can't
+          # write to its own prometheus counters and wedges.
           #
-          # ExecStartPre runs inside the unit's mount namespace after
-          # systemd has set up the idmap and registered the dynamic uid
-          # with nss-systemd. `chown authentik:authentik` through the
-          # idmapped mount writes the on-disk sentinel uid back, healing
-          # any stale 65454 inodes in place. The `+` prefix runs as root
-          # so the chown can cross arbitrary ownership boundaries. Migrate
-          # runs Before=server/worker, so healing here covers the stack;
-          # a chown failure now fails the unit and blocks ExecStart
-          # instead of silently letting authentik come up wedged.
+          # Heal it in ExecStartPre, which runs inside the unit's mount
+          # namespace after systemd has set up the idmap and registered the
+          # dynamic uid with nss-systemd: `chown authentik:authentik`
+          # through the idmapped mount writes the on-disk sentinel uid back.
+          # Don't move this into a separate `Before=authentik.service`
+          # unit: there nss-systemd has no record of the dynamic user, so
+          # `id authentik`/chown can't resolve it. The `+` prefix runs as
+          # root so the chown can cross arbitrary ownership boundaries.
+          # Migrate runs Before=server/worker, so healing here covers the
+          # stack, and a chown failure fails the unit instead of letting
+          # authentik come up wedged.
           systemd.services.authentik-migrate.serviceConfig.ExecStartPre = [
             "+${pkgs.writeShellScript "authentik-state-chown" ''
               ${pkgs.coreutils}/bin/chown -R authentik:authentik /var/lib/private/authentik
@@ -751,7 +717,7 @@
           # the Go front-end on :9000, which proxies to a not-yet-listening
           # Django worker and surfaces 502 Bad Gateway. /-/health/ready/
           # returns 200 only after Django can answer, so probing it gives
-          # dependents a real readiness gate. Closes #200.
+          # dependents a real readiness gate.
           systemd.services.authentik-ready = {
             description = "Wait for authentik to serve 200 on /-/health/ready/";
             after = [
@@ -767,7 +733,7 @@
             # this unit untouched would leave a *stale* ready gate active —
             # dependents (After=authentik-ready) then start immediately against
             # a mid-restart authentik and hit 503 "authentik starting" on the
-            # OIDC discovery URL (komga crash-looped once on exactly this).
+            # OIDC discovery URL and can crash-loop.
             # PartOf propagates authentik's stop/restart here, so the gate is
             # torn down with authentik and re-runs its poll before dependents
             # that restart in the same transaction proceed.
@@ -802,9 +768,7 @@
             restartUnits = restartAuthentik;
           };
 
-          # Not preserved; see myAppStateAudit in modules/system/app-state.nix.
-          # profiles/server.nix calls the authentik sessions ephemeral, but
-          # nobody has decided that losing them on reboot is fine.
+          # See myAppStateAudit in modules/system/app-state.nix.
           myAppStateAudit.exemptions.authentik-redis = {
             unit = "redis.service";
             directories = [ "/var/lib/redis" ];
@@ -864,7 +828,7 @@
 
           # User blueprints (names, emails, group bindings) live in the
           # private nix-secrets repo rather than this public flake.
-          # `!Env IAN_PASSWORD` still resolves from sops.templates."authentik.env".
+          # Their `!Env IAN_PASSWORD` resolves from sops.templates."authentik.env".
           myAuthentik.extraBlueprints = [ "${inputs.nix-secrets}/authentik-blueprints" ];
 
           myHomepage.tiles.Authentik = {
@@ -1080,41 +1044,29 @@
               ];
             }
             # Per-app gate: wait for the worker to have APPLIED this app's
-            # blueprint, not merely for Django to serve HTTP (#682: the
-            # discovery URL 404s until the app's application slug exists, and
-            # sparkyfitness persists that failure). One unit per app so a
-            # wedged blueprint delays only its own app.
+            # blueprint, not merely for Django to serve HTTP: the discovery
+            # URL 404s until the app's application slug exists, and apps
+            # that persist a failed startup probe (sparkyfitness writes a
+            # slash-stripped issuer and NULL endpoints into its DB) stay
+            # broken. One unit per app so a wedged blueprint delays only its
+            # own app. It only helps a blueprint's *first* application on a
+            # host; a changed blueprint already reads "successful", but its
+            # discovery URL then already exists.
             #
-            # Trust boundary: the admin API token is the sops-managed
-            # authentik/bootstrap_token. Only its *path* is in the unit
-            # (BOOTSTRAP_TOKEN_FILE); the script, running as root, reads it
-            # itself. LoadCredential= is deliberately not used: a missing
-            # file fails the unit during credential setup, before the script
-            # could degrade. The token is passed to curl as a header on stdin (`-H @-`: never
-            # argv, so not visible in /proc, and never parsed as config
-            # syntax), with `-q --noproxy '*'` so no curlrc or proxy can see
-            # it. Never echoed, never in the store. The poll is a read-only
-            # GET against localhost:9000.
+            # Token handling and the degrade-never-fail contract are
+            # documented in ./_authentik/blueprint-ready.sh. Delay bound: the
+            # gate starts after authentik-ready (up to 180s), then polls for
+            # at most its 120s budget, so a dependent is held ~300s at most
+            # past authentik start; TimeoutStartSec is only a backstop.
             #
-            # Delay bound. The gate starts after authentik-ready, which can
-            # itself wait up to 180s, so a dependent can be held at most
-            # 180s (ready) + 120s polling budget = ~300s past authentik
-            # start. The budget is a monotonic deadline (/proc/uptime) that
-            # caps every request and sleep, so it holds exactly. The script
-            # degrades (warns, exit 0) rather than failing, because a failed
-            # unit makes switch-to-configuration exit 4 even for a `wants`
-            # dependency; TimeoutStartSec is only a backstop above it.
-            #
-            # Semantics: NO RemainAfterExit. The gate is active only while it
-            # polls, then goes inactive, so every start of a dependent (the
-            # app alone, or a switch) re-runs it through Wants=. A degraded
-            # release is therefore never cached as "ready": the next app
-            # restart polls again instead of skipping the check. A restart
-            # after a verified apply costs one instant request. Because the
-            # gate never stays active there is nothing to go stale, so no
-            # PartOf is needed; an authentik restart in the same transaction
-            # as an app restart orders the re-run after authentik-ready
-            # (itself PartOf-restarted) and the worker.
+            # NO RemainAfterExit: the gate is active only while it polls, so
+            # every start of a dependent (the app alone, or a switch) re-runs
+            # it through Wants=. A degraded release is never cached as
+            # "ready", and a restart after a verified apply costs one instant
+            # request. Because the gate never stays active there is nothing
+            # to go stale, so no PartOf is needed; an authentik restart in
+            # the same transaction as an app restart orders the re-run after
+            # authentik-ready (itself PartOf-restarted) and the worker.
             (lib.mapAttrs' (
               appName: app:
               lib.nameValuePair (blueprintGateName appName) {
@@ -1154,9 +1106,8 @@
               }
             ) oidcApps)
             # Order every OIDC app's startup-probing units after its gate.
-            # Apps with neither appRestartUnit nor startupProbeUnits
-            # (DB/UI-configured: bookorbit, audiobookshelf, seerr, homeassistant) no-op
-            # through genAttrs. Being UI-configured says where the creds
+            # Apps with neither appRestartUnit nor startupProbeUnits get
+            # nothing (empty genAttrs). Being UI-configured says where the creds
             # live, not when the app probes discovery: bindery probes at boot
             # and latches the failure, so it lists its unit in
             # startupProbeUnits. Check that behaviour before assuming a new
@@ -1266,53 +1217,18 @@
                 # blueprint, and /api/v3 may briefly 503 while Django
                 # initialises. Don't `set -e` over curl — retry instead.
                 #
-                # `-m 3` is what makes that retry loop real (#762). curl
-                # bounds only the connect phase by default
-                # (CURLOPT_CONNECTTIMEOUT 300s); CURLOPT_TIMEOUT is 0,
-                # "never times out during transfer", so authentik accepting
-                # the connection and then never answering — a wedged worker
-                # pool, a request stuck behind a database lock — is waited
-                # on forever. `|| true` cannot absorb that; nothing
-                # returns. Nor can the unit: `Type=oneshot` gets
-                # TimeoutStartUSec=infinity regardless of the manager's
-                # DefaultTimeoutStartUSec, and Restart=no. And this runs in
-                # the activation path (`wantedBy`/`before`
-                # authentik-ldap.service), so what waits is
-                # switch-to-configuration — i.e. a deploy, unbounded. Note
-                # the asymmetry it removes: authentik-ldap.service, which
-                # this gates, already has a 90s start timeout.
-                #
-                # 3s matches the authentik-ready probe above against the
-                # same localhost API. Measured: ~42ms per request on hpp-1,
-                # and every recorded run of this unit on either host has
-                # finished inside 2s with both calls and jq included. That
-                # size keeps the worst case a ~6min stuck deploy
-                # (60 × (3 + 2) here, plus 10 × (3 + 2) below) rather than
-                # an unbounded one; `-m 10` would make it ~14min for no
-                # measured benefit.
-                #
-                # What the bound trades away, stated plainly: an API that
-                # is alive but consistently slower than 3s now exhausts the
-                # loop and fails the unit, where the unbounded call would
-                # have waited and won. That is the intended direction, and
-                # it is not a new failure path — both loops already
-                # `exit 1` on exhaustion. Where it surfaces is worth
-                # knowing: authentik-ldap.service only `Wants` this unit,
-                # so the outpost starts regardless and reads
-                # /run/authentik-ldap-token/env, which
-                # RuntimeDirectoryPreserve keeps from the last good run. A
-                # re-deploy therefore carries a stale token forward, while
-                # a first install fails the outpost outright (authentik-nix
-                # sets EnvironmentFile with no `-` prefix). Raising the
-                # attempt counts would not help — a consistently slow
-                # endpoint times out on every attempt however many there
-                # are; only a larger `-m` would, and 42ms says it is not
-                # needed.
-                #
-                # Bare, not `--retry`: `--retry` re-runs the whole request
-                # after each timeout, so `-m` would bound one attempt and
-                # not the call. There is already an explicit outer loop
-                # here, so the two would multiply.
+                # `-m 3` is what makes that retry loop bounded. curl's
+                # default transfer timeout is infinite, so an authentik that
+                # accepts the connection and never answers would hang the
+                # call forever, and so the unit (`Type=oneshot` has no start
+                # timeout) and the switch-to-configuration it runs in. Worst
+                # case is now ~6min: 60 × (3 + 2) here plus 10 × (3 + 2)
+                # below; requests normally take ~42ms. An API consistently
+                # slower than 3s exhausts the loop and fails the unit; the
+                # outpost only `Wants` this unit, so it then starts with the
+                # last good env file (RuntimeDirectoryPreserve), or fails on
+                # a first install. Don't add `--retry`: it re-runs the
+                # request after each timeout, multiplying with this loop.
                 outpost=""
                 for _ in $(seq 1 60); do
                   resp="$(curl -sS -m 3 \
@@ -1331,9 +1247,7 @@
                 fi
 
                 key=""
-                # Same bound for the same reason as the poll above (#762):
-                # same localhost API, same activation path, and a loop
-                # bounded in attempts rather than in time.
+                # Same `-m 3` bound as the poll above.
                 for _ in $(seq 1 10); do
                   resp="$(curl -sS -m 3 \
                     -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \

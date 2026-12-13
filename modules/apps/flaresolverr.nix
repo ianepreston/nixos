@@ -2,7 +2,7 @@
 # indexers can be scraped. Consumed internally by the *arr stack
 # (prowlarr) and shelfmark, which need it for sources behind Cloudflare.
 #
-# Native services.flaresolverr from nixpkgs (3.5.x). Stateless — the
+# Native services.flaresolverr from nixpkgs. Stateless — the
 # upstream service keeps no on-disk state (HOME is a RuntimeDirectory),
 # so like decluttarr it has no preservation entry, no backup path, and
 # no recovery task.

@@ -1,12 +1,11 @@
 # Manyfold - 3D model library manager (Rails + sidekiq + postgres + redis)
-# Container; not in nixpkgs and a Rails app — exactly the case the
-# "container is the fallback" rule covers. Single-image setup: the
+# Container; not in nixpkgs. Single-image setup: the
 # upstream image runs the web app and both sidekiq workers under s6,
 # so no separate worker container is needed (see the upstream
 # Procfile: rails / default_worker / performance_worker).
 #
 # Auth via myAuthentik.oidcApps: manyfold speaks OIDC natively
-# (OIDC_CLIENT_ID/_SECRET/_ISSUER/_NAME since v0.83.0). FORCE_OIDC=enabled
+# (OIDC_CLIENT_ID/_SECRET/_ISSUER/_NAME). FORCE_OIDC=enabled
 # disables local-account login so authentik is the only way in — there
 # are no local users in either instance. The client_id/_secret land in
 # manyfold's env file (clientCredsInAppEnv default true); the issuer and
@@ -67,11 +66,8 @@ _: {
         inherit (hostSpec) sopsFile;
       };
 
-      # OIDC against authentik. client_id/_secret flow into manyfold's env
-      # file; DATABASE_PASSWORD and SECRET_KEY_BASE ride along as extra
-      # env lines (this replaces the previously hand-rolled manyfold.env
-      # template). Non-secret OIDC config (issuer, button name, FORCE_OIDC)
-      # is plain container env below.
+      # DATABASE_PASSWORD and SECRET_KEY_BASE ride along in the
+      # oidcApps-generated env file.
       myAuthentik.oidcApps.manyfold = {
         blueprintsDir = ./manyfold-blueprints;
         appRestartUnit = [ "podman-manyfold.service" ];
@@ -115,10 +111,8 @@ _: {
         reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
       };
 
-      # Per-app redis on 6380 (loopback only). Sidekiq is busy enough
-      # that giving it its own instance avoids both noisy-neighbour
-      # latency on authentik's redis and the "did you migrate the
-      # logical-db number?" footgun on upgrades.
+      # Own instance rather than a logical DB on authentik's redis; see the
+      # header for why and for the network exposure.
       services.redis.servers.manyfold = {
         enable = true;
         port = redisPort;
@@ -163,10 +157,8 @@ _: {
           PUBLIC_HOSTNAME = manyfoldHost;
           PUBLIC_PORT = "443";
 
-          # OIDC (non-secret config; client_id/_secret come from the env
-          # file). OIDC_ISSUER is authentik's per-provider issuer — the
-          # matching /.well-known/openid-configuration lives directly
-          # under it. FORCE_OIDC disables local-account login entirely.
+          # OIDC_ISSUER is authentik's per-provider issuer; the matching
+          # /.well-known/openid-configuration lives directly under it.
           OIDC_ISSUER = "https://${authentikHost}/application/o/manyfold/";
           OIDC_NAME = "Authentik";
           FORCE_OIDC = "enabled";

@@ -1,4 +1,4 @@
-# Shared helpers for the *arr stack (radarr/sonarr/lidarr/prowlarr/decluttarr).
+# Shared helpers for the *arr stack (radarr/sonarr/lidarr/prowlarr).
 # Leading underscore keeps import-tree from auto-importing this as a
 # flake module (same convention as modules/hosts/_rollback-root.nix) —
 # it's a plain attrset consumed via `import ./_arr-lib.nix`.

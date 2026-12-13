@@ -88,10 +88,9 @@ entries:
       bind_mode: cached
       search_mode: direct
       mfa_support: false
-    # Authentik migration 0004 removed `search_group` on the provider
-    # and replaced it with a `search_full_directory` object-level
-    # permission. The bind user needs this perm or LDAP searches
-    # silently return only the bound user (visible to itself).
+    # Search access is the `search_full_directory` object-level
+    # permission (the provider has no `search_group`). The bind user
+    # needs it or LDAP searches silently return only the bound user.
     permissions:
       - user: !KeyOf usr-ldapservice
         permission: authentik_providers_ldap.search_full_directory
@@ -125,7 +124,7 @@ entries:
   # user + API token on save; the `token_identifier` field is a
   # computed property (not a writable DB column), so the
   # goauthentik/authentik#9711 trick of pre-stamping our own token via
-  # blueprint doesn't take effect on current versions. The
+  # blueprint doesn't take effect. The
   # `authentik-ldap-token-fetcher` oneshot in modules/apps/authentik.nix
   # picks up the auto-generated token via the admin API at boot.
   - model: authentik_outposts.outpost

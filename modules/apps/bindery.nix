@@ -32,14 +32,14 @@
 # library pattern to anything not author-first silently breaks reconciliation.
 #
 # The library is mounted read-only: in External mode bindery only ever reads
-# it during a scan, and Reorganize would otherwise offer to rename every
-# bookorbit-filed book to bindery's scheme (it now asks for confirmation; the
-# :ro mount makes confirming it harmless).
+# it during a scan, and the :ro mount makes Reorganize (which would rename
+# every bookorbit-filed book to bindery's scheme) harmless if confirmed.
 #
 # Placement is Copy, not Hardlink: bindery and bookorbit bind-mount different
 # subdirectories of /mnt/content, and the kernel refuses links across bind
 # mounts. Usenet has nothing to seed anyway. The cost is that finished
-# downloads are never removed — tracked in #1001.
+# downloads are never removed; DownloadsCompleteStale (sabnzbd.nix) flags
+# leftovers.
 #
 # Failure is silent on bindery's side: a drop bookorbit can't match confidently
 # (score below its 85 threshold) parks in the dock awaiting a click, and the
@@ -55,8 +55,8 @@
 #
 # Indexers, download clients, quality profiles and the OIDC provider are all
 # runtime-tunable in bindery's own Settings UI rather than env; only the
-# bootstrap knobs below are declarative. See the README section on onboarding
-# for the one-time setup.
+# bootstrap knobs below are declarative. See upstream's README section on
+# onboarding for the one-time setup.
 _: {
   flake.modules.nixos.bindery =
     {

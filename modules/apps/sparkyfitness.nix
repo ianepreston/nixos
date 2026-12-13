@@ -1,19 +1,16 @@
 # SparkyFitness - self-hosted nutrition / fitness diary (food, exercise,
 # water, sleep, mood, fasting, measurements, goals, reports).
 #
-# Native, but not from nixpkgs: the licence is a custom non-commercial
-# source-available grant, so nixpkgs will never carry it. Upstream ships
-# its own flake with a `services.sparkyfitness` module instead, which is
-# what this imports. The container path was the alternative and lost:
-# the compose shape is *two*
-# containers (nginx-serving-SPA in front of the node backend) plus
-# inter-container plumbing, which is a worse trade than one flake input
-# against docs/agents/app-packaging.md's "containers are the fallback, not the baseline".
+# Native via upstream's flake (`services.sparkyfitness`): the licence is
+# a custom non-commercial grant, so nixpkgs will never carry it. The
+# compose alternative is two containers (nginx-serving SPA + node
+# backend) plus inter-container plumbing — see
+# docs/agents/app-packaging.md for why containers are the fallback.
 #
 # Upstream calls the nix integration community-provided and untested,
 # and no CI job builds the packages — so a release can ship with the nix
 # build broken. That failure is loud (a build error at deploy time), not
-# silent, which is the tolerable kind. If it happens twice running,
+# silent, which is the tolerable kind. If it happens repeatedly,
 # revisit the container path.
 #
 # Three things this module has to do on top of the upstream module:
@@ -26,17 +23,11 @@
 #      downgrade. The shared cluster is reached through myPostgresApp
 #      over TCP instead; `host all all 127.0.0.1/32 scram-sha-256` is
 #      already in our pg_hba, so there is no authentication block to add.
-#   2. Grant the owner role CREATEROLE, and hand it schema `public`.
-#      myPostgresApp provisions role + database ownership only. The
-#      backend creates its own limited application role at startup (that
-#      role, not the owner, is what Row Level Security is enforced
-#      against), and PostgreSQL 15+ leaves `public` owned by the
-#      bootstrap superuser even after the database owner changes, which
-#      breaks migrations that `COMMENT ON SCHEMA public`. Both are done
-#      by the sparkyfitness-db-grants oneshot below — the same shape as
-#      bookorbit-db-extensions, and the same two statements upstream's
-#      own `sparkyfitness-db-init` runs on the createLocally path we
-#      just turned off.
+#   2. Provision what myPostgresApp doesn't (CREATEROLE, schema
+#      `public` ownership, the app role's password) — see the
+#      sparkyfitness-db-grants oneshot below. The backend creates its own
+#      limited application role at startup; that role, not the owner, is
+#      what Row Level Security is enforced against.
 #   3. `nginx.enable = false` and rebuild the five routes in caddy. See
 #      the myCaddy block for the two non-obvious ones.
 #
@@ -90,9 +81,8 @@
 #      the Users group, that is a race among every member of it, plus
 #      anyone on the LAN who registers locally.
 #   2. SPARKY_FITNESS_ADMIN_EMAIL, an exact findUserByEmail lookup run
-#      on every startup. Note *what the IDP asserts* — see the
-#      hardcoded value below for why reading hostSpec.email.personal
-#      here matched nothing.
+#      on every startup against the address the IDP asserts — see the
+#      hardcoded value below.
 #   3. oidcGroupSync, which promotes members of
 #      SPARKY_FITNESS_OIDC_ADMIN_GROUP and revokes admin from
 #      non-members on every login.
@@ -108,7 +98,7 @@
 # trigger-granted admin holds the admin panel until they log in again.
 # Log in on a freshly-provisioned host promptly.
 #
-# First-provision race (#682, ancestor #200). The backend probes the OIDC
+# First-provision race (#682). The backend probes the OIDC
 # discovery URL once per boot and, if that fails, does NOT retry or crash:
 # it upserts its sso_provider row with the env issuer *trailing slash
 # stripped* and all endpoint columns NULL, then reports healthy. authentik's
@@ -163,14 +153,11 @@
       unit = "sparkyfitness.service";
       grantsUnit = "sparkyfitness-db-grants.service";
 
-      # Static uid/gid, same reason as gatus/prowlarr: the state
-      # dir is preserved and restic-backed, and restic restores numeric
-      # ownership. An auto-allocated system uid is stable on a running
-      # host only because /var/lib/nixos is itself preserved — a
-      # bootstrap:reinstall + `task recovery:all` reallocates from
-      # scratch, and the restored uploads/ and backup/ trees would come
-      # back owned by a uid this service no longer has. 895 is the next
-      # free value after gatus at 894.
+      # Static uid/gid: the state dir is restic-backed and restic
+      # restores numeric ownership. An auto-allocated uid survives only
+      # while /var/lib/nixos is preserved — a bootstrap:reinstall +
+      # `task recovery:all` reallocates from scratch, and the restored
+      # uploads/ and backup/ trees would come back owned by a stranger.
       uid = 895;
 
       # myPostgresApp's defaults: role and database both named after the
@@ -183,14 +170,10 @@
       oidcSlug = "authentik";
     in
     {
-      # `nixosModules.default` (the bare module) rather than
-      # `nixosModules.sparkyfitness` (the convenience wrapper). The two
-      # differ only in that the wrapper defaults the package options
-      # from the same flake — which it does via `pkgs.system`, and that
-      # attribute is deprecated, so importing it printed a rename
-      # warning on every eval of every server. Wiring the same three
-      # packages here off `stdenv.hostPlatform.system` is the identical
-      # result without the noise.
+      # The bare module, not `nixosModules.sparkyfitness`: that wrapper
+      # only defaults the package options, via the deprecated
+      # `pkgs.system`, which prints a rename warning on every eval. The
+      # packages are wired below off `stdenv.hostPlatform.system`.
       imports = [ inputs.sparkyfitness.nixosModules.default ];
 
       # The upstream module declares both (gated on the default names,
@@ -376,13 +359,10 @@
           # the sync would demote every admin, and this re-promotes on
           # the next service restart.
           #
-          # Hardcoded rather than read from hostSpec.email.personal,
-          # which is what this used to be and was silently inert: that
-          # is the real mail address, and the address authentik asserts
-          # for this account is the @example.com placeholder on the
-          # authentik user. The promotion is an exact findUserByEmail
-          # lookup against what the IDP sent, so it has to be the
-          # latter. Same on every host, so it is not a hostSpec read.
+          # Must be the address authentik asserts (the @example.com
+          # placeholder on the authentik user), not hostSpec.email.personal:
+          # the promotion is an exact findUserByEmail lookup against what
+          # the IDP sent, so the real mail address matches nothing.
           SPARKY_FITNESS_ADMIN_EMAIL = "ian@example.com";
 
           SPARKY_FITNESS_FORCE_EMAIL_LOGIN = "true";

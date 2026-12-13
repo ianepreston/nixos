@@ -165,14 +165,11 @@ entries:
       enabled: true
       timeout: 30
 
-  # Remove the flow-level gating that hardening.yaml's predecessor added.
-  # It broke admin "Set recovery link" because authentik evaluates the
-  # flow's policies against the user before minting the URL — at which
-  # point `is_restored` is False (no token has been consumed yet) and
-  # the flow is reported "not applicable to user". Blueprint upserts
-  # don't delete removed entries, so we keep this stanza with
-  # `state: absent` to drop the binding from the DB. Safe to delete this
-  # stanza once every server (hpp-1, amos1) has applied it.
+  # Never bind the skip-if-restored policy to the flow itself: authentik
+  # evaluates flow policies against the user before minting a recovery
+  # URL, when `is_restored` is still False, so admin "Set recovery link"
+  # reports the flow "not applicable to user". This `state: absent` entry
+  # removes such a binding if present (upserts never delete).
   - model: authentik_policies.policybinding
     state: absent
     identifiers:

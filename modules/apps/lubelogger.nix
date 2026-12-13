@@ -1,4 +1,4 @@
-# LubeLogger - vehicle service / fuel / reminder tracker (#802).
+# LubeLogger - vehicle service / fuel / reminder tracker.
 # Native NixOS module (services.lubelogger); nixpkgs ships it on the
 # tracked stable channel, so no container.
 #

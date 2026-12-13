@@ -1,6 +1,6 @@
 # llm-metrics - per-model llama-server usage into the textfile collector
 #
-# Answers "which model aliases actually earn their keep" (#553): per-model
+# Answers "which model aliases actually earn their keep": per-model
 # load state, prompt/generation tokens, throughput and observed context
 # high-water, for every llama-server this host can reach. Shared by both
 # llama-server routes the way modules/apps/llm-caddy-auth.nix is —
@@ -10,7 +10,7 @@
 # ## Why this is a textfile collector and not a scrape target
 #
 # The obvious shape — point VictoriaMetrics at llama-server's `/metrics`
-# — is actively harmful under router mode, for three separate reasons
+# — is actively harmful under router mode, for four separate reasons
 # found in the b9190 source (`tools/server/`):
 #
 # 1. **The router has no metrics of its own.** `routes.get_metrics` is
@@ -36,8 +36,8 @@
 #    sets `time_last_task` after every task it processes; sleep needs
 #    `now - time_last_task >= sleepIdleSeconds`. So reading only `loaded`
 #    models (the answer to 3) is not enough: a once-a-minute read of an
-#    awake child still resets its idle clock every minute, and from
-#    2026-09-05 until #1010 no model on either router ever slept.
+#    awake child still resets its idle clock every minute, so no model
+#    would ever sleep.
 #
 # So the child's `/metrics` can only be read when the router says that
 # model is `loaded` (awake), and only while it is doing something:
@@ -66,11 +66,10 @@
 # `llama_server_up{llama_server="terra"} 0`.
 #
 # Publishing through node_exporter's textfile collector follows
-# modules/apps/{valheim,mylar3,sabnzbd}.nix; the liveness check on the
-# checker is `LlamaMetricsStale` in modules/system/victoriametrics.nix
-# (which is why this unit is deliberately *not* in that file's systemd
-# unit-include regex — a stale `.prom` covers more failure modes than a
-# failed unit does).
+# modules/apps/{valheim,mylar3,sabnzbd}.nix; the liveness check is
+# `LlamaMetricsStale` below, which is why this unit is deliberately *not*
+# in myObservability.monitoredSystemdUnits — a stale `.prom` covers more
+# failure modes than a failed unit does.
 #
 # ## What the numbers mean
 #
@@ -87,9 +86,8 @@
 # while a model is backed off (hazard 4), a request that arrives before
 # it sleeps shows up late — on its next wake, or at the overdue re-read
 # above; if a swap evicts it first, those tokens are lost outright. Both
-# are small tails,
-# and the question this feeds ("is this alias worth its disk") is
-# comparative, not exact.
+# are small tails, and the question this feeds ("is this alias worth its
+# disk") is comparative, not exact.
 #
 # A llama.cpp router can publish a phantom row with an empty `alias`: the
 # cache scan naming a configured `:UD-…` file a second time (see the cache
@@ -97,7 +95,7 @@
 # it sits permanently `unloaded`. That is the correct reading of a name
 # nobody should use, not a gap in coverage.
 #
-# terra runs Basalt instead (#1232, `engine = "basalt"`), whose counters
+# terra runs Basalt instead (`engine = "basalt"`), whose counters
 # live in its router process and persist across unloads in its totals
 # file, so for it the numbers are cumulative and complete.
 { inputs, ... }:
