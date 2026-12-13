@@ -101,8 +101,8 @@
             )
           ];
 
-          # Always-on RTX 3070 inference when terra is off. One model serves
-          # text and vision, so switching aliases never evicts/reloads it.
+          # Always-on RTX 3070 inference; the fleet's only model while terra is off.
+          # One model serves text and vision, so switching aliases never evicts/reloads it.
           # Router and idle-eviction contracts: modules/system/_llama-cpp/README.md.
           #
           # The vision path accepts images only: PDF callers must rasterize pages.
@@ -153,6 +153,7 @@
               };
             };
 
+            # Keep 8091: it avoids an 8080 service conflict and preserves the established endpoint.
             # Loopback-only: Caddy is the sole client; no firewall hole.
             port = 8091;
             # The GPU has a second job here, and handing VRAM back to

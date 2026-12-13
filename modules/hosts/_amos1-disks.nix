@@ -1,6 +1,7 @@
 # amos1 disk layout, with impermanence:
 # @root on /dev/nvme0n1 is rolled back to @root-blank on every boot;
 # @persist holds anything declared via the preservation-server module.
+# @nix and @data are not rolled back.
 _: {
   imports = [ ./_rollback-root.nix ];
 

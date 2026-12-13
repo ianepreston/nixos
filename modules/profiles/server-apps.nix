@@ -16,7 +16,8 @@
         acb
         audiobookshelf
         # bambuddy — code kept but dormant; proxy-mode printing is blocked on
-        # an upstream bambuddy<->OrcaSlicer bind bug. Re-add when fixed. See #298.
+        # an upstream bambuddy<->OrcaSlicer bind bug (#298). Re-add when fixed,
+        # together with amos1's myBambuddy.virtualPrinter settings.
         bazarr
         bindery
         bookorbit

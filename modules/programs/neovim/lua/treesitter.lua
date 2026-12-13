@@ -14,10 +14,9 @@ for lang, filetypes in pairs(ft_aliases) do
   ts.language.register(lang, filetypes)
 end
 
--- Activate tree-sitter highlighting for any
--- buffer whose language has a parser on the runtimepath. Both the core langs
--- Neovim ships (c, lua, markdown, markdown_inline, query, vim, vimdoc) and the
--- nixpkgs-vendored langs resolve here; pcall swallows filetypes with no parser.
+-- Activate tree-sitter highlighting for buffers with a parser on the runtimepath.
+-- Neovim's core languages (c, lua, markdown, markdown_inline, query, vim, vimdoc)
+-- and the nixpkgs-vendored languages resolve here; pcall skips missing parsers.
 api.nvim_create_autocmd("FileType", {
   desc = "Start tree-sitter highlighting on the vendored/core parsers",
   callback = function(ev)

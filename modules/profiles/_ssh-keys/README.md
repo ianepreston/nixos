@@ -152,7 +152,7 @@ verified 2026-09-03:
 
 `ipreston@laconia` (`SHA256:EzfGYes0zXIe2MlSYSyH5GCoNqX1Le3hYFWle19qRVs`) is a
 **deliberate machine-to-machine credential**: laconia runs scheduled tasks that
-ssh into behemoth to retrieve ACME certificates.
+ssh into behemoth to retrieve ACME certificates. Don't remove it during a key audit.
 
 Keep this deliberate machine-to-machine credential scoped to that job. It
 authorizes one automated connection between two hosts, rather than human login
