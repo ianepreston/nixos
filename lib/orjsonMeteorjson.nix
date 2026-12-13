@@ -1,10 +1,10 @@
 # Python package-set overlay replacing `orjson` with Trail of Bits'
 # `meteorjson` fork.
 #
-# orjson 3.10.6 through 3.13.0 (the latest release) carry unpatched critical
+# orjson 3.10.6 through 3.13.0 carry unpatched critical
 # bugs, including arbitrary code execution when serializing untrusted data
 # and deserialization-cache poisoning (CVE-2026-111182, CVE-2026-111186,
-# CVE-2026-111189, CVE-2026-120505, CVE-2026-120506). Upstream has no fix:
+# CVE-2026-111189, CVE-2026-120505, CVE-2026-120506):
 # https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/
 #
 # meteorjson keeps the orjson 3.13 API and only fixes those issues. It is

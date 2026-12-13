@@ -23,7 +23,7 @@ the report.
 An all-time **RSU Release Summary CSV** also works when every event so far is a
 share-withheld release. It identifies the `Release Reference Number`, `Release
 Date`, `Release Price`, `Shares Released`, `Shares Net Withheld`, and `Shares
-Received` columns, and emits one net-share purchase per release. The report has
+Received` columns, and emits one net-share acquisition per release. The report has
 repeated federal/provincial payroll detail rows; they do not become separate
 tax or sale activity, because the withheld shares are already accounted for by
 the net share balance. A non-zero cash settlement is a hard error for manual

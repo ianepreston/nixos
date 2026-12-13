@@ -1,7 +1,6 @@
 # amos1 disk layout, with impermanence:
 # @root on /dev/nvme0n1 is rolled back to @root-blank on every boot;
 # @persist holds anything declared via the preservation-server module.
-# @nix and the secondary SSD's @data subvolume are unchanged.
 _: {
   imports = [ ./_rollback-root.nix ];
 
@@ -36,7 +35,7 @@ _: {
               size = "100%";
               content = {
                 type = "btrfs";
-                extraArgs = [ "-f" ]; # Override existing partition
+                extraArgs = [ "-f" ];
                 # Subvolumes must set a mountpoint in order to be mounted,
                 # unless their parent is mounted
                 subvolumes = {

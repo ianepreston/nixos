@@ -11,25 +11,7 @@
 # derives it from the disk key ("disk-primary-root" on the bare-metal
 # hosts, "disk-disk0-root" on the VMs).
 #
-# History: see ianepreston/nixos#310. The previous version enumerated
-# nested subvolumes with `awk '{print $NF}'`, but awk is not present in
-# the systemd initrd, so the prune deleted nothing and then
-# `btrfs subvolume delete` failed on any old root that still contained
-# nested subvolumes ("directory not empty"). That failure, under the
-# `set -e` NixOS injects into initrd service scripts, aborted the
-# service *before* @root was recreated — leaving the host with no root
-# to mount and dropping it into emergency mode. This version (a) drops
-# the awk dependency by letting `btrfs subvolume delete --recursive`
-# handle nested subvolumes, (b) recreates @root *before* the prune, and
-# (c) makes the prune strictly best-effort so it can never block boot.
-#
-# #910: on a disk without @root-blank (terra, after the wrong host's
-# config was switched onto it) the archive ran, the snapshot had no
-# source, and every generation was left with no @root to mount. The
-# script now refuses to run without @root-blank, and snapshots the new
-# root as @root-new before archiving the live one, so a failed snapshot
-# never moves @root. Failures exit non-zero; nothing here Requires= the
-# service, so boot proceeds on the untouched @root.
+# Failure ordering and safety invariants live in ./_rollback-root-script.nix.
 {
   config,
   lib,
@@ -83,11 +65,8 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # If the initrd ever fails (e.g. a future rollback bug), drop to an
-    # unauthenticated emergency shell on the console instead of hanging
-    # unreachable — recovering hpp-1 in #310 otherwise needed a rescue
-    # ISO. Acceptable here: the root disk is unencrypted, so console
-    # access already implies data access.
+    # Console recovery needs an unauthenticated emergency shell. The root disk
+    # is unencrypted, so physical console access already implies data access.
     boot.initrd.systemd.emergencyAccess = true;
 
     boot.initrd.systemd.services.rollback-root = {

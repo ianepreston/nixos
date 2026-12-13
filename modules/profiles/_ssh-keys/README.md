@@ -23,26 +23,17 @@ titled by hostname. That scoping is the point: a host needs read access to one
 repo, and a deploy key gives exactly that, with per-host revocation. List them
 with `gh repo deploy-key list --repo ianepreston/nix-secrets`.
 
-This was not always so. Until #543 every host key was an *account-level* SSH key
-on the `ianepreston` account — read-write on every repo the account can reach —
-so popping any host yielded write access to all source. Account keys are now
-exactly the two YubiKeys plus one work laptop; no machine key is among them.
-
 Two consequences worth keeping straight:
 
 - Removing a `.pub` from this directory does **not** retire that key. It ends
   fleet *login* only; the key stays live as a machine identity on GitHub until
   its deploy key is deleted too.
 - Conversely, deleting a host's deploy key does not de-authorize it for login.
-  The two halves are now genuinely independent, which is the whole point of the
-  split: **sops `ssh/ed25519` is machine identity for GitHub; this directory is
-  human identity for login; the two never mix.**
+  GitHub deploy keys and fleet login keys must be retired independently.
+  Keep machine identities scoped to GitHub, except for the explicit recovery
+  exception below.
 
-`task bootstrap:secrets` used to write each new host's machine key into this
-directory automatically, which is how `id_amos1.pub` — a **server's** key —
-came to be trusted by every workstation, handing anyone who compromised prod an
-SSH session on `terra` and `luna`. That behaviour was removed in #498; the task
-now prints the key instead.
+`task bootstrap:secrets` prints a new host's machine public key; do not add it here.
 
 A machine pubkey is never lost by not being committed here. Recover it with
 either of:
@@ -71,10 +62,8 @@ Add a section here explaining the cost whenever you add to it.
 
 ## `id_penguin.pub` is a deliberate exception
 
-Everything else here is now hardware-backed — the last software key,
-`id_terra.pub`, went with wave 3 of #500. `id_penguin.pub` is the exception, and
-is **kept on purpose** as the break-glass path into the fleet when no YubiKey
-works. Because `modules/hosts/iso.nix` authorizes this same directory for both
+`id_penguin.pub` is the sole software-key exception, **kept on purpose** as the
+break-glass path into the fleet when no YubiKey works. Because `modules/hosts/iso.nix` authorizes this same directory for both
 `ipreston` and root, keeping it also keeps a non-sk way into the recovery ISO.
 
 penguin cannot hold a hardware key: ChromeOS does not pass FIDO2 into Crostini.
@@ -85,15 +74,12 @@ nothing inside the container.
 
 Be clear about what the exception costs: `id_penguin.pub` is penguin's sops
 `ssh/ed25519`, a passphraseless machine key, and by the rules at the top of this
-file that makes it passwordless root fleet-wide — the exact property this
-migration removes everywhere else. It is an accepted trade for a recovery path,
-not drift, and `softwareKeyExceptions` in `lib/fleetSshKeys.nix` carries it as a
+file that makes it passwordless root fleet-wide. This is an accepted recovery
+trade-off, and `softwareKeyExceptions` in `lib/fleetSshKeys.nix` carries it as a
 named exception.
 
-So what the check actually asserts is not *"the fleet is hardware-only"* — it
-plainly is not, while this file is here — but *"there is exactly one software
-key and it is this one"*. That weaker claim is the useful one: it is an
-inventory of accepted exceptions, in code, that fails closed.
+The check enforces the named software-key exception and rejects any additional
+software key at evaluation time. Hardware-backed keys remain the default.
 
 ## The private half of a hardware key
 
@@ -118,9 +104,7 @@ per token.
 
 ## If you lose both YubiKeys
 
-With the fleet on hardware-only keys, losing both tokens means no remote SSH to
-any NixOS host. That is not a total lockout — there are three ways back in,
-listed in the order you would reach for them:
+If both tokens are lost, use one of these recovery paths, in order:
 
 1. **`id_penguin.pub`.** Still authorized fleet-wide and on the recovery ISO,
    for exactly this. See the section above.
@@ -134,7 +118,7 @@ listed in the order you would reach for them:
 3. **blikvm**, for the hosts it is wired to — out-of-band keyboard/video, so it
    reaches the console (and the bootloader) without SSH at all. It authenticates
    with its own password and its web UI, not with any key in this directory, so
-   nothing in this migration can lock you out of it. See the non-NixOS hosts
+   fleet key changes cannot lock you out of it. See the non-NixOS hosts
    section below.
 
 Route 2 has never been exercised end to end — it depends only on the sops
@@ -155,14 +139,14 @@ their `authorized_keys` must be pruned by hand.
 
 ## The three hosts outside NixOS management
 
-No deploy reaches these, so their key sets are maintained by hand. State as of
-2026-09-03, after the wave-2 prune:
+No deploy reaches these, so their key sets are maintained by hand. Last
+verified 2026-09-03:
 
 | Host | Authorized | Notes |
 |---|---|---|
-| `laconia` | both sk keys only | Synology DSM. Ahead of the fleet — no software key at all, so SSH is hardware-only here. DSM's own web UI and the physical console remain the fallback. |
+| `laconia` | both sk keys only | Synology DSM. SSH is hardware-only here. DSM's own web UI and the physical console remain the fallback. |
 | `behemoth` | both sk keys, plus `ipreston@laconia` | FreeBSD. See below. |
-| `blikvm` | — | Accepts no pubkey from this fleet under any of `root` / `blikvm` / `admin` / `pi`; sshd offers password auth. Its break-glass is a password and its web UI, so this migration does not affect it and there is nothing here to prune. |
+| `blikvm` | — | Accepts no pubkey from this fleet under any of `root` / `blikvm` / `admin` / `pi`; sshd offers password auth. Its break-glass is a password and its web UI, so fleet public-key changes do not affect it. |
 
 ### Why `behemoth` trusts a `laconia` key
 
@@ -170,8 +154,6 @@ No deploy reaches these, so their key sets are maintained by hand. State as of
 **deliberate machine-to-machine credential**: laconia runs scheduled tasks that
 ssh into behemoth to retrieve ACME certificates.
 
-It looks exactly like the thing this migration removes — a machine identity
-trusted as a login credential — so it is called out here specifically to stop a
-future audit deleting it. The distinction that makes it fine: it authorizes one
-known automated job between two hosts, not a human login trusted fleet-wide, and
-neither host is in `_ssh-keys/`'s blast radius.
+Keep this deliberate machine-to-machine credential scoped to that job. It
+authorizes one automated connection between two hosts, rather than human login
+across the fleet; neither host is managed by `_ssh-keys/`.

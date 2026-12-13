@@ -54,9 +54,8 @@ ENVIRONMENT_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 # [A-Za-z0-9._-] and is never "." or "..".
 GITHUB_OWNER_RE = re.compile(r"[A-Za-z0-9](?:-?[A-Za-z0-9])*\Z")
 GITHUB_REPOSITORY_RE = re.compile(r"[A-Za-z0-9._-]{1,100}\Z")
-# Version one of the credential grant deliberately supports only what a
-# normal clone/push/PR workflow needs.  Adding a permission is separate work:
-# it widens what a token copied out of the guest can do for its hour.
+# Credential grants cover clone/push/PR workflows. Review added permissions:
+# each widens what a token copied out of the guest can do for its hour.
 GITHUB_PERMISSIONS = ("contents", "pull_requests")
 GITHUB_ACCESS = ("read", "write")
 # A project's literal [environment] is sourced by every agent shell after the
@@ -370,8 +369,7 @@ def parse_profile(
         "digest": file_digest_data(resolved_modules),
     }
     bundles = parse_bundles(value.get("bundles", []), catalog)
-    # Emitted only when declared: a policy recorded before bundles existed
-    # must keep matching an unchanged specification.
+    # Omit empty optional fields to preserve recorded-policy compatibility.
     if bundles:
         profile["bundles"] = bundles
     return profile
@@ -1029,8 +1027,7 @@ def render_policy(
         "strict_v4": strict_v4,
         "strict_v6": strict_v6,
     }
-    # Emitted only when declared: a policy recorded before [github] existed
-    # must keep matching an unchanged, credential-free specification.
+    # Omit undeclared grants to preserve credential-free recorded policies.
     if config["github"] is not None:
         policy["github"] = config["github"]
     # Likewise only when declared. Only each name and env are policy; the

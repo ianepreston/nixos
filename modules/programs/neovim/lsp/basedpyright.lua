@@ -6,8 +6,6 @@ local opts = {
         autoSearchPaths = true,
         useLibraryCodeForTypes = true,
         diagnosticMode = "openFilesOnly",
-        -- You can soften this while testing:
-        -- diagnosticSeverityOverrides = { reportMissingModuleSource = "information" },
       },
     },
     basedpyright = {

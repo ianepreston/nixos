@@ -1,4 +1,3 @@
-# Mesh Tools - HM Simple Aspect
 # CLI tooling for preparing 3D-print meshes. Currently ships one command:
 #
 #   fix-mesh <file.stl> [more files ...]
@@ -19,8 +18,6 @@ _: {
       fix-mesh = pkgs.writeShellApplication {
         name = "fix-mesh";
         runtimeInputs = [ pkgs.blender ];
-        # writeShellApplication prepends the shebang and `set -euo pipefail`,
-        # and runs shellcheck at build time.
         text = ''
           merge_dist="''${MERGE_DIST:-0.0001}"
           min_shell_faces="''${MIN_SHELL_FACES:-20}"

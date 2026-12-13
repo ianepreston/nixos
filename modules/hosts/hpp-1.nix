@@ -6,7 +6,6 @@
   ...
 }:
 {
-  # networking.hostName is single-sourced from hostSpec by mkNixosHost.
   flake.nixosConfigurations.hpp-1 = config.flake.lib.mkNixosHost {
     inherit inputs;
     hostSpec = hostSpecs.hpp-1;
@@ -19,7 +18,7 @@
       intel-quicksync
       server
       server-apps
-      # Route-only: fronts terra's llama-server with TLS + authentik.
+      # Route-only: fronts terra's Basalt server with TLS + authentik.
       # No inference runs here (see modules/apps/llm-terra.nix).
       llm-terra
       # Imported here rather than via a profile so a future move to a
@@ -63,33 +62,12 @@
           )
         ];
 
-        # Valheim dev instance — a place to test BepInEx mods, image
-        # bumps and config changes before they reach amos1 (#644), under
-        # the same crossplay backend prod runs (#771).
-        #
-        # `gamePort = 2466` is what keeps this off amos1's PlayFab
-        # endpoint: amos1 is on 2456 behind the same public IP, and a join
-        # code resolves to `<public-ip>:<port>`, so a shared port would
-        # have each server answer the other's codes (2026-09-11,
-        # 2026-09-21; see "Endpoint exclusivity" in ../apps/valheim.nix).
-        # It stays 2466 if this drops back to `crossplay = false` to act as
-        # a Steam-backend control — then join by typing 192.168.10.10:2466
-        # into Join Game -> Add server.
-        #
-        # Join codes go to a dedicated channel players actually watch
-        # (`joincodeWebhookSecret` defaults to `valheim/discord_webhook`, so
-        # no override here — hpp-1's sops file already carries its own
-        # `valheim/discord_webhook` value, distinct from amos1's).
-        # `task valheim:joincode HOST=hpp-1` prints the current code too.
-        #
-        # `playerNotify = false` because join/leave here is still
-        # terminal-side noise, not something the players' Discord channel
-        # wants — unlike the join code, that's a per-host toggle and not
-        # tied to the webhook repoint above; see the option's description
-        # for how to turn it on if that changes. The cost is that the
-        # join-code watchdog detects an unconfirmed code here but never
-        # restarts to recover — it needs that roster to know nobody is on.
-        # Restart by hand.
+        # Keep a distinct game port from amos1 under the shared public IP,
+        # even with crossplay off; see Endpoint exclusivity in ../apps/valheim.nix.
+        # Join codes use this host's valheim/discord_webhook secret.
+        # playerNotify is off to keep dev join/leave noise out of Discord.
+        # Without its roster the join-code watchdog cannot prove the server is
+        # empty and will not restart to recover; restart manually if needed.
         myValheim = {
           enable = true;
           crossplay = true;
@@ -105,12 +83,9 @@
         system.stateVersion = "25.11";
       }
 
-      # Valheim dev experiments (#772). This block is the record of what is
-      # under test on hpp-1; amos1 gets none of it unless its own host file
-      # says so (today: the #671 networking plugin). Revert one entry at a time — removing a
-      # plugin and deploying cleans its files and declared config, leaving
-      # the world and BepInEx's own files alone. Results and per-plugin
-      # notes: "Mods and dev experiments" in ../apps/_valheim/README.md.
+      # Host-specific experiments; removing a plugin cleans its managed files,
+      # leaving the world and BepInEx state intact. See Mods and dev experiments
+      # in ../apps/_valheim/README.md for plugin constraints.
       (
         { config, ... }:
         {
@@ -121,14 +96,8 @@
             worldModifiers.preset = "hard";
             worldModifiers.raids = "none";
 
-            # #671: FiresGhettoNetworking, the plugin amos1 runs too, so a
-            # deploy here exercises exactly what prod gets on its next
-            # auto-upgrade. BetterNetworking10 stays packaged as the
-            # alternative (one networking plugin at a time, asserted);
-            # why FGN won is under "Packaged plugins" in the README. No
-            # `settings`: its crossplay handling (a real 20 KB in-flight
-            # window, RPC area-of-interest, ZDO deltas) is on by default,
-            # and its server auto-tune owns the rest.
+            # Match prod's networking plugin. Its crossplay defaults and server
+            # auto-tune need no settings; see Packaged plugins in the README.
             bepinexPlugins = [
               config.myValheim.availablePlugins.firesGhettoNetworking
             ];

@@ -4,9 +4,8 @@
 # host before the VM exists, not in the Linux guest.
 set -euo pipefail
 # Command substitutions must inherit errexit: launcher helpers such as
-# prepare_git_worktree run inside $(...), and without this a failed `git
-# worktree add` returned its destination anyway, so Lima mounted an empty
-# directory at /workspace instead of refusing to start.
+# prepare_git_worktree run inside $(...). A failed git worktree add must
+# stop the launcher before it can mount an empty directory at /workspace.
 shopt -s inherit_errexit
 
 # coding-sandbox.nix fixes the VM backend for the host platform at build time:
@@ -2068,7 +2067,7 @@ instance_action() {
       note "stopped. State remains until sandbox destroy."
       ;;
   esac
-  # The guest command's own status, as before; the EXIT trap still removes a
+  # Return the guest command's status; the EXIT trap still removes a
   # staged credential that the session never consumed.
   return "$session_status"
 }

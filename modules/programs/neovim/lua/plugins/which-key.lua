@@ -14,8 +14,6 @@ local M = {
     spec = {
       {
         mode = { "n", "v" },
-        -- Good choice for your personal set of frequently used keybinds
-        -- It you add keybinds under leader leader in keymaps.lua, they will be automatically grouped here
         { "<leader><leader>", group = "frequent" },
         { "<leader>d", group = "debug" },
         { "<leader>f", group = "find & files" },
@@ -28,7 +26,6 @@ local M = {
         { "<leader>s", group = "session" },
         { "<leader>b", group = "buffers" },
         { "<leader>t", group = "terminal" },
-        -- Second terminal is opinionated, if you want it -- uncomment keybinds for it in keymaps.lua
         { "<leader>t2", group = "second terminal" },
         { "<leader>o", group = "options, ui" },
         { "<leader>x", group = "diagnostics/trouble" },
@@ -43,9 +40,6 @@ local M = {
       },
     },
     icons = {
-      -- separator = "󱦰", -- symbol used between a key and it's label
-      -- breadcrumb = "»", -- symbol used in the command line area that shows your active key combo
-      -- group = "+", -- symbol prepended to a group
       rules = {
         { pattern = "lsp", icon = " ", color = "cyan" },
         { pattern = "save", icon = " ", color = "cyan" },
@@ -57,17 +51,12 @@ local M = {
       },
     },
     win = {
-      -- If it's difficult to distinguish which-key popup from the background
-      -- and preset = "modern" is too narrow for you, set it to "classic" and uncomment this
-      -- border = "single",
     },
   },
 }
 
 function M.config(_, opts)
-  -- `which-key` may report an annoying info message for some plygins using operator-pending mode.
-  -- It is safe to ignore this message: according to `which-key`, `Overlapping keymaps are only reported for informational purposes`.
-  -- If you want to see the message, you can comment out the following block:
+  -- Operator-pending overlaps are informational, so suppress the health notice.
   local original_notify = vim.notify
   vim.notify = function(msg, ...)
     if not msg:match "checking for overlapping keymaps" then

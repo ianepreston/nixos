@@ -7,7 +7,6 @@
   ...
 }:
 {
-  # networking.hostName is single-sourced from hostSpec by mkNixosHost.
   flake.nixosConfigurations.luna = config.flake.lib.mkNixosHost {
     inherit inputs;
     hostSpec = hostSpecs.luna;
@@ -67,24 +66,10 @@
               systemd-boot.enable = true;
               efi.canTouchEfiVariables = true;
             };
-            # Pinned off linuxPackages_latest. The NVIDIA kernel module
-            # fails to build against 7.x — nvidia/os-interface.c calls
-            # strncpy() without including <linux/string.h>, which 7.x no
-            # longer pulls in transitively:
-            #   error: implicit declaration of function 'strncpy'
-            # This was pinned to linuxPackages_7_1 (#512) until 7.1 went
-            # EOL and nixpkgs removed it; 7.2 still fails the same way, so
-            # luna now rides the nixpkgs default kernel like terra/amos1
-            # (the other nvidia hosts).
-            #
-            # Independent of the driver *branch* pin in
-            # modules/hardware/nvidia-gtx1060.nix (#767): 580.173.02 and
-            # 595.71.05 both hit this identical strncpy error on 7.2.8, so
-            # moving luna to the 580 LTSB line neither fixes nor worsens the
-            # constraint here. It does narrow the exit condition, though —
-            # luna is pinned to 580 for the life of its Pascal card, so
-            # revert to `pkgs.linuxPackages_latest` once **580** builds
-            # against 7.x, not merely once some newer mainline driver does.
+            # NVIDIA 580 fails against kernel 7.x: os-interface.c uses strncpy
+            # without linux/string.h (implicit declaration, #512, #767).
+            # Keep the nixpkgs default kernel until the 580 branch builds on 7.x;
+            # a newer mainline driver building is insufficient for this Pascal GPU.
             kernelPackages = pkgs.linuxPackages;
           };
 

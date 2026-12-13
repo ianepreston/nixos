@@ -1,4 +1,3 @@
-# NOTE: ... is needed because dikso passes diskoFile
 _: {
   disko.devices = {
     disk = {
@@ -12,14 +11,7 @@ _: {
               priority = 1;
               name = "BIOS";
               size = "2M";
-              # end = "2MiB";
               type = "EF02";
-              # content = {
-              #   type = "filesystem";
-              #   format = "vfat";
-              #   mountpoint = "/boot";
-              #   mountOptions = [ "defaults" ];
-              # };
             };
             boot = {
               priority = 2;
@@ -37,7 +29,7 @@ _: {
               size = "100%";
               content = {
                 type = "btrfs";
-                extraArgs = [ "-f" ]; # Override existing partition
+                extraArgs = [ "-f" ];
                 # Subvolumes must set a mountpoint in order to be mounted,
                 # unless their parent is mounted
                 subvolumes = {

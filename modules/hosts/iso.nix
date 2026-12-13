@@ -1,5 +1,4 @@
 # ISO - Recovery/installer image
-# Self-contained: doesn't use workstation profile or old host patterns.
 # Provides a minimal environment with SSH access for recovery.
 {
   inputs,
@@ -12,7 +11,6 @@ let
   pubKeys = config.flake.lib.fleetSshKeys ../profiles/_ssh-keys;
 in
 {
-  # networking.hostName is single-sourced from hostSpec by mkNixosHost.
   flake.nixosConfigurations.iso = config.flake.lib.mkNixosHost {
     inherit inputs hostSpec;
     extraModules = [
@@ -28,7 +26,6 @@ in
           ...
         }:
         {
-          # ========== User ==========
           users.users.${hostSpec.username} = {
             name = hostSpec.username;
             shell = pkgs.zsh;
@@ -42,8 +39,6 @@ in
           };
 
           programs.zsh.enable = true;
-
-          # ========== Home-Manager ==========
           home-manager = {
             useGlobalPkgs = true;
             useUserPackages = true;
@@ -63,8 +58,6 @@ in
               }
             ];
           };
-
-          # ========== ISO Config ==========
           environment.etc.isoBuildTime = {
             text =
               if builtins ? currentTime then

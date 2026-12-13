@@ -21,13 +21,11 @@ local M = {
         local MiniFiles = require "mini.files"
         local path = vim.api.nvim_buf_get_name(0)
 
-        -- If buffer has no name or the path doesn't exist, use CWD
         if path == nil or path == "" or vim.loop.fs_stat(path) == nil then
           MiniFiles.open(vim.loop.cwd(), true)
           return
         end
 
-        -- Otherwise, open at the current file's directory
         MiniFiles.open(path, true)
       end,
       desc = "Open mini.files explorer (directory of current file)",
@@ -39,7 +37,6 @@ local M = {
       end,
       desc = "Open mini.files explorer (cwd)",
     },
-    -- move
     { keymap.left, mode = { "n", "x" } },
     { keymap.right, mode = { "n", "x" } },
     { keymap.down, mode = { "n", "x" } },
@@ -48,12 +45,10 @@ local M = {
 }
 
 function M.init()
-  -- icons
   package.preload["nvim-web-devicons"] = function()
     require("mini.icons").mock_nvim_web_devicons()
     return package.loaded["nvim-web-devicons"]
   end
-  -- indentscope and pairs
   vim.api.nvim_create_autocmd("FileType", {
     -- Not all of these are filetypes, actually
     pattern = {
@@ -91,14 +86,11 @@ function M.init()
     end,
   })
 
-  -- Statusline UI
   vim.o.laststatus = 3
   vim.o.showmode = false
 end
 function M.config(_, opts)
-  --------------------------------------------------------------------------------------
-  -- AI
-  --------------------------------------------------------------------------------------
+  -- Text objects
   require("mini.ai").setup(opts.ai())
 
   -- Optional: registering text objects in which-key (Source: LazyVim)
@@ -156,37 +148,21 @@ function M.config(_, opts)
   end
 
   require("which-key").add(ret, { notify = false })
-  --------------------------------------------------------------------------------------
-  --  COMMENT
-  --------------------------------------------------------------------------------------
+
   require("mini.comment").setup()
-  --------------------------------------------------------------------------------------
-  --  INDENTSCOPE
-  --------------------------------------------------------------------------------------
+
   require("mini.indentscope").setup(opts.indentscope)
-  --------------------------------------------------------------------------------------
-  --  FILES
-  --------------------------------------------------------------------------------------
+
   require("mini.files").setup(opts.files)
-  --------------------------------------------------------------------------------------
-  --  MOVE
-  --------------------------------------------------------------------------------------
+
 
   require("mini.move").setup(opts.move)
-  --------------------------------------------------------------------------------------
-  --  NOTIFY
-  --------------------------------------------------------------------------------------
+
   require("mini.notify").setup()
 
-  --------------------------------------------------------------------------------------
-  -- SESSIONS
-  --------------------------------------------------------------------------------------
 
   require("mini.sessions").setup(opts.sessions)
-  --------------------------------------------------------------------------------------
-  --------------------------------------------------------------------------------------
-  --  STATUSLINE
-  --------------------------------------------------------------------------------------
+
 
   require("mini.diff").setup() -- helps statusline, not currently independently configured
   require("mini.git").setup() -- helps statusline, not currently independently configured
@@ -207,17 +183,9 @@ function M.config(_, opts)
   })
 
   require("mini.statusline").setup(opts.statusline)
-  --------------------------------------------------------------------------------------
-  -- SURROUND
-  --------------------------------------------------------------------------------------
+
   require("mini.surround").setup(opts.surround)
 
-  -- -- Map <M-e> to start surround operator, roughly mimicking "FastWrap"
-  -- -- Workflow: <M-e> then type the surrounding char (like ( [ { " ' < > ), then a motion
-  -- -- Examples: <M-e>(iw  or  <M-e>"ap  or  visually select then <M-e>{
-  -- vim.keymap.set({ "n", "x" }, "<M-e>", function()
-  --   return "ys" -- start surround operator (normal) / surround selection (visual)
-  -- end, { expr = true, silent = true, desc = "Surround (wrap) like FastWrap" })
 end
 
 return M

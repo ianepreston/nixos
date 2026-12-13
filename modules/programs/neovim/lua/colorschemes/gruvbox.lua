@@ -25,9 +25,6 @@ local M = {
       BufferlineTabSeparator = { fg = dark4 },
       BufferlineTabSeparatorSelected = { fg = dark4 },
 
-      -- Uncomment to make window separator green (for some people it's too much color in UI)
-      -- WinSeparator = { fg = neutral_aqua },
-
       FlashLabel = { fg = bright_orange, bold = true },
       WhichKeySeparator = { fg = neutral_yellow },
       WhichKey = { fg = bright_yellow },

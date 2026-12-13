@@ -1,4 +1,3 @@
-# Ghostty - HM Simple Aspect
 # Ghostty terminal configuration
 # NixOS: managed via programs.ghostty (installed by nix)
 # Darwin: config file only (installed via Homebrew)

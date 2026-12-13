@@ -1,14 +1,5 @@
-# Paperless lookup - HM Simple Aspect
-# Read-only Paperless-ngx document lookup for agent sessions (#1045):
-#
-#   paperless-lookup search TEXT [--tag NAME] [--type NAME] [--limit N]
-#   paperless-lookup get ID [--start N] [--max-chars N]
-#
-# A plain command on PATH, so every harness the Omnigent host runs reaches it
-# through its shell tool. The CLI contract (JSON shape, exit codes) is the
-# header of _paperless-lookup/paperless-lookup.py. Why a CLI rather than an
-# MCP server, the reader account, the token and the prod setup:
-# docs/runbooks/paperless-lookup.md.
+# Read-only Paperless lookup for agent shell tools. CLI/JSON contract:
+# _paperless-lookup/paperless-lookup.py; operator setup: docs/runbooks/paperless-lookup.md.
 { hostSpecs, ... }:
 {
   flake.modules.homeManager.paperless-lookup =
@@ -20,8 +11,7 @@
       url = "https://paperless-ngx.${instance.serverDomain}";
       tokenPath = "${config.xdg.configHome}/sops-nix/secrets/paperless-lookup-api-token";
 
-      # doCheck = false: ruff (git-hooks.nix) is the single Python authority,
-      # as with wealthsimple-convert.
+      # Python lint is owned by modules/flake/git-hooks.nix.
       lookup = pkgs.writers.writePython3Bin "paperless-lookup" {
         doCheck = false;
       } (builtins.readFile ./_paperless-lookup/paperless-lookup.py);

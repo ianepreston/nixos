@@ -1,7 +1,3 @@
--- Autocommands allow execution of arbitrary code upon specified conditions like
--- For autocmd description, see `desc` field
--- events: https://neovim.io/doc/plugins/autocmd.html#events (FileType is an event, too)
-
 vim.api.nvim_create_autocmd({ "BufWritePre" }, {
   desc = "Create missing directories when saving a file if they don't exist",
   callback = function(event)
@@ -70,23 +66,3 @@ vim.api.nvim_create_autocmd({ "BufEnter" }, {
     end
   end,
 })
-
--- You may put your autocommands here
-
--- Example of useful autocommand
--- vim.api.nvim_create_autocmd({ "BufWritePre" }, {
---   desc = "Auto-format *.rs (rust) files prior to saving them",
---   pattern = { "*.rs" },
---   callback = function()
---     vim.lsp.buf.format { async = false }
---   end,
--- })
-
--- Example of useful autocommand
--- vim.api.nvim_create_autocmd({ "BufWritePost" }, {
---   desc = "refreshing codelens (file-specific LSP actions) for java",
---   pattern = { "*.java" },
---   callback = function()
---     vim.lsp.codelens.refresh()
---   end,
--- })

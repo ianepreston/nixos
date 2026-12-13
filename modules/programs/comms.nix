@@ -1,4 +1,3 @@
-# Comms - HM Simple Aspect
 # Signal Desktop
 _: {
   flake.modules.homeManager.comms =

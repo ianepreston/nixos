@@ -6,7 +6,6 @@
   ...
 }:
 {
-  # networking.hostName is single-sourced from hostSpec by mkNixosHost.
   flake.nixosConfigurations.toshibachromebook = config.flake.lib.mkNixosHost {
     inherit inputs;
     hostSpec = hostSpecs.toshibachromebook;
