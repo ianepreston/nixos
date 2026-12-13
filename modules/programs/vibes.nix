@@ -14,8 +14,10 @@
 # Local providers use router role aliases, not model filenames. Keep the roles,
 # context windows and optional thinkingLevelMap aligned with the host modules.
 # Thinking controls are template-specific; do not assume reasoning_effort gates
-# a hybrid model's thinking. Both clients use Caddy/API-key routes even on terra
-# itself; terra's provider is unavailable while that desktop is powered off.
+# a hybrid model's thinking.
+# Set chat_template_kwargs.enable_thinking = false via pi samplingParams or opencode options.
+# Both clients use Caddy/API-key routes even on terra itself; terra's provider
+# is unavailable while that desktop is powered off.
 # OpenCode's openai-compatible provider is bundled and needs no npm fetch.
 #
 # Gate the entire sops-dependent module through imports using specialArgs.

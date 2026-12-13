@@ -60,10 +60,12 @@
     authentik-nix.url = "github:nix-community/authentik-nix";
     # SparkyFitness ships a native NixOS module. Its non-commercial licence
     # excludes it from nixpkgs. Keep upstream's nixpkgs for its coupled pnpm builds.
-    # Tag/hash update workflow: docs/agents/fetch-hashes.md.
+    # Move the tag *and* run `nix flake update sparkyfitness`; eval reads flake.lock.
+    # Input update workflow: docs/agents/app-packaging.md.
     sparkyfitness.url = "github:CodeWithCJ/SparkyFitness/v1.13.2";
     # Keep QMD's own nixpkgs: its node_modules hash depends on that pin's bun.
-    # Tag/hash update workflow: docs/agents/fetch-hashes.md.
+    # Move the tag *and* run `nix flake update qmd`; eval reads flake.lock.
+    # Input update workflow: docs/agents/app-packaging.md.
     qmd.url = "github:tobi/qmd/v2.9.0";
     # Omnigent server NixOS and desktop HM modules. The desktop needs electron_45
     # from nixpkgs-unstable. Update the locked main revision with nix flake update omnigent.
