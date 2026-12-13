@@ -229,8 +229,9 @@ Clients address roles by alias (`text`, `vision`, `code`). Each engine loads
   in the request body (or `?model=` on GET endpoints). `--models-max` is
   pinned to **1**. amos1 declares a single GGUF with both `text` and `vision`
   aliases (~7186 MiB resident against the 7680 MiB budget), so a text request
-  followed by an image request does not reload. A swap only happens if a
-  second configured model is added later.
+  followed by an image request does not reload. A swap still happens if a
+  second configured model is added later, or if a leftover GGUF in
+  `LLAMA_CACHE` is requested (see cache note below).
 - **terra (Basalt):** the Basalt router starts one engine process per loaded
   model. `text` and `code` are one entry (aliases.patch), so switching between
   those roles costs nothing; swapping to `vision` costs 4–9 s from NVMe.
@@ -241,10 +242,10 @@ is a separate pack (terra).
 
 Three consequences worth knowing:
 
-- **The `model` field is now mandatory and exact.** Single-model mode ignored
-  it; the router answers `400 model name is missing from the request` without
-  one and `400 model 'x' not found` for a name it doesn't have. Don't send a
-  placeholder model name: the router rejects it.
+- **The `model` field is mandatory and exact.** The router answers `400 model
+  name is missing from the request` without one and `400 model 'x' not found`
+  for a name it doesn't have. Don't send a placeholder model name: the router
+  rejects it.
 - **`aliases` is the stable name to point clients at.** amos1 registers
   `text` and `vision` on one model; terra registers `text`/`code` on Qwen4 and
   `vision` on Gemma 4. Swapping the weights underneath a role is a change to
@@ -411,9 +412,10 @@ card:
 | `nCpuMoeLayers = 30` | 15655 MiB | 11.0 GB | 1282.8 tok/s | 37.0 tok/s |
 | **`nCpuMoeLayers = 40`** | **12391 MiB** | **14.3 GB** | **1033.5 tok/s** | **30.0 tok/s** |
 
-Fewer offloaded layers is faster but leaves less margin: ~650 MiB on a card
-that also runs a desktop session is not enough. Prefer the largest `N` that
-still clears headroom under the router (here 40 measured ~10846 MiB resident).
+Increasing `N` moves more experts into host RAM and cuts throughput. Prefer
+the *smallest* `N` that still leaves enough VRAM headroom under the router:
+~650 MiB on a card that also runs a desktop session is not enough (here 40
+measured ~10846 MiB resident; 30 was faster but too tight).
 
 The host-RAM column needs reading carefully. Of that 14.3 GB of RSS, 13.6 GB is
 `RssFile`: the offloaded experts are an mmap of the GGUF, so the kernel accounts

@@ -43,8 +43,10 @@ GitHub**).
   contract. Paths move.
 - No "above / below / top of this file". Name the file and section.
 - Don't inventory which apps or hosts use an option; describe the mechanism.
-- Don't pin host-specific claims ("amos1 runs without it") or version numbers
-  in prose; point at the declaration instead.
+- Don't pin host-specific claims ("amos1 runs without it") in prose; point at
+  the declaration instead. Version numbers belong in prose only when they
+  explain an active constraint (upstream-bug workaround, compatibility floor);
+  don't duplicate a declared or pinned version just to repeat it.
 
 Before citing a path, option, task name or script, verify it still exists
 (`rg`, `task --list`, read the module). Fix or remove dead references.
@@ -73,12 +75,13 @@ include an explicit stale-prose sweep; use it.
 
 ## Derivation-affecting prose
 
-These edits change built derivations — treat them like code in the drvPath
-gate:
+These edits *can* change built derivations — treat them like code in the
+drvPath gate when they do:
 
-- comments inside Nix `''…''` / `"…"` strings;
-- `builtins.readFile`'d sources under `_<app>/`;
+- comments inside Nix `''…''` / `"…"` strings (host/module outputs);
+- `builtins.readFile`'d sources under `_<app>/` (host/module outputs);
 - rendered YAML (blueprint comments still go through substitution);
-- alert rule descriptions;
-- option `description`s (regenerate `docs/reference/options.md` with
-  `task docs:options` in the same change).
+- alert rule descriptions (host/module outputs);
+- option `description`s — these feed the options-reference derivation
+  (`docs/reference/options.md` via `task docs:options`), not necessarily a
+  host toplevel. Regenerate the reference in the same change when they change.
