@@ -23,8 +23,6 @@ local opts = {
           "${3rd}/luv/library",
         },
 
-        -- Slightly less correct way to fix the issue mentioned above. Uncomment if can't configure above
-        -- checkThirdParty = false,
       },
       telemetry = {
         enable = false,

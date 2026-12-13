@@ -1,4 +1,3 @@
-# Omnigent desktop + host tools - HM Simple Aspect
 # Electron client for an Omnigent server, from the omnigent-nix flake, plus the
 # flake's host module. Importing this aspect installs the desktop only:
 # `programs.omnigent.host` stays at the upstream defaults (off, no daemon). A

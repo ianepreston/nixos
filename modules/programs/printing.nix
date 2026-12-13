@@ -1,4 +1,3 @@
-# Printing - Simple Aspect
 # CUPS printing with cups-browsed disabled for security
 _: {
   flake.modules.nixos.printing = _: {

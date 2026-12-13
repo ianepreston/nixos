@@ -58,9 +58,8 @@
       indexConfig = (pkgs.formats.yaml { }).generate "qmd-index.yml" {
         # Shown beside every result, so kept short.
         global_context = "Personal Obsidian vault: home, homelab, health, family, hobbies, life admin.";
-        # Upstream's v2.9.0 defaults, written out: the CLI adds this block to
-        # index.yml itself when it is missing. Changing `embed` needs
-        # `qmd embed -f` to re-vectorise the vault.
+        # Declare these because QMD otherwise rewrites index.yml with its defaults.
+        # Changing embed requires qmd embed -f to re-vectorise the vault.
         models = {
           embed = "hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf";
           rerank = "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf";

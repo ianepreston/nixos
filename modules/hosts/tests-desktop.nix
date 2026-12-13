@@ -11,7 +11,6 @@
   ...
 }:
 {
-  # networking.hostName is single-sourced from hostSpec by mkNixosHost.
   flake.nixosConfigurations.tests-desktop = config.flake.lib.mkNixosHost {
     inherit inputs;
     hostSpec = hostSpecs.tests-desktop;

@@ -1,4 +1,3 @@
-# Media - HM Simple Aspect
 # Spotify + VLC
 _: {
   flake.modules.homeManager.media =

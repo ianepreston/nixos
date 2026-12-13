@@ -1,4 +1,3 @@
-# Moonlight - HM Simple Aspect
 # Game streaming client
 _: {
   flake.modules.homeManager.moonlight =

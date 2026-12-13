@@ -1,7 +1,4 @@
-# Darwin base profile - core configuration for all Darwin hosts
-# Parallel to base.nix for NixOS hosts
-#
-# This is a flake-parts module that registers flake.modules.darwin.base
+# Darwin counterpart to base.nix.
 { inputs, ... }:
 {
   flake.modules.darwin.base =
@@ -17,8 +14,6 @@
         inputs.home-manager.darwinModules.home-manager
         inputs.sops-nix.darwinModules.sops
       ];
-
-      # ========== Core System ==========
       nixpkgs.config.allowUnfree = true;
 
       environment.systemPackages = with pkgs; [
@@ -29,8 +24,6 @@
         wget
         tmux
       ];
-
-      # ========== User & Shell ==========
       users.users.${hostSpec.username} = {
         name = hostSpec.username;
         shell = pkgs.zsh;
@@ -55,8 +48,6 @@
           LimitLoadToSessionType = "Aqua";
         };
       };
-
-      # ========== Home-Manager ==========
       home-manager = {
         useGlobalPkgs = true;
         useUserPackages = true;

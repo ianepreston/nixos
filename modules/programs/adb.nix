@@ -1,4 +1,3 @@
-# ADB - HM Simple Aspect
 # Android Debug Bridge + Heimdall
 _: {
   flake.modules.homeManager.adb =

@@ -1,8 +1,5 @@
-# OrcaSlicer - HM Simple Aspect
-# Open (AGPL) FDM slicer; the deproprietary alternative to Bambu Studio
-# for the Bambu Lab P1S. Printing goes through bambuddy's Virtual Printer
-# (Proxy Mode): Orca talks the Bambu LAN protocol to bambuddy, which
-# relays to the real printer on the IoT VLAN. See modules/apps/bambuddy.nix.
+# Orca talks to bambuddy's Virtual Printer, which relays to the IoT VLAN.
+# Enabling this integration is blocked by the bind bug tracked in #298.
 #
 # Why this module patches a CA into Orca:
 #   bambuddy's VP terminates the printer MQTT-over-TLS leg with a per-instance
@@ -34,9 +31,6 @@ _: {
   flake.modules.homeManager.orca-slicer =
     { pkgs, ... }:
     let
-      # printer.cer with bambuddy's VP CAs appended — built by concatenation,
-      # not by rebuilding orca-slicer. Cats the upstream bundle (fails the
-      # build loudly if that path ever moves on a version bump).
       patchedCert = pkgs.runCommand "orca-printer-cer-bambuddy" { } ''
         cat ${pkgs.orca-slicer}/share/OrcaSlicer/cert/printer.cer ${./bambuddy-vp-ca.crt} > "$out"
       '';

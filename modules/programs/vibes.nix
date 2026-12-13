@@ -1,182 +1,40 @@
-# Vibes - HM Simple Aspect
-# Terminal coding agents: Claude Code, pi, and opencode.
+# Terminal coding agents: Claude Code, pi and OpenCode, from nixpkgs-unstable.
+# The shared pi aspect owns pi's package/config; Lima owns the VM boundary.
+# Guest demos do not inherit this host-only agent or local-model configuration.
 #
-# gemini-cli used to be here and is gone: Google deprecated it, so it was
-# dead weight on every workstation. pi (earendil-works/pi) and opencode
-# (sst/opencode) replace it.
+# Claude's Linux wrapper prefixes LD_LIBRARY_PATH with unstable alsa-lib.
+# Children can then load libraries incompatible with the stable host's glibc.
+# Clear it in Claude settings: the loader reads it before settings apply, so
+# Claude retains its voice dependency while child tools get a clean environment.
+# Do not use patchelf on the bun executable: it segfaults (#977). A devshell
+# LD_LIBRARY_PATH is also cleared; set it explicitly in a tool command if needed.
+# OpenCode has no equivalent settings hook. For child GLIBC_2.x errors, inspect
+# wrapper library paths with objdump -T before changing the host tool.
 #
-# ## Why nixpkgs' `pi-coding-agent` and not lukasl-dev/pi.nix
+# Local providers use router role aliases, not model filenames. Keep the roles,
+# context windows and optional thinkingLevelMap aligned with the host modules.
+# Thinking controls are template-specific; do not assume reasoning_effort gates
+# a hybrid model's thinking. Both clients use Caddy/API-key routes even on terra
+# itself; terra's provider is unavailable while that desktop is powered off.
+# OpenCode's openai-compatible provider is bundled and needs no npm fetch.
 #
-# The shared pi aspect uses nixpkgs-unstable's `pi-coding-agent` on both
-# Linux and Darwin, served by cache.nixos.org without another flake input.
-# This module composes that aspect and contributes the Linux providers.
+# Gate the entire sops-dependent module through imports using specialArgs.
+# mkIf still validates undeclared sops options, while testing the options tree
+# for sops would make the module shape depend on its own fixpoint.
+# pi's writable settings and read-only models/MCP config: see pi.nix.
+# OpenCode stores providers with other settings in opencode.json: declare global
+# plugins here because opencode plugin --global cannot rewrite a store symlink.
+# Project config layers on top; credentials remain in writable auth.json.
+# Neither agent pins a default model, allowing authenticated hosted providers.
 #
-# The only thing pi.nix offers that nixpkgs doesn't is its jail.nix
-# bubblewrap wrapper; its other options (rules, skills, themes, settings,
-# models) are thin wrappers over writing files into the agent dir, which
-# is what our shared pi module already does. Taking it would cost
-# three transitive flake inputs (its own nixpkgs pin at unstable, bun2nix,
-# jail.nix) and a second update cadence. Lima is now the VM-grade sandbox
-# boundary (#539); this module deliberately remains host-only, so a guest
-# demo does not inherit these agents or their local-model configuration.
-#
-# opencode comes from `pkgsUnstable` for the same lag reason (1.18.25
-# against stable's 1.15.10). It needs no equivalent decision — there is no
-# competing community flake, and nixpkgs' wrapper already sets
-# `OPENCODE_DISABLE_AUTOUPDATE=true`, which is the one thing that would
-# otherwise fight a store-managed install.
-#
-# ## Unstable library paths must not reach tool processes (#977)
-#
-# On Linux, nixpkgs wraps `claude` with `--prefix LD_LIBRARY_PATH` naming
-# unstable's alsa-lib (for voice). The wrapper exports it, so every tool
-# process the agent starts inherits it. A 26.05 binary that links
-# libasound (qemu, under the coding sandbox) then loads the unstable copy,
-# which needs a newer glibc than 26.05 ships, and fails at load time.
-# Patching the path into the binary's RPATH instead is not an option:
-# patchelf on the bun executable makes it segfault.
-#
-# The fix is `env.LD_LIBRARY_PATH = ""` in the generated settings. Claude
-# Code puts that `env` block into its own process environment, so every
-# child inherits it (checked for the Bash tool), and glibc treats an
-# empty value as unset. Claude's own lookup is unaffected because ld.so
-# reads the variable once, at exec, before the settings are applied.
-# The cost is that an `LD_LIBRARY_PATH`
-# set *before* launching claude (a devshell's, say) is also cleared for
-# tool calls. Run such a command from the devshell directly, or prefix it
-# in the tool call.
-#
-# opencode's wrapper has the same shape (unstable gcc-lib and wayland) and
-# no settings hook to undo it. It is harmless while those libraries need
-# no newer glibc symbol than 26.05 provides, which holds today (at most
-# GLIBC_2.38 against 26.05's 2.42). Check with `objdump -T` on the paths
-# in `bin/opencode` if a tool started from opencode fails with
-# "version `GLIBC_2.x' not found".
-#
-# ## Local inference
-#
-# Both agents are pointed at the fleet's own inference servers (amos1's
-# llama-server, terra's Basalt since #1232), so an agent loop runs on
-# amos1/terra instead of a paid API: `~/.pi/agent/models.json` for pi,
-# `~/.config/opencode/opencode.json` for opencode. `llamaHosts` below is
-# the single description both are rendered from. See
-# modules/system/llama-cpp.nix and modules/system/basalt.nix for the
-# servers and modules/apps/llm.nix / modules/apps/llm-terra.nix for the
-# routes.
-#
-# Notes on the shape of those files, all verified against b9190 and a real
-# agent loop on each host rather than assumed:
-#
-# **The model ids are the routers' aliases, not GGUF names.** Router mode
-# requires an exact `model` field and rejects anything it doesn't know
-# (#519), and `myLlamaCpp.models.<name>.aliases` exists precisely so
-# clients can name a *role*. So `text`/`code`/`vision` here
-# survive swapping the GGUF underneath on either host; the `<repo>:<tag>`
-# names would not. The role set is per-host and is whatever that host's
-# model aliases add up to (`myLlamaCpp.models` on amos1, `myBasalt.models`
-# on terra) — amos1's 8 GB card carries only `text` and `vision`, terra
-# `text`, `code` and `vision` — so these two attrsets have to be edited in
-# lockstep with modules/hosts/{amos1,terra}.nix.
-#
-# **Tool calling needs no server-side change.** llama.cpp refuses a
-# `tools` param without `--jinja` ("tools param requires --jinja flag"),
-# but `--jinja` defaults to *enabled* in b9190, so `myLlamaCpp` gets it
-# for free and both agents complete a bash-tool -> answer loop against
-# either host as deployed.
-#
-# **No OpenAI-compat shims are needed.** pi's docs flag `developer`-role
-# and `reasoning_effort` support as the usual breakage on
-# OpenAI-compatible servers; llama-server accepts both (it ignores
-# `reasoning_effort` for Qwen3 rather than 400ing), so pi's `compat`
-# escape hatches stay unset and opencode's stock
-# `@ai-sdk/openai-compatible` needs no options beyond a URL and a key.
-#
-# **opencode's ai-sdk provider is bundled, not fetched.** Naming an `npm`
-# package in a provider block normally implies a runtime install; this one
-# ships inside the binary, verified by the absence of any `node_modules`
-# under the data dir after a completed run. So the config works on a host
-# that has never had network access to the npm registry.
-#
-# **Thinking is always on, and the lever differs per model.** The Qwen3
-# models are hybrid-thinking and `reasoning_effort` does not gate them, so
-# pi's `--thinking off` cannot suppress the `<think>` pass; what does work
-# is `chat_template_kwargs.enable_thinking = false`, which pi can send via
-# a model's `samplingParams` (merged verbatim into the request body) and
-# opencode via a model's `options`. gpt-oss is the exception — it reasons
-# through the harmony format, where `reasoning_effort` is a real knob
-# (low/medium/high, default medium) rather than an ignored field. Both are
-# left unset deliberately: reasoning is worth its tokens for agentic work.
-# Reach for the matching one if a small-context model is burning its
-# window on preamble.
-#
-# **Both endpoints go through caddy, including on terra itself.** terra
-# runs the server this points at, so its own requests loop out to
-# amos1's caddy and back over the LAN. That's accepted in exchange for one
-# identical file on every host: the alternative is a hostname conditional
-# in here for the sake of one hop on a wired segment. The `/v1/*` routes
-# bypass authentik when an `Authorization` header is present and are gated
-# by the API key instead, which is what makes this reachable
-# without a browser session — see the header of modules/apps/llm-terra.nix.
-#
-# The `llm-terra` route 502s whenever terra is powered off. That is
-# expected, not a fault; pick an `amos1` model instead.
-#
-# **Local inference is skipped where sops isn't.** penguin is a standalone
-# home-manager config (WSL) that imports neither half of
-# modules/system/sops.nix, so `sops.*` is not a declarable option there —
-# and a definition at an undeclared path is an eval error whatever its
-# value, so `lib.mkIf` does not help. The whole block therefore lives
-# behind `imports`, gated on specialArgs: those are settled before the
-# module fixpoint, whereas a condition read off `options` makes the
-# module's own shape depend on the option tree and recurses. penguin
-# gets working agents for hosted providers and no dead provider entries.
-#
-# ## What is and isn't managed
-#
-# pi's `settings.json` is deliberately *not* managed: pi writes it itself
-# (`/model` Ctrl+S, `/settings`, `pi install`), so a read-only store
-# symlink would break those. It needs no seeding either — with no
-# `defaultProvider`, pi picks the first model it has credentials for,
-# which is one of ours. `models.json` is safe to symlink because pi only
-# ever reads it.
-#
-# opencode has no such split: providers and every other setting share one
-# `opencode.json`, so managing the providers means managing the file. The
-# cost is that `opencode plugin --global` (which rewrites it) fails
-# against a store symlink — declare plugins here instead. Project-local
-# `opencode.json` still layers on top, and `opencode providers` writes
-# credentials to a separate `auth.json`, so neither is affected.
-#
-# Neither agent gets a default model pinned. Both would then start on a
-# local model even when a hosted provider is authenticated, which is the
-# wrong default for the machines this lands on.
-#
-# ## Web search (#515)
-#
-# Both agents get keyless hosted search: no API key, no sops, so unlike the
-# local-inference block it lands on penguin too. Exa and Parallel both
-# answer MCP `initialize` anonymously and passed a search -> answer loop
-# against every terra alias (docs/runbooks/local-llm.md, "Web search").
-#
-# - **pi** gets both as `direct` MCP servers. The default `codemode`
-#   exposure makes a small model write a script to reach a tool, which is
-#   the wrong trade for a two-tool server. Parallel's `send_feedback` is
-#   hidden: it sends model-written text to the vendor, which is an
-#   exfiltration channel for a prompt-injected page in an agent that can
-#   read files.
-# - **opencode** gets only its built-in `websearch` tool with the `exa`
-#   provider, which calls Exa's hosted MCP keyless (an `EXA_API_KEY` in the
-#   environment upgrades it to keyed). Parallel is not added as an MCP
-#   server: opencode 2.4.1 routes MCP calls through its `execute` sandbox,
-#   where a `permission` deny for `parallel_send_feedback` does not apply
-#   (verified with a deny on `parallel_web_fetch`, which still ran), so
-#   that tool could not be hidden. `"provider": "random"` is not used
-#   either: it picks among *every* built-in provider, including the
-#   keyed-only Tavily and Firecrawl, and only fails over on a 429.
-#
-# Search results are attacker-controlled text in the model's context, and
-# a query is itself an outbound channel. Keep the agents' permission
-# prompts for shell and edit tools on when search is available.
+# Keyless web search works without sops. pi uses direct MCP exposure so a small
+# model can call the tools without writing a codemode script. Hide Parallel's
+# send_feedback: it can send prompt-injected source text to the vendor.
+# OpenCode uses only built-in Exa search: MCP execute calls can bypass per-tool
+# permission denies, so Parallel feedback cannot safely be hidden there (#515).
+# Do not use its random provider: that includes keyed-only providers and fails
+# over only on 429. Keep shell/edit permission prompts when search is available;
+# search results are attacker-controlled and queries are an outbound channel.
 _: {
   flake.modules.homeManager.vibes =
     {
@@ -264,27 +122,13 @@ _: {
       # module lands on.
       llamaKeyPath = "${config.xdg.configHome}/sops-nix/secrets/llama-cpp-api-key";
 
-      # One description of what the fleet serves, rendered below into each
-      # agent's own config dialect. The two disagree about nearly every
-      # field name and nest them differently, but not about the facts, so
-      # the facts are stated once here.
-      #
-      # `ctxSize` mirrors each host's configured context (`ctxSize` or `maxContext`)
-      # and has to be edited in lockstep with it: the numbers are sized
-      # against the card's VRAM, not the model's training limit, and the
-      # reasoning for each lives in modules/hosts/{amos1,terra}.nix.
-      # `maxTokens` is a per-request output cap, kept well under the window
-      # so a long generation can't crowd out the prompt on the 16k model.
-      # An optional `thinkingLevelMap` mirrors the model's
-      # `myLlamaCpp.models.<name>.thinkingLevelMap` the same way, for a
-      # template that rejects pi's default efforts (#1197). It is rendered
-      # for pi only; opencode against such a template is untested.
-      #
-      # The attribute names under `models` are the routers' aliases — see
-      # the header for why that matters.
+      # One model catalog rendered into each agent's config dialect.
+      # Match ctxSize to the serving host's ctxSize/maxContext, not the training
+      # limit. maxTokens leaves room for prompts within that window.
+      # Optional thinkingLevelMap mirrors myLlamaCpp's template effort mapping;
+      # only pi renders it, and OpenCode against such templates is untested.
       llamaHosts = {
-        # Always-on, but the small pair: sized around leaving Jellyfin
-        # enough VRAM to transcode on the same RTX 3070 (#517).
+        # Always-on RTX 3070 host; budget and transcoding trade-off: modules/hosts/amos1.nix.
         amos1 = {
           routeSuffix = "";
           models = {
@@ -302,18 +146,10 @@ _: {
             };
           };
         };
-        # The RTX 5080 desktop: the one worth pointing an agent at, and
-        # only up when terra is. It serves through Basalt (#1232), not
-        # llama.cpp; `ctxSize` mirrors `myBasalt.models.<name>.maxContext`.
-        #
-        # Three roles rather than amos1's two. `text` and `code` are
-        # separate names on purpose (#518): throughput is not code
-        # quality. Which writes better patches is what
-        # `task llm:agent-eval` (#613) measures, through pi by default or
-        # opencode with `AGENT=opencode` (#1189). #1197 put Qwen4-35B-A3B
-        # on both roles, so today they name one model. No
-        # `thinkingLevelMap`: Basalt's Qwen4 dialect maps pi's `medium` to
-        # the template's `high` itself.
+        # RTX 5080 desktop, available only while powered on. Basalt maps pi's
+        # medium effort to Qwen4's high; no client thinkingLevelMap is needed.
+        # Keep text and code as separate roles even when they share a model;
+        # coding quality is measured by task llm:agent-eval.
         terra = {
           routeSuffix = "-terra";
           models = {
@@ -341,7 +177,6 @@ _: {
 
       llamaBaseUrl = host: "https://llm${host.routeSuffix}.amos.ipreston.net/v1";
 
-      # Keyless hosted search MCP endpoints; see "Web search" in the header.
       searchMcp = {
         exa = "https://mcp.exa.ai/mcp";
         parallel = "https://search.parallel.ai/mcp";

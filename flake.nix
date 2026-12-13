@@ -1,8 +1,6 @@
 {
   description = "NixOS configs";
 
-  # ...
-
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
 
   inputs = {
@@ -16,11 +14,7 @@
     # moves them together, gated on the nixpkgs release branch existing.
     nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs-darwin";
-    # The next two are for pinning to stable vs unstable regardless of what the above is set to
-    # This is particularly useful when an upcoming stable release is in beta because you can effectively
-    # keep 'nixpkgs-stable' set to stable for critical packages while setting 'nixpkgs' to the beta branch to
-    # get a jump start on deprecation changes.
-    # For per-package channel selection, see docs/agents/app-packaging.md.
+    # Per-package channel selection: docs/agents/app-packaging.md.
     nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     hardware.url = "github:nixos/nixos-hardware";
@@ -32,7 +26,6 @@
     # affects whether its HM/NixOS module APIs still match.
     stylix.url = "github:danth/stylix/release-26.11";
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=latest";
-    # Declarative partitioning and formatting
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -54,15 +47,8 @@
     systems.url = "github:nix-systems/default";
     git-hooks.url = "github:cachix/git-hooks.nix";
     git-hooks.inputs.nixpkgs.follows = "nixpkgs";
-    #
-    # ========= Personal Repositories =========
-    #
-    # Private secrets repo.  See ./docs/agents/secrets.md
-    # Authenticate via ssh and use shallow clone. SSH (not HTTPS) so the
-    # nightly `nixos-upgrade.service` on impermanent server hosts can
-    # fetch with a system-level deploy key — root has no HTTPS creds and
-    # the user's home-manager-managed SSH key isn't materialized at
-    # 04:40 when the timer fires (see modules/system/auto-rebuild.nix).
+    # Use SSH for unattended root fetches with a system deploy key.
+    # Authentication and secret workflows: docs/agents/secrets.md.
     nix-secrets = {
       url = "git+ssh://git@github.com/ianepreston/nix-secrets.git?ref=main&shallow=1";
       inputs = { };
@@ -72,33 +58,15 @@
     # python deps in the lockfile are pinned together; let it use its
     # own locked nixpkgs.
     authentik-nix.url = "github:nix-community/authentik-nix";
-    # SparkyFitness (nutrition / fitness tracker). Not in nixpkgs and
-    # never will be — the licence is a custom non-commercial,
-    # source-available grant — but upstream ships its own flake with a
-    # `services.sparkyfitness` NixOS module, so the native path is
-    # available anyway. Renovate monitors the release tag and the
-    # renovate-hashes workflow follows its PR branch with a scoped
-    # `nix flake update sparkyfitness`. Rewriting the tag WITHOUT updating
-    # the lock changes nothing — evaluation reads flake.lock, not the URL.
-    #
-    # Not `inputs.follows`-ed onto our nixpkgs: same call as
-    # authentik-nix. The packages are two pnpm builds against upstream's
-    # own pinned nixos-unstable (node 24 + pnpm 10), and repointing them
-    # at our stable channel is the kind of change only upstream can test
-    # — and upstream explicitly doesn't test the nix path at all.
+    # SparkyFitness ships a native NixOS module. Its non-commercial licence
+    # excludes it from nixpkgs. Keep upstream's nixpkgs for its coupled pnpm builds.
+    # Tag/hash update workflow: docs/agents/fetch-hashes.md.
     sparkyfitness.url = "github:CodeWithCJ/SparkyFitness/v1.13.2";
-    # QMD (on-device markdown search) for the Obsidian vault on terra; see
-    # modules/programs/qmd.nix. Not `inputs.follows`-ed: upstream's
-    # node_modules output hash is tied to the bun in its own locked nixpkgs,
-    # so the package and that nixpkgs move together. Renovate tracks the tag
-    # and the renovate-hashes workflow re-locks it; by hand, move the tag
-    # *and* run `nix flake update qmd`.
+    # Keep QMD's own nixpkgs: its node_modules hash depends on that pin's bun.
+    # Tag/hash update workflow: docs/agents/fetch-hashes.md.
     qmd.url = "github:tobi/qmd/v2.9.0";
-    # Omnigent (agent control plane): server NixOS module and desktop HM module.
-    # Tracks omnigent-nix main; the exact rev lives in flake.lock. Follows
-    # nixpkgs-unstable because our `nixpkgs` (26.05) has no electron_45, which
-    # the desktop needs. Bump with `nix flake update omnigent` (renovate's nix
-    # manager is off).
+    # Omnigent server NixOS and desktop HM modules. The desktop needs electron_45
+    # from nixpkgs-unstable. Update the locked main revision with nix flake update omnigent.
     omnigent = {
       url = "github:ianepreston/omnigent-nix";
       inputs.nixpkgs.follows = "nixpkgs-unstable";

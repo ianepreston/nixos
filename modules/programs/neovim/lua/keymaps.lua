@@ -1,17 +1,3 @@
--- Modes
---   normal_mode = "n",
---   insert_mode = "i",
---   visual_mode = "x",
---   select_mode = "s",
---   visual_and_select = "v",
---   term_mode = "t",
---   command_mode = "c",
---   operator_pending = "o",
---
---   Note: visual `x`, select `s`, and visual_and_select (`v` = `s` + `x`) modes are different: prefer "x" for visual
---   Please see `:h Select-mode-mapping` for details
-
--- Helper for a vim.keymap.set()
 local function map(mode, lhs, rhs, opts)
   opts = vim.tbl_extend("keep", opts or {}, {
     silent = true,
@@ -22,7 +8,6 @@ end
 -- Remap space as leader key
 map("", "<Space>", "<Nop>", { desc = "Leader key" })
 vim.g.mapleader = " "
--- vim.g.maplocalleader = "\\"
 
 map({ "n", "x" }, "gy", '"+y', { desc = "Yank to system clipboard" })
 map("n", "gY", '"+Y', { desc = "Yank line to system clipboard" })
@@ -88,8 +73,6 @@ map("n", "<leader>Q", function()
   require("snacks").bufdelete.delete { force = true }
 end, { desc = "Close buffer (force)" })
 
--- map("n", "<leader>X", "<cmd>BufferLinePickClose<cr>", { desc = "Pick which buffer to close" })
-
 -- Moving buffers between windows (buffer shown in the current window is swapped with the buffer in an adjacent window)
 map("n", "<leader>bh", function()
   require("smart-splits").swap_buf_left()
@@ -104,74 +87,26 @@ map("n", "<leader>bl", function()
   require("smart-splits").swap_buf_right()
 end, { desc = "Swap buffer with right window" })
 
--- local function goto_buf(i)
---   return function()
---     require("bufferline").go_to(i)
---   end
--- end
-
--- Note: for faster typing, I prefer `<leader>b` and `<leader>n` for prev/next buffer
---       and <leader>1` to `<leader>9` for the specific buffers. You may want to try it.
--- Also, there are built-in commands `:bn` and `:bp` to go to the next/prev buffer
--- for i = 1, 5 do
---   map("n", "<leader>b" .. i, goto_buf(i), { desc = "Go to buffer #" .. i })
--- end
--- map("n", "<leader>b$", goto_buf(-1), { desc = "Go to the last buffer" })
-
--- better-escape replacement: return to normal mode by rapidly pressing `jk`
--- Delete the keymap or decrease opt.timeoutlen in options.lua if false positives happen
--- map("i", "jk", "<esc>", { desc = "Return to Normal mode (sends <esc>)" })
-
 -- Clear highlights
 map("n", "<esc>", "<cmd>noh<cr><esc>", { desc = "Clear highlights and Escape" })
-
--- Put new lines without leaving Normal mode and moving cursor -- uncomment if you want it
--- map("n", "<leader>o", "mpo<esc>`p", { desc = "New line below (Normal mode)" })
--- map("n", "<leader>O", "mpO<esc>`p", { desc = "New line above (Normal mode)" })
 
 -- Pasting and Deleting without changing the register
 map("x", "<leader>p", '"_dP', { desc = "Paste over w/o changing register" })
 map("x", "<leader>D", "_d", { desc = "Delete without changing unnamed register" })
 
--- Create new file
--- map("n", "New File", "<cmd>ene!<cr>", { desc = "New file" })
-
--- Save file with Ctrl + s, <leader>w, <leader>W
--- map({ "n", "x", "i" }, "<C-s>", "<cmd>w<cr><esc>", { desc = "Save file" })
 map("n", "<leader>w", "<cmd>w<cr>", { desc = "Save file (:w)" })
 -- SudaWrite
 map("n", "<leader>W", "<cmd>SudaWrite<cr>", { desc = "Save file with Sudo" })
 
 -- Options, UI, Toggles
 map("n", "<leader>ow", "<cmd>set wrap!<cr>", { desc = "Toggle word wrapping" })
--- map("n", "<leader>ol", "<cmd>set number!<cr>", { desc = "Toggle line numbering" })
--- map("n", "<leader>or", "<cmd>set relativenumber!<cr>", { desc = "Toggle relative line numbering" })
 map("n", "<leader>ot", "<cmd>set expandtab!<cr>", { desc = "Toggle spaces/tab in Insert mode" }) -- codespell:ignore ot
--- I think it's better to V-select your lines, do `!cat -A`, watch for strange characters, and undo `cat -A` with `u`
 map("n", "<leader>oc", "<cmd>set list!<cr>", { desc = "Toggle hidden character visibility" })
 map("n", "<leader>oh", function()
   vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled())
 end, { desc = "Toggle Inlay Hints" })
 
--- Interactive browsing & setting of any options -- when on a set line, hit Enter to cycle through the values
--- If changing a number/string, do the change in Insert mode and then hit Enter
 map("n", "<leader>oo", "<cmd>options<cr>", { desc = "Interactive vim_options explorer" })
-
--- local function toggle_cmdheight()
---   local h = 1 - vim.api.nvim_get_option "cmdheight"
---   vim.api.nvim_set_option("cmdheight", h)
--- end
---
--- -- With cmdheight=0, when you type `:`, you type over the statusline.
--- -- When cmdheight=1, there is a separate line. Also, it shows partial commands as you type them
--- map("n", "<leader>oc", toggle_cmdheight, { desc = "Toggle cmdline visibility" })
-
--- Insert --
--- Navigation in Insert mode
--- map("i", "<C-h>", "<Left>", { desc = "Move cursor left" })
--- map("i", "<C-j>", "<Down>", { desc = "Move cursor down" })
--- map("i", "<C-k>", "<Up>", { desc = "Move cursor up" })
--- map("i", "<C-l>", "<Right>", { desc = "Move cursor right" })
 
 -- Add undo break-points (so that `u` will undo up to comma, semicolon, and fullstop
 -- <c-g>u = close undo sequence, start new change
@@ -198,7 +133,6 @@ end, { desc = "Find References Telescope" })
 map("n", "<leader>fm", "<cmd>Telescope marks<cr>", { desc = "Find marks" })
 map("n", "<leader>fj", "<cmd>Telescope jumplist<cr>", { desc = "Search jumplist" })
 map("n", "<leader>fc", "<cmd>Telescope command_history<cr>", { desc = "Search command history" })
--- See lua/plugins/mini-files.lua: it adds `<leader>fE` and `<leader>fe` to open mini.files file explorer
 
 -- Todo comments (keywords like TODO, HACK, WARN, WARNING, FIX, FIXME, BUG, NOTE, INFO, TEST, PERF)
 map("n", "<leader>ft", "<cmd>TodoTelescope<cr>", { desc = "Find TODO/FIX/etc comments" })
@@ -236,15 +170,12 @@ map("n", "<leader>li", "<cmd>LspInfo<cr>", { desc = "LSP Information" })
 map({ "n", "x" }, "<leader>la", function()
   vim.lsp.buf.code_action()
 end, { desc = "Code actions (LSP)" })
--- Try [d and ]d instead of <leader>ln and <leader>lp
--- Next diagnostic (forward)
 map("n", "<leader>ln", function()
   vim.diagnostic.jump {
     count = 1, -- positive moves forward
     float = true, -- show the diagnostic in a floating window
     buf = 0, -- optional: current buffer; omit to use the current buffer implicitly
     wrap = true, -- optional: wrap around file
-    -- severity = { min = vim.diagnostic.severity.WARN },  -- example: skip hints
   }
 end, { desc = "Diagnostics: next (with float)" })
 
@@ -255,7 +186,6 @@ map("n", "<leader>lp", function()
     float = true,
     buf = 0, -- optional: current buffer; omit to use the current buffer implicitly
     wrap = true, -- optional: wrap around file
-    -- Same optional filters as above
   }
 end, { desc = "Diagnostics: previous (with float)" })
 
@@ -277,9 +207,6 @@ map("n", "<leader>hm", "<cmd>Telescope man_pages<cr>", { desc = "Find man pages"
 map("n", "<leader>ha", "<cmd>Telescope autocommands<cr>", { desc = "Find autocommands" })
 map("n", "<leader>hc", "<cmd>Telescope commands<cr>", { desc = "Find NeoVim commands" })
 map("n", "<leader>hk", "<cmd>Telescope keymaps<cR>", { desc = "Find keymaps" })
-
--- The default LSP `K` is the following:
--- map("n", "K", function() vim.lsp.buf.hover() end, { desc = "" })
 
 -- Overriding `K` to support man and help docs, lsp hover, and popup cargo documentation
 local function show_documentation()
@@ -328,8 +255,6 @@ map("n", "[t", function()
   require("todo-comments").jump_prev()
 end, { desc = "Previous todo comment" })
 
--- Toggleterm
--- `<c-\>` to toggle floating terminal, see lua/plugins/toggleterm.lua
 map("n", "<leader>ti", function()
   require("snacks").terminal.toggle("ipython", { start_insert = true })
 end, { desc = "Toggle iPython terminal" })
@@ -361,20 +286,13 @@ map("n", "<leader>tv", function()
     win = { split = "right", position = "right", width = 50 },
   })
 end, { desc = "Toggle vertical terminal" })
--- Second terminal commands
--- map("n", "<leader>t2h", "<cmd>2 ToggleTerm direction=horizontal<cr>", { desc = "Toggle 2nd horizontal terminal" })
--- map("n", "<leader>t2v", "<cmd>2 ToggleTerm size=50 direction=vertical<cr>", { desc = "Toggle 2nd vertical terminal" })
 
--- Mini.Sessions (note: there is no need for manual saving because of MiniSession.config.autosave = true)
 map("n", "<leader>sl", function()
   require("mini.sessions").read(nil)
 end, { desc = "Load local or latest global session" })
 map("n", "<leader>sp", function()
   require("mini.sessions").select "read"
 end, { desc = "Pick & load a session" })
--- Note: if session exists and is loaded, it autosaves on exit. So, there is no need to explicitly save existing session
--- except when expecting crash, force reboot, etc. In this case, use `sW`.
--- The intent of `sw` command is to create a new local session
 map("n", "<leader>sw", function()
   local M = require "mini.sessions"
   M.write(M.config.file)
@@ -398,53 +316,10 @@ map("n", "<leader>gb", "<cmd>Telescope git_branches<cr>", { desc = "Git branches
 map("n", "<leader>gc", "<cmd>Telescope git_commits<cr>", { desc = "Git commits (checkout on <cr>)" })
 map("n", "<leader>gC", "<cmd>Telescope git_bcommits<cr>", { desc = "Git commits for the buffer (c/o on <cr>)" })
 
--- Stable `<leader>/` in visual (x) mode is surprisingly hard: here, we take the actual escape sequence for <ESC>
+-- Feed a real Escape before invoking the toggle on the saved Visual range.
 local esc = vim.api.nvim_replace_termcodes("<ESC>", true, false, true)
 map("x", "<leader>/", function()
-  -- Now, we need to comment lines as if it was in a normal mode
   -- See https://github.com/neovim/neovim/issues/17735 and https://github.com/neovim/neovim/issues/13781
   vim.api.nvim_feedkeys(esc, "nx", false)
   require("Comment.api").toggle.linewise(vim.fn.visualmode())
 end, { desc = "Toggle comment" })
-
--- Custom keybinds set in other places:
-
--- lua/plugins/better-escape.lua
---   `jj` and `jk` in Insert mode switch to the Normal mode
-
--- lua/plugins/cmp.lua
---   `<C-k>` and `<C-j>` to go to the next/prev autocomplete option
---   `<C-b>` and `<C-f>` to scroll popup documentation
---   `<C-space>` for incremental search,
---   `<CR>` to select and accept, `<C-e>` to close/abort, `<tab>` and `<S-tab>` to select next/prev and maybe expand
-
--- lua/plugins/mini-surround.lua
---   Same as default, but prefix `s` is replaced with `gz`. For example, `sa` is `gza`
-
--- lua/plugins/clangd_extensions.lua
---   `<leader>T` for `ClangdSwitchSourceHeader` to Toggle Source/Header file (C/C++)
-
--- lua/plugins/mini-files.lua
---   `<leader>fE` and `<leader>fe` to open mini.files file explorer
-
--- lua/plugins/mini-move.lua (configured in mini-conf/keymap.lua)
---   `<C-M-h>`, `<C-M-j>`, `<C-M-k>`, `<C-M-l>`: move selection or line with Ctrl+Alt + h/j/k/l
-
--- lua/autocommands.lua
---   `q` to close "service" buffers like man, lspinfo, help, etc
-
--- lua/plugins/flash-nvim.lua
---   `s` and `r` for search and remote search, `S` and `R` for treesitter (syntactic) search and remote search
-
--- lua/plugins/autopairs.lua
---   `<M-e>` for (FastWrapping)
-
--- lua/plugins/toggleterm.lua
---   `<C-\>` to toggle floating terminal
---   `jk` (go to normal mode) and Ctrl + h/j/k/l for terminal navigation
-
--- lua/plugins/nvim-tree.lua
---   `l`, `<CR>`, `o` to open files, `h` to collape directories, `v` to open in a vertical split
-
--- EdenVim configuration & options
--- TODO: view logs, EdenVim version, lazy, mason, updates, themes (?), open docs, keybind cheatsheet

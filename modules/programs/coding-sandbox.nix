@@ -139,7 +139,6 @@ in
           # and coding-sandbox.yaml (the GitHub App key) excludes servers.
           sopsFile = "llm.yaml";
           key = "llama-cpp/sandbox_api_key";
-          # The routes vibes.nix's llamaBaseUrl targets.
           domains = [
             "llm.amos.ipreston.net"
             "llm-terra.amos.ipreston.net"
@@ -226,7 +225,7 @@ in
           );
         }
       );
-      # This is the deliberately small, fixed first profile. It contains no
+      # The guest profile stays small and fixed. It contains no
       # coding agent, model endpoint, or model credential: work demos often
       # need a separately installed agent pointed at their own AI gateway.
       # Project tools are supplied by a declared project's devShell when one

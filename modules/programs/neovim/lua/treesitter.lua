@@ -1,25 +1,11 @@
--- Tree-sitter runtime activation + incremental selection.
---
--- Parsers and queries are vendored from nixpkgs (see
--- modules/programs/neovim.nix) and placed on the runtimepath via lazy's
--- `performance.rtp.paths` (lua/plugin-loader.lua). The archived
--- nvim-treesitter Lua plugin is no longer installed, so highlighting must be
--- started explicitly and incremental selection is reimplemented here on the
--- core `vim.treesitter` API.
+-- Activate nixpkgs-vendored parsers/queries through Neovim's native API.
+-- Nix packaging: modules/programs/neovim.nix; runtimepath: lua/plugin-loader.lua.
 
 local ts = vim.treesitter
 local api = vim.api
 
--- Filetype -> parser-language aliases.
---
--- `vim.treesitter.start` resolves a buffer's parser from its *filetype* via
--- `vim.treesitter.language.get_lang(ft)`. When the filetype name differs from
--- the tree-sitter parser name, that lookup misses and highlighting never
--- starts. nvim-treesitter used to register these aliases; since we dropped it,
--- we register the ones our vendored parsers need. Only vendored langs whose
--- filetype != parser name belong here (identity cases like python/go/json need
--- nothing); extend this alongside `tsLangs` in modules/programs/neovim.nix when
--- a newly vendored lang has a mismatched filetype.
+-- Register non-identity filetype/parser aliases so highlighting can resolve
+-- the vendored parsers. Extend alongside tsLangs in modules/programs/neovim.nix.
 local ft_aliases = {
   bash = { "sh", "bash" }, -- *.sh => ft "sh"
   hcl = { "hcl", "terraform", "terraform-vars" }, -- *.tf => ft "terraform"; *.tfvars => ft "terraform-vars"
@@ -28,7 +14,7 @@ for lang, filetypes in pairs(ft_aliases) do
   ts.language.register(lang, filetypes)
 end
 
--- Activate tree-sitter highlighting (and thereby foldexpr/indents) for any
+-- Activate tree-sitter highlighting for any
 -- buffer whose language has a parser on the runtimepath. Both the core langs
 -- Neovim ships (c, lua, markdown, markdown_inline, query, vim, vimdoc) and the
 -- nixpkgs-vendored langs resolve here; pcall swallows filetypes with no parser.
@@ -49,11 +35,7 @@ for _, buf in ipairs(api.nvim_list_bufs()) do
   end
 end
 
--- Incremental selection ------------------------------------------------------
--- Reimplements nvim-treesitter.incremental_selection (removed with the plugin)
--- on the core node API. <C-space> expands the Visual selection to the next
--- larger node; <bs> shrinks it back. Move/swap motions are intentionally not
--- reimplemented.
+-- Incremental selection: C-space expands to a larger node; Backspace shrinks.
 local selection_stack = {}
 
 -- Drop a buffer's selection stack on teardown so we don't retain stale node

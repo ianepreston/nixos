@@ -1,4 +1,3 @@
-# Specifications For Differentiating Hosts
 {
   inputs,
   lib,
@@ -12,7 +11,6 @@
         { config, ... }:
         {
           options = {
-            # Data variables that don't dictate configuration settings
             hostName = lib.mkOption {
               type = lib.types.str;
               description = "The hostname of the host";
@@ -27,7 +25,6 @@
               description = "The username of the host";
               default = "ipreston";
             };
-            # Configuration Settings
             email = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
               description = "The email of the user";
@@ -62,13 +59,8 @@
               default = false;
               description = "Whether `task validate:<host>` (scripts/validate-host.py) may preflight, check and switch this host. Only a dev server that is a real ssh target sets this; the driver also requires serverEnvironment = \"dev\" and refuses every other host before connecting.";
             };
-            # Derived NFS-pinned server identity. These consolidate the
-            # username/uid/group/gid that used to be reconstructed inline at
-            # ~34 call sites as raw "server-${serverEnvironment}" interpolations
-            # and `config.users.users."server-${env}".uid` lookups. They are
-            # readOnly (computed, not host-set) so there is a single source of
-            # truth: modules/system/server-users.nix creates the user/group
-            # from these, and every consumer reads them off hostSpec. See #346.
+            # Read-only identities aligned with the NAS. server-users.nix
+            # creates them; consumers read this contract instead of services/users.
             serverUser = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               readOnly = true;

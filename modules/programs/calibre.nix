@@ -1,4 +1,3 @@
-# Calibre - HM Simple Aspect
 # Ebook management
 _: {
   flake.modules.homeManager.calibre =

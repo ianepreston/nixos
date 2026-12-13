@@ -10,17 +10,9 @@ _: {
       ...
     }:
     let
-      # ---- Tree-sitter parsers + queries, vendored from nixpkgs ----------
-      # The archived nvim-treesitter Lua plugin is gone; we consume nixpkgs'
-      # native tree-sitter artifacts (parsers + queries) directly and put them
-      # on Neovim's packpath, with no nvim-treesitter Lua runtime involved.
-      #
-      # Phase 1 vendors ONLY `nix`. Neovim 0.12 already ships parsers AND
-      # queries for the core langs (c, lua, markdown, markdown_inline, query,
-      # vim, vimdoc) and auto-activates them, so we deliberately do NOT
-      # re-vendor those (re-vendoring risks ABI skew vs core). Phase 2 expands
-      # this list (python, yaml, bash, json, hcl, go, rust, toml) — a one-line
-      # edit here.
+      # Vendor languages beyond Neovim's core parsers/queries (c, lua, markdown,
+      # markdown_inline, query, vim, vimdoc). Duplicating those risks ABI skew.
+      # Add filetype aliases in lua/treesitter.lua when a parser name differs.
       tsLangs = [
         "nix"
         "python"
@@ -36,20 +28,10 @@ _: {
       tsPlugin = pkgs.vimPlugins.nvim-treesitter;
       tsTextobjectsSrc = pkgs.vimPlugins.nvim-treesitter-textobjects.src;
 
-      # One package holding, per vendored lang: `parser/<lang>.so` (correctly
-      # renamed by nixpkgs' to-nvim-treesitter-grammar.sh) plus its
-      # neovim-adapted `queries/<lang>/*.scm` (highlights, folds, indents,
-      # injections, locals) and the textobjects.scm queries. The textobjects
-      # queries come straight from the nixpkgs-pinned textobjects source — we
-      # take its `queries/` only, never the archived textobjects Lua runtime —
-      # so query content stays in ABI lockstep with the grammars (query-content
-      # decision B: everything follows the nixpkgs pin). This carries no
-      # nvim-treesitter Lua runtime.
-      #
-      # We assemble into real directories with `cp -L` rather than symlinkJoin:
-      # lndir symlinks a lang's whole `queries/<lang>` dir from the first source
-      # that provides it, which would drop the textobjects.scm coming from a
-      # second source. A file-level copy merges all query groups cleanly.
+      # Parser, query and textobject sources all follow the nixpkgs pin. Only
+      # artifacts are used; runtime activation uses Neovim's native API.
+      # Copy files into real directories: symlinkJoin can link a whole query
+      # directory from the first source and hide the second source's textobjects.
       nvimTreesitterVendored = pkgs.runCommandLocal "nvim-treesitter-vendored" { } ''
         mkdir -p "$out/parser"
         ${lib.concatMapStringsSep "\n" (l: ''
@@ -66,14 +48,12 @@ _: {
       programs.neovim = {
         enable = true;
 
-        # Often required; don't worry as they are isolated in Neovim environment
         withPython3 = true;
         withNodeJs = true;
         # Default in HM 26.05 is `false`; set explicitly to silence the
         # `home.stateVersion < 26.05` migration warning.
         withRuby = true;
 
-        # Packages available within Neovim during runtime. Put your LSP Servers, formatters, linters, etc.
         extraPackages = with pkgs; [
           bash-language-server
           codespell
@@ -87,7 +67,7 @@ _: {
           statix
           nixpkgs-fmt
           dockerfile-language-server
-          hadolint # docker linter
+          hadolint
           emmet-language-server
           vscode-langservers-extracted
           nixd
@@ -114,13 +94,8 @@ _: {
         ];
       };
 
-      # Symlink your Neovim configuration (or delete the line to manage .config/nvim directly).
-      # As of HM 26.05, the upstream `programs.neovim` module always emits
-      # `xdg.configFile."nvim/init.lua"` (even just to set
-      # `vim.g.loaded_*_provider=0`). That child entry collides with this
-      # whole-directory symlink in the home-manager-files build (the install
-      # script checks every target stays under $HOME after realpath). Force
-      # the child off so only our symlink survives.
+      # HM emits its own nvim/init.lua entry, which conflicts with the editable
+      # directory symlink. Disable the child so home-manager-files can build.
       xdg.configFile = {
         "nvim".source =
           config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/src/nixos/modules/programs/neovim";
@@ -139,7 +114,6 @@ _: {
       # `performance.rtp.paths` in lua/plugin-loader.lua (lazy resets the rtp,
       # so the explicit path entry is what keeps it discoverable).
       xdg.dataFile."nvim/site/pack/nix-ts/start/nvim-treesitter-vendored".source = nvimTreesitterVendored;
-      # Tools available during activation
       home.extraActivationPath = with pkgs; [
         git
         gnumake
@@ -147,7 +121,6 @@ _: {
         config.programs.neovim.finalPackage
       ];
 
-      # Activation script to set up Neovim plugins
       home.activation.updateNeovimState = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         args=""
         if [[ -z "''${VERBOSE+x}" ]]; then

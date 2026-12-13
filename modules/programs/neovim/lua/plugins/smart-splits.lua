@@ -7,8 +7,6 @@ local M = {
   "mrjones2014/smart-splits.nvim",
   enabled = true,
   lazy = false,
-  -- to use Kitty multiplexer support, run the post install hook
-  -- build = './kitty/install-kittens.bash',
 }
 
 return M
