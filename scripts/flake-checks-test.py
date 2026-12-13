@@ -614,9 +614,9 @@ class Selection(Harness):
             with self.subTest(n=n):
                 shards = [self.shard(i, n) for i in range(1, n + 1)]
                 for i, got in enumerate(shards):
-                    self.assertEqual(got, self.NAMES[i::n])
+                    self.assertEqual(got, list(self.NAMES[i::n]))
                 flat = [name for got in shards for name in got]
-                self.assertEqual(sorted(flat), self.NAMES)
+                self.assertEqual(sorted(flat), list(self.NAMES))
                 self.assertEqual(len(flat), len(set(flat)))
 
     def test_list_prints_the_shard_and_builds_nothing_without_a_builder(self):
@@ -637,7 +637,7 @@ class Selection(Harness):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.built(), [])
         listed = [line for line in r.stdout.splitlines() if line in self.NAMES]
-        self.assertEqual(listed, self.NAMES[1::3])
+        self.assertEqual(listed, list(self.NAMES[1::3]))
         self.assertIn("shard 2/3 of checks.x86_64-linux: 4 of 11 checks", r.stdout)
         self.assertIn("PASS     list checks.x86_64-linux  (4 selected", r.stdout)
 
