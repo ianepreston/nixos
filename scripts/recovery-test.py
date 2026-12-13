@@ -774,8 +774,7 @@ class RecoveryDriverTest(unittest.TestCase):
                 self.assertEqual(set(self.commands()), {"nix"})
 
     def test_unopenable_repo_aborts_before_stopping(self):
-        # #1143: a wrong REPO_MOUNT or SOURCE_HOST used to fail in restic
-        # after stop_units, leaving the app stopped.
+        # Repository errors must leave the app running.
         for kind, fields in (
             ("volume", {}),
             ("postgres", {"database": "app_db"}),

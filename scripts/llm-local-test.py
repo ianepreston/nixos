@@ -169,7 +169,7 @@ class PruneTests(unittest.TestCase):
     def hf_layout(self):
         """Replace the flat fixture with the real layout: bytes in blobs/,
         symlinks in snapshots/, a superseded revision sharing the current
-        blob (the gpt-oss case in #1222), a superseded quant, a whole
+        blob, a superseded quant, a whole
         unconfigured repo, and a configured repo left as it is."""
         for d in self.cache.glob("models--*"):
             shutil.rmtree(d)
@@ -249,8 +249,7 @@ class PruneTests(unittest.TestCase):
         )
 
     def test_name_outside_id_alias_or_hf_repo_refuses_deletion(self):
-        # The pre-#1221 guard grepped the whole document for the quoted
-        # name and passed on this.
+        # A name in an unrelated field must not authorize deletion.
         self.hf_repo_in_args = False
         result = self.prune(apply=True)
         self.assertNotEqual(result.returncode, 0)
@@ -274,7 +273,7 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(self.total(dry), shrink, dry.stdout)
         self.assertEqual(self.total(applied), shrink, applied.stdout)
         # About 50 kB of q8 plus 70 kB of the unused repo, never the
-        # shared 30 kB blob (once per entry, as before #1222).
+        # shared 30 kB blob.
         self.assertLess(shrink, 130000)
         self.assertTrue((coder / "blobs/live").exists())
         self.assertTrue(self.live.exists())

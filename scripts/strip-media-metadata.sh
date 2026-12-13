@@ -65,14 +65,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Build the find -iname '*.ext' -o ... clause.
 ext_clause=""
 for ext in "${EXTS[@]}"; do
   ext_clause+=" -iname '*.${ext}' -o"
 done
 ext_clause="${ext_clause% -o}"
 
-# Build the path-exclusion prune clause.
 prune_clause=""
 for p in "${EXCLUDE_PATHS[@]}"; do
   prune_clause+=" ! -path '${p}'"

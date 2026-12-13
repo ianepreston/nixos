@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Operator-side restore driver behind `task recovery:*` (#1025).
+# Operator-side restore driver behind `task recovery:*`.
 #
 #   recovery.sh app --app NAME [--manifest-file F] [--manifest-host H] COMMON
 #   recovery.sh all [--manifest-file F] [--manifest-host H] COMMON
@@ -19,10 +19,9 @@
 # --manifest-host (in the current directory's flake).
 #
 # `template` keeps the hidden `recovery:_restore-*` / `recovery:_health` Task
-# entry points working with their historical space-joined UNITS/PATHS and
+# entry points working with space-joined UNITS/PATHS and
 # `staged:live:owner` SWAPS strings: it converts them into a one-entry
-# manifest and goes through the same validation and restore code. Nothing in
-# this repo produces those encodings any more.
+# manifest and goes through the same validation and restore code.
 #
 # An empty option means "use the default", matching the Task variables: DEST
 # and SOURCE_HOST default to HOST, SSH_PORT to 22 and TARGET_USER to
@@ -39,10 +38,10 @@
 # when the target prints this run's random completion marker. The restic
 # password stays on the target (/run/secrets/restic/password).
 #
-# Exit status: `app` and `all` return 201 (Task's status for the nested task
-# they used to run) for any restore or probe failure, 5 for an unknown app or
-# malformed entry and 1 for an unknown kind; `template` returns the failing
-# command's own status, as the templates always did.
+# Exit status: restore or probe failures return 201 from `app` and `all`.
+# `app` validation returns 5 for an unknown app or malformed entry and 1 for
+# an unknown kind; `all` maps entry-validation failures to 201 too.
+# `template` returns the failing command's own status.
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -65,13 +64,10 @@ green() {
 command -v jq >/dev/null || die "recovery.sh needs jq on the operator machine"
 
 # Validate one manifest entry and print it, normalized, as compact JSON. The
-# checks are the myRecovery.apps option types and no stricter, so everything
-# the previous Task dispatcher accepted still passes: empty strings are
-# allowed, empty list elements are dropped (a space-joined list lost them
-# too), numeric probe settings may be numbers or strings (`sleep 0.5`), and
-# an empty `expect`, `retries` or `sleep` means the old `_health` default
-# (200, 30, 2). A wrong shape stops
-# before any connection.
+# checks follow the myRecovery.apps option types: empty strings are allowed,
+# empty list elements are dropped, and numeric probe settings accept numbers
+# or strings (`sleep 0.5`). Empty `expect`, `retries` and `sleep` values use
+# defaults 200, 30 and 2 respectively. A wrong shape stops before any connection.
 # shellcheck disable=SC2016 # jq program, not shell
 validate_jq='
   def bad($why): error("recovery app \($app): \($why)");
@@ -188,8 +184,8 @@ server_env() { # flake-host
 # SOURCE_HOST's repository. Each server mounts its own environment's backup
 # share at /mnt/backups and the other environment's at
 # /mnt/<otherEnv>-backups (modules/system/nfsclient.nix), so a
-# cross-environment source (prod -> dev) is read through the cross-mount
-# (#1143). The target is named by its flake configuration (the manifest
+# cross-environment source (prod -> dev) is read through the cross-mount.
+# The target is named by its flake configuration (the manifest
 # host), never by DEST, which may be an IP. An in-place restore (SOURCE_HOST
 # is HOST or the manifest host) needs no evaluation, and an explicit
 # --repo-mount always wins.
@@ -227,8 +223,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Prints the normalized entry. Failure statuses are the old dispatcher's: 1
-# for an unknown kind (its own `exit 1`), 5 (jq's error status) otherwise.
+# Validation returns 1 for an unknown kind and 5 (jq's error status) otherwise.
 validate_entry() { # name
   local out msg
   if ! out=$(jq -ce --arg app "$1" "$validate_jq" "$manifest_file" 2>&1); then
@@ -337,10 +332,8 @@ restore_and_probe() { # name entry [phase: both|restore|health]
   fi
 }
 
-# `app` and `all` used to reach the restore templates through a nested
-# `task`, so any restore or probe failure surfaced as Task's 201; they keep
-# that status (`task --exit-code` shows it). The hidden templates ran the
-# restore directly and still return its own status (e.g. restic's 11).
+# Public commands map restore/probe failures to Task's 201; template commands
+# expose the failing command's own status (e.g. restic's 11).
 run_one() {
   local entry
   entry=$(validate_entry "$app") || exit
@@ -371,10 +364,9 @@ run_all() {
   done
 }
 
-# Historical template inputs -> one-entry manifest. UNITS and PATHS split on
-# whitespace like the old unquoted `for u in {{.UNITS}}`; each SWAPS triple
-# splits like `IFS=: read -r src dst owner` (the owner keeps any further
-# colons).
+# Template inputs form a one-entry manifest. UNITS and PATHS split on
+# whitespace; SWAPS triples split on colons, with any extra colons kept in
+# the owner field.
 # shellcheck disable=SC2016 # jq program, not shell
 template_jq='
   def words: [splits("[ \t\n]+")] | map(select(length > 0));

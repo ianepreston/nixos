@@ -5,21 +5,15 @@
 #
 # ## pg-collation-fix
 #
-# Remediates postgres collation-version mismatches after a glibc bump
-# (issue #284). When the OS collation library is upgraded out from
+# Remediates postgres collation-version mismatches after a glibc bump.
+# When the OS collation library is upgraded out from
 # under a running cluster, every database created against the old
 # version records a stale `datcollversion`; the symptom is a
 # `WARNING: database "<db>" has a collation version mismatch` log line
 # and the real risk is silent corruption of collation-ordered (text
 # b-tree) indexes.
 #
-# The task is data-driven — it discovers which databases are actually
-# mismatched at runtime (comparing recorded vs libc-provided version)
-# rather than hardcoding a db list, so it stays correct as apps come
-# and go. For each affected db it: takes a `pg_dump -Fc` safety net,
-# `REINDEX DATABASE` (rebuilds indexes against current libc collation),
-# then `ALTER DATABASE ... REFRESH COLLATION VERSION` (clears the
-# recorded mismatch). REINDEX must come first — REFRESH alone just
+# REINDEX must precede REFRESH COLLATION VERSION: REFRESH alone just
 # silences the warning while leaving potentially-miscollated indexes.
 #
 #   task maintenance:pg-collation-fix          # acts on HOST
@@ -36,7 +30,7 @@ set: [pipefail]
 shopt: [globstar]
 tasks:
   pg-collation-fix:
-    desc: REINDEX + REFRESH COLLATION VERSION on collation-mismatched postgres dbs (issue #284)
+    desc: REINDEX + REFRESH COLLATION VERSION on collation-mismatched postgres dbs
     vars:
       HOST: '{{.HOST | default "hpp-1"}}'
       TARGET_USER: '{{.TARGET_USER | default "ipreston"}}'

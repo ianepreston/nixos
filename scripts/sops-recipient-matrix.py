@@ -4,9 +4,8 @@
 For each host identity, the files it can decrypt must be exactly the files
 its evaluated NixOS and home-manager config references. Missing access is a
 "cannot decrypt" failure, which breaks sops-install-secrets on the next
-switch. Extra access is "over-granted", the drift the recipient-narrowing
-series (#503-#510) removes. The operator identities (the `users` anchors in
-.sops.yaml) must be recipients of every file.
+switch. Extra access is "over-granted". The operator identities (the `users`
+anchors in .sops.yaml) must be recipients of every file.
 
 The check uses public keys only, so no private key leaves a host. An age
 recipient that is not in a file's sops metadata cannot unwrap that file's
@@ -37,8 +36,8 @@ VM_HOSTS = {"tests-server", "tests-desktop"}
 
 # Known, tracked departures from "recipients == consumers". Each entry is
 # (file, anchor) and names the issue that removes it. "*" matches any.
-# Keep this short: an entry here is a hole someone has decided to live
-# with for now, not a way to make the check pass.
+# Each exception grants access beyond the consumer set; do not add one merely
+# to make the check pass.
 EXCEPTIONS = {}
 
 ANCHOR_RE = re.compile(r"^\s*-\s*&([A-Za-z0-9_-]+)\s+(age1[0-9a-z]+)\s*$")

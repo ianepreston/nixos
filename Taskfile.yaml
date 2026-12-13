@@ -25,17 +25,7 @@ tasks:
       - find . -name '*.nix' -not -path './result/*' -exec nixfmt {} +
   check:
     desc: Full pre-push gate via scripts/flake-checks.sh local (lock, sequential eval, lint, native checks)
-    # The same driver the CI check.yml stages call (#1021), so local and CI
-    # validation share one implementation; needs nix, bash and jq. `local`
-    # asserts flake.lock matches flake.nix (--no-update-lock-file, never
-    # re-locks), evaluates every nixos/darwin/home configuration one at a
-    # time, runs `nix flake check --no-build --all-systems` (nix's own output
-    # checks, nothing built), builds checks.<this system>.pre-commit (the
-    # git-hooks.nix hooks: nixfmt/statix/deadnix, ruff, shellcheck/shfmt,
-    # secret/YAML/whitespace) and every other check for this machine's system,
-    # all outputs (^*). Checks of other systems are listed as DEFERRED, never
-    # as passed: on a Mac, `task check:linux` builds the x86_64-linux ones and
-    # the aarch64-linux ones stay deferred. See
+    # Shared local/CI driver; stages and platform policy are documented in
     # docs/agents/testing-and-bootstrap.md.
     cmd: bash ./scripts/flake-checks.sh local
   check:linux:
@@ -50,9 +40,9 @@ tasks:
     # Same script CI runs on every renovate/** and automated/flake-update
     # branch (.github/workflows/renovate-hashes.yml). Run it by hand after
     # editing a pinned `rev`/`tag` yourself — a stale hash silently builds the
-    # old source on any host whose store already has it (#625).
+    # old source on any host whose store already has it.
     # nix-secrets resolves from flake.lock, like CI. `LOCAL_SECRETS=true task
-    # hashes` opts into the sibling ../nix-secrets checkout (#1042).
+    # hashes` opts into the sibling ../nix-secrets checkout.
     vars:
       LOCAL_SECRETS: '{{if kindIs "invalid" .LOCAL_SECRETS}}false{{else}}{{.LOCAL_SECRETS}}{{end}}'
     cmd: |
@@ -80,7 +70,7 @@ tasks:
     cmds:
       - nix build .#nixosConfigurations.{{.HOST}}.config.system.build.toplevel
   build-all:
-    desc: Build all NixOS host configurations
+    desc: Build the luna, terra, hpp-1 and amos1 configurations
     cmds:
       - nix build .#nixosConfigurations.luna.config.system.build.toplevel
       - nix build .#nixosConfigurations.terra.config.system.build.toplevel
@@ -90,7 +80,7 @@ tasks:
   # before building. Run task ssh:preflight HOST=<host> to probe a remote
   # target without building. SKIP_PREFLIGHT=true bypasses the probes. The
   # helper checks the target hostname, closure name and its etc/hostname in
-  # the same process that runs switch-to-configuration (#1018).
+  # the same process that runs switch-to-configuration.
   # Pass ACTION=boot|test|check to change the default action (switch).
   # check probes transport, asserts identity and activates nothing. Host and
   # action are explicit arguments rendered with shellQuote. Task lets an
@@ -99,7 +89,7 @@ tasks:
   #
   # nix-secrets resolves from flake.lock, the revision `task build` and CI use
   # (auto-upgrade reads the lock from the GitHub flake, which can differ from a
-  # local checkout) (#1042). `LOCAL_SECRETS=true task deploy:<host>` opts into
+  # local checkout). `LOCAL_SECRETS=true task deploy:<host>` opts into
   # the sibling checkout (--local-secrets) for unpublished secrets work; it is
   # validated true|false like taskfiles/bootstrap.yaml.
   rebuild:
@@ -194,6 +184,5 @@ tasks:
   iso:
     desc: Build the installer/recovery ISO
     cmd: |
-      # If we dont remove this folder, libvirtd VM doesnt run with the new iso...
       rm -rf result
       nix build --impure .#nixosConfigurations.iso.config.system.build.isoImage && ln -sf result/iso/*.iso latest.iso

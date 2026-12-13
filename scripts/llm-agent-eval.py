@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tier-2 agentic coding eval: a coding agent attempts private tasks, hidden graders decide (#613).
+"""Tier-2 agentic coding eval: an agent attempts private tasks, hidden graders decide.
 
 Each task is a change this repo already made: a merged PR's base commit, a
 prompt written like the issue that asked for it, and a hidden `test.sh` that
@@ -8,7 +8,7 @@ fixed for the run) works in a scratch copy of the base commit with no git
 history, then the grader runs against what it left behind. Pass/fail per cell,
 no judge.
 
---agent picks the harness (#1189): pi (the default) or opencode. A run holds one
+--agent picks the harness: pi (the default) or opencode. A run holds one
 harness; comparing them is two runs side by side in `report`. Tasks and graders
 never see which harness ran, so a pi run and an opencode run of the same tasks
 measure the same thing through different agents.
@@ -19,7 +19,7 @@ content. Run output goes to the fixtures repo's `results/agent/`, which is
 private for the same reason the tasks are; only `report` output (task IDs,
 pass counts, timings) is meant for public issues.
 
-With --sandbox (#1190) the agent runs inside a coding-sandbox VM
+With --sandbox the agent runs inside a coding-sandbox VM
 (docs/coding-sandbox.md), one per run: restricted network, no host home, credentials or SSH agent, and
 the router reached through its caddy route with the sandbox's own key. The
 host still seeds each workspace and grades it; only the cell directory
@@ -594,7 +594,7 @@ def opencode_host_env(config_dir: Path, home: Path) -> dict:
 
 
 class Harness(typing.NamedTuple):
-    """What the runner needs from one agent (#1189); everything else is shared."""
+    """The agent-specific contract; workspace setup and grading are shared."""
 
     name: str
     flags: tuple[str, ...]
@@ -639,7 +639,7 @@ HARNESSES = {
 
 
 def run_agent_name(run: dict) -> str:
-    """The harness a run used; run dirs from before #1189 have no key and were pi."""
+    """Missing agent metadata denotes a pi run."""
     return run.get("agent") or "pi"
 
 
@@ -1072,8 +1072,6 @@ def new_run(ns, fixtures: Path) -> tuple[Path, dict]:
         "started": stamp,
         "fixtures_commit": git_head(fixtures),
         "harness_commit": git_head(Path(__file__).resolve().parent),
-        # pi_version/pi_flags for pi (the keys runs had before #1189),
-        # opencode_version/opencode_flags for opencode.
         f"{ns.agent}_version": version,
         f"{ns.agent}_flags": list(harness.flags),
         "work_dir": str(Path(ns.work).resolve() / name),

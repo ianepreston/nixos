@@ -43,40 +43,26 @@ tasks:
   # Restore mechanics: scripts/recovery.sh
   # ---------------------------------------------------------------------------
   #
-  # The restore programs live in tracked, linted source files (#1025):
-  # scripts/recovery.sh is the operator-side driver (bash + jq: manifest
-  # loading, validation, dispatch, ordering) and scripts/_recovery/remote.sh
-  # the target side (bash only — the servers ship no python3 or jq), sent on
-  # ssh's stdin to a fixed remote command that stages it in a temp file and
-  # runs it with stdin from /dev/null. ssh gets -T and `-o StdinNull=no`, and
-  # a per-run completion marker confirms the program really ran. That pair
-  # owns the stop/restore/start sequence,
-  # `restic unlock` + `--retry-lock 10m` (#676), `--delete` (#217), the
-  # pg_dumpall replay, the SQLite swaps and the health probe; read the
-  # comments there. The tasks below are thin entry points with unchanged
-  # names and variables. Every variable is passed with `shellQuote`, and an
+  # scripts/recovery.sh owns dispatch and validation; its target-side helper,
+  # scripts/_recovery/remote.sh, owns the restore sequence and safety checks.
+  # See those sources for the transport and restore contracts.
+  # Every variable is passed with `shellQuote`, and an
   # empty one means the driver's default (DEST and SOURCE_HOST: HOST,
   # SSH_PORT: 22, TARGET_USER: ipreston). An empty REPO_MOUNT is derived
   # from SOURCE_HOST and MANIFEST_HOST (default HOST): /mnt/backups in the
   # same serverEnvironment, /mnt/<sourceEnv>-backups across environments.
   # Set it only to read a repository from somewhere else.
   #
-  # Manifest values travel as structured JSON from `nix eval` to the driver,
-  # which validates each entry and hands the target jq `@sh`-quoted bash
-  # arrays — never space-joined lists or colon-delimited triples. The restic
-  # password is read on the target from /run/secrets/restic/password.
-  #
-  # Shutdown is a hard boundary (#1017): every requested unit must stop
+  # Shutdown is a hard boundary: every requested unit must stop
   # successfully and report inactive before any restore work, and a failed
   # stop or restore never restarts anything. The repository is opened
   # before the first stop, so a wrong REPO_MOUNT, SOURCE_HOST or password
-  # aborts with the app still running (#1143).
+  # aborts with the app still running.
   #
-  # Hidden historical templates. Carrying no `desc:` keeps them out of `task
-  # --list`; they keep their old space-joined UNITS/PATHS and `src:dst:owner`
-  # SWAPS variables (the driver converts them to a one-entry manifest) so a
-  # hand-run or documented invocation keeps working. They deliberately do not
-  # set `internal: true`, which would make a CLI call exit 202.
+  # No `desc:` hides these templates from `task --list`, but they remain
+  # callable from the CLI: `internal: true` would make that exit 202.
+  # UNITS/PATHS are space-joined and SWAPS uses `src:dst:owner` triples;
+  # the driver converts these inputs to a one-entry manifest.
   _restore-volume:
     requires:
       vars: [HOST, APP, UNITS, PATHS]
@@ -201,7 +187,7 @@ tasks:
   # native + pg only, native + sqlite-quiesce). paperless-ngx is a
   # fourth: native + pg with on-disk documents, several consumer units
   # and a backup-excluded subtree, and the one dataset that can't be
-  # rebuilt from anywhere else (#944). Quarterly. See issue #135 for
+  # rebuilt from anywhere else. Quarterly. See issue #135 for
   # the rationale.
   #
   # VM lifecycle (up/install/down/sops-authorize) lives under `task vm:*`
@@ -216,7 +202,7 @@ tasks:
       # the other one at /mnt/<otherEnv>-backups (nfsclient.nix), so a
       # source in the other environment (e.g. SOURCE_HOST=amos1) is read
       # through the cross-mount. The driver derives that REPO_MOUNT from
-      # the two hosts' serverEnvironment (#1143).
+      # the two hosts' serverEnvironment.
       #
       # The VM's NFS traffic leaves through the workstation's user-mode NAT
       # from an unprivileged source port, so the source share's NFS rule
@@ -234,8 +220,8 @@ tasks:
     cmds:
       - task: :vm:up
       # The VM key reads what tests-server's config reads (hpp-1.yaml, its
-      # hostSpec sopsFile, whatever SOURCE_HOST is), for this drill only
-      # (#510). The defer revokes it when the task exits, pass or fail,
+      # hostSpec sopsFile, whatever SOURCE_HOST is), for this drill only.
+      # The defer revokes it when the task exits, pass or fail,
       # including a half-finished authorize. The installed VM keeps working:
       # its closure was built from the granted envelopes.
       - defer: {task: ':vm:sops-revoke'}
@@ -269,17 +255,17 @@ tasks:
         # Seed sentinel files inside the paths the upcoming restores
         # will --include. If the snapshot doesn't contain these names
         # (and it won't — they're random), --delete should remove them,
-        # locking in clean-restore semantics. See issue #217.
+        # enforcing clean-restore semantics.
         #
         # The jellyfin sentinel must sit in one of the enumerated state
-        # subdirs, not in /var/lib/jellyfin itself: #569 narrowed that
-        # app's includes to data/config/plugins/root so a partial
+        # subdirs, not in /var/lib/jellyfin itself: the app includes only
+        # data/config/plugins/root so a partial
         # restore can't wipe the unbacked-up metadata/ tree, and
         # --delete only reaches inside an included path. A sentinel on
         # the parent therefore always survives and asserts nothing.
         #
         # paperless-ngx gets two. The llm_index/ one is the point: the
-        # vector store is excluded from backup (#558), so the module
+        # vector store is excluded from backup, so the module
         # relies on --delete to clear a stale index on restore.
         echo -e "\x1B[32m[+] Seeding sentinel files to verify clean-restore semantics\x1B[0m"
         ssh -p {{.SSH_PORT}} -o StrictHostKeyChecking=accept-new ipreston@127.0.0.1 \

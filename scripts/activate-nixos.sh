@@ -50,9 +50,9 @@
 # Single-host mode REUSES the ssh master you pre-opened (hardware-key ssh auth
 # cannot be answered by an agent): the closure is copied over the legacy
 # ssh:// store, which runs one plain `ssh` per command, so each of those picks
-# up the ControlPath socket from ~/.ssh/config. That is the transport observed
-# to work with no touch (#1039); ssh-ng:// is NOT used there. Whether ssh-ng://
-# can reuse the master depends on the Nix version and store options: upstream
+# up the ControlPath socket from ~/.ssh/config. ssh-ng:// is NOT used there.
+# Whether ssh-ng:// can reuse the master depends on the Nix version and store
+# options: upstream
 # Nix 2.24-2.34 starts its own master on a private `-S` socket (which bypasses
 # a pre-opened one) only when the store's max-connections is above 1; at the
 # default of 1 each store connection is a plain ssh, like ssh://. Either way,
@@ -334,9 +334,9 @@ target_nix_sshopts() {
   printf '%s' "$s"
 }
 
-# ssh:// reuses the caller's pre-opened master (one plain ssh per command; the
-# path observed to work in #1039). ssh-ng:// is only used where multiplexing is
-# forbidden anyway (split-host mode); whether it would reuse a master depends
+# ssh:// reuses the caller's pre-opened master (one plain ssh per command).
+# ssh-ng:// is only used where multiplexing is forbidden anyway (split-host
+# mode); whether it would reuse a master depends
 # on the Nix version and max-connections (see the header).
 target_store_scheme() {
   if [ -n "$build_host" ]; then printf 'ssh-ng'; else printf 'ssh'; fi

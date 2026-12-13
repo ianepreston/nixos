@@ -11,7 +11,7 @@ Strategy:
     units that are clearly parse-junk (e.g. "to", "-").
   * Foods: for each junk food (no fdc_id / no properties), normalize its
     name (strip qty/unit parens, leading punctuation, prep adjectives,
-    plural) and look it up against the canonical set (391 ODP foods).
+    plural) and look it up against the canonical ODP foods.
     Buckets:
       - merge:          normalized name == canonical name (high confidence)
       - review_merges:  no exact hit, but cleaned name shares a content token
@@ -54,9 +54,9 @@ def usage_summary(uses: list, max_quotes: int = 3) -> str:
     )
 
 
-# --- UNIT MAPPING (hand-curated; only 67 rows total) -----------------------
+# --- UNIT MAPPING (hand-curated) --------------------------------------------
 #
-# Targets are the 11 units with base_unit set (Tandoor's conversion graph).
+# Targets are units with base_unit set (Tandoor's conversion graph).
 # Anything not in MERGE or DELETE is kept as-is.
 
 UNIT_MERGE = {
@@ -98,8 +98,7 @@ UNIT_DELETE = {
     # qualifier ("2 whole chicken") and the Never Unit pattern uses it.
 }
 
-# Suspicious but I am NOT auto-merging or deleting these without review.
-# They get a manual_review entry so we can decide together.
+# Suspicious units require operator review before merging or deleting.
 UNIT_REVIEW = {
     "5-ounce can",  # very specific — keep or merge to 'can'?
     "bulbs (1 to 1 1/2 lb.)",  # garbage from import; delete?
@@ -181,9 +180,7 @@ DESCRIPTOR_TRAILERS = {
 }
 
 
-# Unicode vulgar-fraction glyphs that show up in imported quantities
-# ("½ tsp", "⅓ cup"). The ascii [\d./] class misses them, so a leading
-# "½ tsp () - " survived stripping and leaked into the food name.
+# Include Unicode fractions ("½ tsp", "⅓ cup"): ASCII [\d./] misses them.
 FRAC = "¼½¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚⅐⅑⅒"
 _QTY = rf"[\d./{FRAC}]+(?:\s+[\d./{FRAC}]+)?"
 
@@ -226,7 +223,6 @@ def strip_paren_qty(name: str) -> str:
 
 def strip_prep(name: str) -> str:
     words = re.split(r"[\s,]+", name)
-    # remove leading prep adjectives
     while words and words[0].lower().strip(".,") in PREP_ADJECTIVES:
         words = words[1:]
     # remove trailing prep adjectives + trailers
@@ -420,7 +416,6 @@ def main():
         else:
             unit_deletes.append(row)
 
-    # Split foods into canonical (ODP) and junk.
     canonical = [f for f in foods if f.get("fdc_id") or f.get("open_data_slug")]
     junk = [f for f in foods if not (f.get("fdc_id") or f.get("open_data_slug"))]
 
@@ -452,7 +447,6 @@ def main():
         if not norm:
             food_review.append(review_row(f, reason="normalized to empty string"))
             continue
-        # Exact normalized canonical hit?
         if norm in canon_by_norm:
             cands = canon_by_norm[norm]
             if len(cands) == 1:
@@ -477,7 +471,6 @@ def main():
                 )
             )
             continue
-        # Lowercase-only exact match
         if f["name"].lower() in canon_by_name:
             tgt = canon_by_name[f["name"].lower()]
             food_merges.append(
@@ -590,13 +583,12 @@ def main():
         )
     food_renames = food_renames_only
 
-    # Supermarket bucket — all 47 are seeded defaults the user doesn't use.
+    # Review all supermarket deletion proposals before applying the mapping.
     sm_deletes = [{"id": s["id"], "name": s["name"]} for s in supermarkets]
 
-    # Write YAML by hand (no external dep)
     lines = []
     lines.append("# Tandoor cleanup mapping — proposed merges/renames/deletes.")
-    lines.append("# Generated from 893 foods, 67 units, 47 supermarkets.")
+    lines.append("# Generated from the local Tandoor inventory.")
     lines.append("")
     lines.append("units:")
     lines.append(f"  merges: # {len(unit_merges)}")

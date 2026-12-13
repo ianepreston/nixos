@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Prune GGUFs from llama-server's model cache that this host is no longer
-# configured to serve. Runs *on* the llama-cpp host as root; driven by
-# `task llm:models:prune` (see taskfiles/llm.yaml), which pipes it to
-# `sudo bash -s --`.
+# Prune unconfigured GGUFs from llama-server's model cache.
+# `task llm:models:prune` runs this on the serving host: as root on Linux,
+# or as the cache owner through the GNU-runtime wrapper on Darwin.
 #
 # Usage: llm-prune-models.sh <cache-dir> <port> <env-file> <apply> <name>...
 #
@@ -12,16 +11,11 @@
 #
 # ## What decides "in use"
 #
-# The Nix config, cross-checked against the running router.
+# The Nix config, cross-checked against the running router. Keep every
+# configured model, including idle ones: `/props` only identifies the loaded
+# model, so using it alone would delete configured but nonresident weights.
 #
-# That is a change from the pre-#519 script, which asked `/props` for the
-# single `model_path` and kept only that. In router mode the server holds
-# at most one model resident out of several configured, so "what is loaded
-# right now" is no longer the keep-set — running the old logic against a
-# two-model host would have deleted whichever model happened to be idle,
-# several GB, silently.
-#
-# The server is still consulted, for two things that config alone can't
+# The server is consulted for two things that config alone can't
 # tell us:
 #
 #   1. It has to answer at all, and every configured name has to name an
@@ -32,7 +26,7 @@
 #      an alias, or the `--hf-repo` in its `status.args`: llama.cpp 1.1.0
 #      lists a `UD-` quant's preset entry under the tag it derives from the
 #      filename (`…:UD-IQ3_XXS` as `…:IQ3_XXS`), so the configured name
-#      survives only as `--hf-repo` (#1221). scripts/llm_router.py applies
+#      survives only as `--hf-repo`. scripts/llm_router.py applies
 #      the same rule for the eval harness.
 #   2. Any model currently loaded has its `model_path` fetched from
 #      `/props?model=<id>`, and the prune aborts if that path is in the
@@ -55,11 +49,9 @@
 # tag, because the two do not agree: `get_gguf_split_info` derives the
 # tag from a filename by taking the last `[-.]([A-Za-z0-9_]+)` run, which
 # turns `...-UD-Q4_K_XL.gguf` into `Q4_K_XL` and so fails to match a
-# configured `UD-Q4_K_XL` — unsloth's dynamic quants all have that shape,
-# and the dry run duly offered to delete a 17 GB model the host was
-# configured to serve.
+# configured `UD-Q4_K_XL`.
 #
-# `get_gguf_split_info`'s derivation is still used, but only to answer
+# `get_gguf_split_info`'s derivation is used only to answer
 # "is this filename tagged at all?". Deletion stays allowlisted rather
 # than denylisted: a file is removed only if it carries a parseable tag
 # *and* no configured name selects it, so an untagged or unparseable
@@ -313,8 +305,8 @@ done
 # Each path is charged its own bytes, never a symlink's target: a snapshot
 # entry is a few bytes of symlink, a repo dir its blobs once each, an
 # orphaned blob its size. The sum is what the cache directory shrinks by.
-# `du --dereference` charged a shared blob to every entry pointing at it,
-# and an orphaned one a second time when the GC removed it (#1222).
+# Do not use `du --dereference`: it counts a shared blob once per symlink,
+# then again when the orphaned blob is collected.
 freed=0
 size_of() { du -sb "$1" 2>/dev/null | cut -f1 || echo 0; }
 verb=$([ "$APPLY" = "true" ] && echo remove || echo "would remove")
@@ -336,9 +328,8 @@ for b in ${orphans[@]+"${orphans[@]}"}; do
 done
 
 # --- refresh the router's cache listing ------------------------------------
-# The router scans the cache at startup and keeps listing what it found, so
-# a pruned model stayed in /v1/models as a removable cache entry until
-# llama-cpp restarted (#1222). `GET /models?reload=1` (llama.cpp 1.1.x,
+# The router's startup cache scan persists in memory after files are deleted.
+# `GET /models?reload=1` (llama.cpp 1.1.x,
 # get_router_models -> load_models) rescans: an entry whose files are gone
 # is dropped, and only a running model whose files went is unloaded. A
 # configured model's preset is untouched by the prune, so a loaded one

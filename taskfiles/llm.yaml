@@ -1,8 +1,7 @@
 ---
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
-# Local LLM serving (see modules/system/llama-cpp.nix). Operator tasks for
-# the one bit of llama-server state Nix deliberately doesn't manage: the
-# GGUF cache.
+# Local LLM discovery, evaluation and model-cache tasks for llama.cpp and
+# Basalt. See docs/runbooks/local-llm.md for engine-specific procedures.
 #
 # Model weights are downloaded by llama-server itself (`-hf`), not by nix,
 # so they accumulate as `myLlamaCpp.models` changes — a 14B at Q4_K_M is
@@ -11,7 +10,7 @@
 # store's own GC has no visibility into /var/lib. So it's a task, and it
 # defaults to a dry run.
 #
-# In router mode (#519) the cache is not just storage: llama-server
+# In router mode the cache is not just storage: llama-server
 # enumerates it as a model *source*, so anything left in it is routable
 # whether or not it is configured. Pruning is therefore how the served
 # model list is kept equal to the declared one, not only how disk is
@@ -43,7 +42,7 @@ tasks:
           --candidates "$candidates" >"$radar_dir/drafts.json"
         echo "Dry-run report written to $radar_dir/drafts.json; no issue was created."
 
-  # Eval harness (#555; the llm-eval skill drives it). gate and eval reach HOST through
+  # The llm-eval skill drives the harness. gate and eval reach HOST through
   # scripts/llm-eval-connect.sh: loopback on the host itself, otherwise a
   # port forward on the existing ssh master (fails fast without one).
   #
@@ -175,7 +174,7 @@ tasks:
         nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-bench.py \
           "$@" "${endpoint_args[@]}"
 
-  # Wealthfolio's own live-model suite (#982), the feature runner for its AI
+  # Wealthfolio's own live-model suite, the feature runner for its AI
   # assistant beside the private `wealthfolio-assistant` fixtures. Upstream
   # authored the cases on mock data, so they're public; the results JSON
   # still holds model replies and goes to the fixtures repo's
@@ -184,10 +183,10 @@ tasks:
   # wealthfolio-server source. It talks to HOST's router the way the app
   # does: the `openai` provider with a custom base URL, the model marked with
   # the capability overrides the app saves (CAPABILITIES, default what amos1's
-  # Wealthfolio saves for gpt-oss-20b, terra's `text` before #1197). Titles are
+  # Wealthfolio saves for gpt-oss-20b). Titles are
   # off: the app titles with OpenAI's own title model, which no router
   # serves. Rubric cases (`expected_response`) are graded by the model under
-  # test, which #614 rejected as evidence; read them as informational, not as
+  # test; self-grading is informational, not independent evidence or
   # a gate. Like upstream's runner, the task exits non-zero when a P0 case
   # fails any trial; the results file is written either way.
   # Arguments after `--` go to the runner (`compare <a.json> <b.json>`
@@ -229,13 +228,13 @@ tasks:
         scripts/llm-eval-connect.sh "{{.HOST}}" -- sh -c \
           'WF_EVAL_PROVIDER_URL="$LLM_EVAL_ENDPOINT/v1" OPENAI_API_KEY="$LLAMA_API_KEY" exec "$0"' "$runner"
 
-  # Tier 2, `agent-eval` (#613): a coding agent attempts the private coding
+  # Tier 2, `agent-eval`: a coding agent attempts the private coding
   # tasks in ../nix-eval-fixtures/coding against each of MODELS, one scratch
   # workspace per (task, model, trial) cell, and each task's hidden grader
   # decides. Results go to the fixtures repo's results/agent/, never into
-  # this one. AGENT picks the harness (#1189): pi (default) or opencode, one
+  # this one. AGENT picks the harness: pi (default) or opencode, one
   # per run; compare them with `agent-eval:report RUNS="<pi run> <opencode
-  # run>"`. With SANDBOX=1 (the default, #1190) the agent runs inside a
+  # run>"`. With SANDBOX=1 (the default) the agent runs inside a
   # coding-sandbox VM on this machine, from its `agent-<AGENT>` bundle, with a
   # restricted network that reaches only HOST's router, through its caddy
   # route and the sandbox's own key. `agent-pi` is the fleet's
@@ -331,7 +330,7 @@ tasks:
           --fixtures "{{.FIXTURES}}" --repo . \
           --work "${XDG_CACHE_HOME:-$HOME/.cache}/nixos-llm-agent-eval" "${args[@]}"
 
-  # Tier 3, `pairwise` (#614): blinded human review of challenger vs
+  # Tier 3, `pairwise`: blinded human review of challenger vs
   # incumbent on the synthetic prompts under ../nix-eval-fixtures/pairwise,
   # for what has no key or grader (conversation, summaries, schema
   # adherence). `pairwise` generates both models' responses into the
@@ -472,13 +471,13 @@ tasks:
       - echo -e "\x1B[32m[+] prune what isn't configured with 'task llm:models:prune HOST={{.HOST}}'\x1B[0m"
 
   models:fetch:
-    desc: 'Pre-download every configured model on HOST (Darwin: local) by asking for one token each. Vars: HOST (default terra)'
+    desc: 'Fetch every configured model on HOST (Darwin: local; llama-server also loads each model). Vars: HOST (default terra)'
     silent: true
     vars:
       HOST: '{{.HOST | default "terra"}}'
       TARGET_USER: '{{.TARGET_USER | default "ipreston"}}'
     cmds:
-      # Nothing loads at service start (see modules/system/llama-cpp.nix),
+      # For llama-server, nothing loads at service start,
       # so a model that isn't in the cache yet downloads inside whichever
       # request first names it — several GB, under a client timeout that
       # was not written for it. This does that first request deliberately,
@@ -522,7 +521,7 @@ tasks:
         EOF
 
   models:prune:
-    desc: 'Remove cached GGUFs HOST is no longer configured to serve. Vars: HOST (default terra), APPLY=true to actually delete (default dry run)'
+    desc: 'Remove unconfigured GGUFs or Basalt packs from HOST. Vars: HOST (default terra), APPLY=true to actually delete (default dry run)'
     silent: true
     vars:
       HOST: '{{.HOST | default "terra"}}'

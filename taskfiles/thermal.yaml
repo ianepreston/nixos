@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
 # Reproducible CPU/GPU thermal captures for before/after hardware changes
-# (scripts/thermal-bench.sh, #757). Runs on workstations as well as servers,
+# (scripts/thermal-bench.sh). Runs on workstations as well as servers,
 # which is why it isn't in maintenance.yaml.
 #
 # The package bundles a CUDA gpu-burn. CUDA is unfree and no binary cache

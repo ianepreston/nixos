@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/llm-agent-eval.py (#613).
+"""Unit tests for scripts/llm-agent-eval.py.
 
-Synthetic tasks and fake agents (pi, and opencode for #1189) only: the real
+Synthetic tasks and fake agents (pi and opencode) only: the real
 tasks are private, and no model is called. Each fake reads a one-word
 instruction from the prompt, so each test controls what the "agent" does.
 """
@@ -420,7 +420,6 @@ class AgentEvalTest(EvalFixture):
         write_task(self.fixtures, "a", self.commit, "WRITE x=1", "true")
         self.run_eval("--model", "code-next")
         run = self.only_run()
-        # A run.json from before the maps were recorded.
         meta = json.loads((run / "run.json").read_text())
         del meta["thinking_level_maps"]
         (run / "run.json").write_text(json.dumps(meta))
@@ -621,7 +620,7 @@ class OpencodeTest(EvalFixture):
         run = self.only_run()
         with self.assertRaisesRegex(SystemExit, "ran opencode, not pi"):
             self.run_eval("--resume", str(run))
-        # A run dir from before #1189 has no agent key: it was pi.
+        # Missing agent metadata denotes pi, including on resume.
         shutil.rmtree(self.fixtures / "results")
         self.run_eval()
         run = self.only_run()

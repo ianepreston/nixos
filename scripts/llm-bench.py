@@ -12,7 +12,7 @@ issue.
 
 Subcommands:
   speed   prefill and decode tok/s on a fixed-size prompt (default 16,701
-          tokens, #518's size), then the server's VRAM and RAM split
+          tokens), then the server's VRAM and RAM split
   load    seconds from the server process starting to /health answering 200
           (single-model servers; the router's /health is up before any model)
   vram    Strata's POST /v1/vram: decode at full cache, shrunk to leave
