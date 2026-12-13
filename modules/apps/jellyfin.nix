@@ -21,10 +21,12 @@
 # otherwise fail every bind with "no compatible authenticator class
 # found". LDAP is therefore password-only; browser SSO keeps full MFA.
 # This module requests the outpost via `myAuthentik.ldap.enable`; the
-# blueprint creates everything including a pre-stamped outpost token so
-# no UI steps are needed (see goauthentik/authentik#9711). Only manual one-time bit
-# is installing the LDAP plugin DLL inside jellyfin and filling its
-# config form — see docs/runbooks/jellyfin.md.
+# blueprint creates the provider, application and outpost, and the
+# `authentik-ldap-token-fetcher` oneshot retrieves the outpost's
+# auto-generated token (see authentik-blueprints-ldap/ldap.yaml), so no
+# authentik UI steps are needed. The only manual one-time step is
+# installing the LDAP plugin DLL inside jellyfin and filling its config
+# form — see docs/runbooks/jellyfin.md.
 #
 # Backups: /var/lib/jellyfin contains both XML config and the library
 # SQLite databases. Restic snapshots the whole tree, but live SQLite

@@ -39,9 +39,10 @@ entries:
       # authentik 2026.x OAuth2Provider.grant_types (ArrayField, default=[]):
       # the authorize view rejects any flow whose grant isn't listed ("Invalid
       # grant_type for provider" -> request malformed), so a provider created
-      # from a blueprint that omits it is unusable. Providers that predate
-      # 2026.x were back-filled by the upgrade migration, so the omission
-      # only shows on a freshly provisioned host. Every OIDC blueprint sets it.
+      # from a blueprint that omits it is unusable. This bites every newly
+      # created provider (a new app or a fresh host); providers that predate
+      # 2026.x were back-filled by the upgrade migration, so existing ones can
+      # hide the omission. Every OIDC blueprint sets it.
       grant_types:
         - authorization_code
         - refresh_token
