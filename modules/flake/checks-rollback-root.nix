@@ -69,8 +69,9 @@ _: {
                 machine.succeed("btrfs subvolume create /mnt/@root")
                 machine.succeed("btrfs subvolume create /mnt/@root/srv")
                 machine.succeed("mkdir -p /mnt/@old_roots /mnt/@persist/var/lib")
-                # An old root WITH nested subvolumes: the prune must
-                # delete recursively or the host fails to boot.
+                # An old root WITH nested subvolumes: pruning it succeeds
+                # only with a recursive delete. A failed prune is contained
+                # and doesn't block boot (the prune-failure subtest).
                 machine.succeed("btrfs subvolume create /mnt/@old_roots/oldroot")
                 machine.succeed("btrfs subvolume create /mnt/@old_roots/oldroot/srv")
                 machine.succeed("mkdir -p /mnt/@old_roots/oldroot/var/lib")
