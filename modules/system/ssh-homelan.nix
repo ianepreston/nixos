@@ -1,5 +1,4 @@
-# SSH - Multi Context Aspect
-# Consolidates NixOS + home-manager SSH configuration
+# Home-manager SSH client aliases for home-LAN hosts.
 _: {
   flake.modules.homeManager.ssh-homelan = _: {
     programs.ssh = {

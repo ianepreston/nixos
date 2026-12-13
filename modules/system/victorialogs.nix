@@ -1,20 +1,17 @@
-# VictoriaLogs — single-binary log store, replaces Loki (#126).
+# VictoriaLogs — single-binary log store.
 #
 # Listens on loopback only; Grafana queries via the VictoriaLogs
 # datasource provisioned in ./grafana.nix (plugin
 # `victoriametrics-logs-datasource`). Vector ingests through VL's
 # native elasticsearch-bulk endpoint at `/insert/elasticsearch/_bulk`
-# (see ./vector.nix) — swapped in via #127 so every journal field
-# stays queryable instead of being collapsed into the Loki-push
-# label/body shape promtail forced.
+# (see ./vector.nix), so every journal field stays queryable as its own
+# field.
 #
-# Data is intentionally ephemeral per #65 / #126 — no backup hook.
-# If the host dies, only historical logs are lost; the runtime config
-# and vector wire-up recreate themselves declaratively. That's about
-# host-failure DR, not reboots: the storage dir is preserved across
-# the impermanence rollback (see modules/system/preservation-server.nix)
-# so the retention window below survives the nightly upgrade reboot.
-# Closes #578.
+# No backup hook, by design: if the host dies only historical logs are
+# lost; the runtime config and vector wire-up recreate themselves
+# declaratively. That's about host-failure DR, not reboots: the storage
+# dir is preserved across the impermanence rollback (`myAppState` below)
+# so the retention window survives reboots.
 _: {
   flake.modules.nixos.victorialogs =
     {
@@ -41,10 +38,8 @@ _: {
         # Loopback-only — Caddy proxies the UI for human access;
         # ingestion is local-only from vector.
         listenAddress = "127.0.0.1:${toString vlPort}";
-        # 30d matches the retention we had on Loki (bumped from 7d
-        # per #157). VL stores significantly more efficiently than
-        # Loki for the same window, so this is comfortably within
-        # the host's free space.
+        # 30d is comfortably within the host's free space at VL's
+        # storage density.
         extraOptions = [ "-retentionPeriod=30d" ];
       };
 

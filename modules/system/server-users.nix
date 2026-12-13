@@ -21,6 +21,8 @@
 #   890-899   server apps with bypassed DynamicUser (native services that
 #             need a fixed UID for NFS share access or persistent state)
 #     891    prowlarr          (modules/apps/prowlarr.nix)
+#     894    gatus             (modules/apps/gatus.nix)
+#     895    sparkyfitness     (modules/apps/sparkyfitness.nix)
 #
 #   1029-1030 Shared server-{dev,prod} NFS user (UID matches Synology NAS)
 #     1029   server-dev
@@ -30,12 +32,9 @@
 # DynamicUser override, etc.) read it from `hostSpec.serverUid` — they do
 # not need their own entry above.
 #
-# The username/uid/group/gid are now derived on hostSpec
-# (serverUser/serverUid/serverGroup/serverGid, see hostSpecs/_host-spec.nix)
-# and this module is their sole materialiser — the former inline `uidByEnv`
-# table lived here. Remaining half of #151: the NFS share tables in
-# nfsclient.nix still hard-code the dev/prod environment set; folding those
-# onto hostSpec too would make adding a third environment a one-file change.
+# The username/uid/group/gid are derived on hostSpec
+# (serverUser/serverUid/serverGroup/serverGid, see hostSpecs/_host-spec.nix);
+# this module is their sole materialiser.
 # ──────────────────────────────────────────────────────────────────────────
 { lib, ... }:
 {

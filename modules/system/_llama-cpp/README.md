@@ -7,9 +7,9 @@ for hosts that serve other machines on the LAN.
 
 Deliberately daemon-only. The HTTPS/authentik front door is *not* part
 of this module: on a server the route is a `myAuthentik.forwardAuthApps`
-entry next to the rest of the app fleet. terra, the workstation this used
-to serve as well, runs Basalt since #1232 (`modules/system/basalt.nix`) and
-is fronted by a route on the servers (`modules/apps/llm-terra.nix`).
+entry next to the rest of the app fleet. terra runs Basalt instead
+(`modules/system/basalt.nix`, #1232), fronted by a route on the servers
+(`modules/apps/llm-terra.nix`).
 
 ## Router mode (#519)
 
@@ -38,12 +38,10 @@ A cached name's `<TAG>` is derived from the *filename*, not from
 whatever `-hf` asked for: `get_gguf_split_info(path).tag`, the last
 `[-.]([A-Za-z0-9_]+)` run in the name. For a quant whose tag carries a
 prefix the filename keeps but the derivation drops (unsloth's `UD-`
-dynamic quants are the fleet's case), the two spellings differ. Before
-1.1.0 the scan added a *second*, unaliased `…:Q4_K_XL` entry beside the
-configured `:UD-Q4_K_XL` one. Since 1.1.0 the preset entry itself is
-renamed: while Qwen3.8-27B served `code` (#1199), terra listed one
-`unsloth/Qwen3.8-27B-GGUF:IQ3_XXS` entry, with `source: "preset"` and the
-`code` alias, and no `UD-` entry at all. The
+dynamic quants are the fleet's case), the two spellings differ, and the
+preset entry itself is renamed to the derived one: a model configured as
+`<repo>:UD-IQ3_XXS` is listed once, as `<repo>:IQ3_XXS` with
+`source: "preset"` and its alias, and no `UD-` entry exists (#1199). The
 configured name survives only as the `--hf-repo` value in that entry's
 `status.args`, and the router answers 400 to a request by it. Clients use
 aliases, so serving is unaffected. Tooling that matches a configured name
@@ -53,7 +51,7 @@ the entry by its id (#1221): the eval harness through
 configured name to make the two agree: `-hf` with the bare tag asks
 Hugging Face for a quant the repo doesn't publish under that name.
 Nothing configures the cache scan away (`load_from_cache` is
-unconditional), so still treat an unaliased entry in `/v1/models` as
+unconditional), so treat an unaliased entry in `/v1/models` as
 suspect, check it against the cache listing (`task llm:models`) before
 assuming it is prunable garbage, and don't point a client at one.
 
@@ -68,8 +66,8 @@ Linux hosts that run this, no two configured models fit in VRAM at once
 (see #524), so this is deliberately swap-on-demand, not concurrent serving.
 The measured costs are in the runbook. Swapping is not uniformly cheap,
 though: a model with `nCpuMoeLayers` set also has to stream its offloaded
-expert weights back into host RAM, which made terra's `code` the slow one
-to bring up while terra ran this.
+expert weights back into host RAM, which makes it the slow one to bring
+up.
 
 ## Model files and the CUDA build
 
@@ -85,8 +83,8 @@ the same router (at b9190 a text-only model in the same preset reported
 `input_modalities: ["text"]` while the vision model reported
 `["text","image"]`). The flip side: `-hf` loads a repo's mmproj whenever one
 is published, so a natively multimodal model served for text still pays its
-VRAM (888 MiB for Qwen3.8-27B's BF16 projector, enough to fail the load on
-terra, #1199). `models.<name>.mmproj = false` renders `no-mmproj` for that
+VRAM (888 MiB for a 27B model's BF16 projector, enough to fail a load,
+#1199). `models.<name>.mmproj = false` renders `no-mmproj` for that
 model.
 
 ## Evaluation (#555)

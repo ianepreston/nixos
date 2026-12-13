@@ -1,5 +1,5 @@
 { pkgs }:
-# The existing cache algorithm needs GNU utilities and Bash 4+, including on macOS.
+# scripts/llm-prune-models.sh needs GNU utilities and Bash 4+, including on macOS.
 pkgs.writeShellApplication {
   name = "llama-cpp-prune";
   runtimeInputs = with pkgs; [

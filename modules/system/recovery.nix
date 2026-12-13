@@ -2,9 +2,9 @@
 #
 # scripts/recovery.sh (behind `task recovery:*`) and its target side
 # scripts/_recovery/remote.sh own the restore mechanics: stopping units,
-# restic, postgres replay, SQLite replacement, and health polling.  App
-# modules own the facts those mechanics need.  Keeping this beside the service declaration
-# prevents a second, manually synchronized inventory from drifting.
+# restic, postgres replay, SQLite replacement, and health polling. App
+# modules own the facts those mechanics need, declared beside the service
+# so no second, hand-synchronized inventory can drift.
 _: {
   flake.modules.nixos.recovery =
     {

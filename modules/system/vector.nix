@@ -1,42 +1,28 @@
-# Vector — ships the systemd journal into VictoriaLogs via VL's
-# native ingest path (#127, replaces promtail).
+# Vector — ships the systemd journal and pfSense's remote syslog into
+# VictoriaLogs via VL's native elasticsearch-bulk ingest.
 #
-# Why vector instead of promtail: promtail's Loki-push model is
-# label-first, which forces the producer to pre-decide which fields
-# get promoted to labels (we had only `unit` and `level`) and stuffs
-# the rest into the log line body. VL's native ingest treats every
-# field as a first-class indexed column, so we can ship the journal
-# verbatim and query on fields we hadn't pre-decided to care about
-# (`_PID`, `_BOOT_ID`, `MESSAGE_ID`, `SYSLOG_IDENTIFIER`, `_TRANSPORT`,
-# …). Promtail was also deprecated by Grafana in late 2024 in favor
-# of Alloy — keeping it just to talk to a non-Loki backend through a
-# compat shim was two layers of "fine for now" stacked together.
+# VL's native ingest treats every field as a first-class indexed column,
+# so the journal ships verbatim and any field (`_PID`, `_BOOT_ID`,
+# `MESSAGE_ID`, `SYSLOG_IDENTIFIER`, `_TRANSPORT`, …) is queryable without
+# pre-deciding which ones become labels.
 #
-# Why the elasticsearch sink and not the http+jsonline sink: VL's
-# `/insert/elasticsearch/_bulk` endpoint is one of its three native
-# paths (alongside `/insert/jsonline` and `/insert/loki/api/v1/push`),
-# and it is the form VL's own docs recommend for Vector — vector ships
-# a mature `elasticsearch` sink with bulk batching, gzip, and retry
+# Why the elasticsearch sink: `/insert/elasticsearch/_bulk` is one of VL's
+# native paths (alongside `/insert/jsonline` and
+# `/insert/loki/api/v1/push`) and the one VL's docs recommend for Vector;
+# vector's `elasticsearch` sink brings bulk batching, gzip and retry
 # handling that the generic `http` sink would otherwise reimplement.
-# `jsonline` is fine too; pick whichever has cleaner sink support.
 #
 # Two sources: the local journal, and remote syslog from pfSense
-# (behemoth). The pfSense side was dead until now — its `<syslog>`
-# block had no `<enable>` tag and pointed at a decommissioned host, so
-# firewall blocks, pfBlockerNG rejects and config changes only ever
-# landed in the router's local logs. Those rotate by size (512 KB × 8),
-# which leaves roughly 12 hours of firewall history on the box; that
-# short window is the reason for shipping them, not the config-change
-# log (which survives ~7 months locally).
+# (behemoth). The router's local logs rotate by size (512 KB × 8), which
+# leaves roughly 12 hours of firewall history on the box; that short
+# window is the reason for shipping them.
 #
 # Both servers are registered as remote targets on pfSense, so each
 # keeps its own independent copy — deliberate: neither host depends on
-# the other being up. This is *not* the same call as the SNMP scrape
-# jobs, which #728 narrowed to prod only, and the difference is who
-# pays. Syslog is pfSense pushing the same datagrams at two listeners,
-# which costs the router nothing per extra listener; an SNMP walk is
-# two pollers queueing on one agent that serializes them, which
-# doubled every walk.
+# the other being up. The SNMP scrape jobs are prod-only (#728) because
+# the cost differs: syslog is pfSense pushing the same datagrams at two
+# listeners, which costs the router nothing per extra listener; an SNMP
+# walk is two pollers queueing on one agent that serializes them.
 #
 # Firewall events arrive as pfSense's positional filterlog CSV, which is
 # split into `fw_*` fields at ingest so alerts and dashboards can filter
@@ -44,27 +30,21 @@
 # a blob. See the pfsense_filterlog transform for the format notes, and
 # pfsense_route above it for why filterlog is routed out on its own.
 #
-# Operational hazard, learned the hard way, and since mitigated: if this
-# listener was down while pfSense was sending, the kernel answered each
-# datagram with an ICMP port-unreachable — the firewall rule below
-# accepts the packet, so it reached a closed port rather than being
-# dropped. FreeBSD syslogd takes the resulting ECONNREFUSED as fatal for
-# that target, logs `sendto: Connection refused`, and then stops sending
-# to it *for good* — it never retries and never logs again. Recovery
-# meant restarting syslogd on the router (`pfSsh.php playback svc restart
-# syslogd`; a SIGHUP kills it rather than reloading it), so a vector
-# bounce did not merely pause ingest, it silently detached the router
-# until someone intervened on the box. Every `nixos-rebuild switch` that
-# restarted vector opened that window, not just reboots.
+# Operational hazard: FreeBSD syslogd treats ECONNREFUSED as fatal for a
+# forwarding target. On an ICMP port-unreachable it logs `sendto:
+# Connection refused` and stops sending to that target *for good* — no
+# retry, no further log. Recovery means restarting syslogd on the router
+# (`pfSsh.php playback svc restart syslogd`; a SIGHUP kills it rather
+# than reloading it). Because the firewall rule below accepts the
+# datagram, one arriving while vector is down reaches a closed port and
+# the kernel answers with exactly that ICMP, so any vector bounce (every
+# `nixos-rebuild switch` that restarts it, not just reboots) could
+# silently detach the router. The firewall block below therefore also
+# drops outbound ICMP port-unreachable toward the router, making a vector
+# outage cost nothing more than the datagrams sent during it. See the
+# comment there.
 #
-# The ICMP was self-inflicted: without our accept rule the datagram would
-# fall through to `nixos-fw-refuse`, which DROPs, and the router would
-# never learn a thing. The firewall block below therefore also drops
-# outbound ICMP port-unreachable toward the router, which restores that
-# drop-on-the-floor behaviour and makes a vector outage cost nothing more
-# than the datagrams sent during it. See the comment there.
-#
-# The absence alerting stays regardless: a stalled feed is still
+# Absence alerting is still required: a stalled feed is still
 # invisible in the log data itself, since an empty feed looks exactly
 # like a quiet network. Any alerting built on this data should alert on
 # *absence* of pfSense events, not only on their content — a quiet feed
@@ -163,7 +143,7 @@ _: {
             # metadata — the cgroup-level metrics it ships still work,
             # only the libpod label-enrichment lookup fails. Drop just
             # the matching message; keep everything else cadvisor logs
-            # so genuine collector errors stay visible (closes #192).
+            # so genuine collector errors stay visible (#192).
             drop_cadvisor_libpod_noise = {
               type = "filter";
               inputs = [ "journald" ];
@@ -178,12 +158,9 @@ _: {
             };
 
             # Add query-friendly aliases (`unit`, `level`) without
-            # deleting the raw underscored journal fields — keeping both
-            # means existing dashboards/alerts that key off `unit` and
-            # `level` (matching the prior promtail labels) keep working,
-            # while ad-hoc queries can still reach `_PID`, `_BOOT_ID`,
-            # etc. directly. That dual access is the whole point of
-            # this swap.
+            # deleting the raw underscored journal fields: dashboards and
+            # alerts key off `unit` and `level`, while ad-hoc queries can
+            # still reach `_PID`, `_BOOT_ID`, etc. directly.
             journal_enrich = {
               type = "remap";
               inputs = [ "drop_cadvisor_libpod_noise" ];
@@ -225,15 +202,12 @@ _: {
             # that `vector_component_received_events_total` for the
             # transform below counts *only* firewall events. That counter
             # is what PfsenseLogsAbsent alerts on (see
-            # modules/system/victoriametrics.nix), and keying it on the
-            # whole `pfsense` source was too coarse: pfSense forwards
-            # under three separate `syslog.conf` entries (`!dhcpd`,
-            # `!filterlog`, and a catch-all), and syslogd's fatal
-            # ECONNREFUSED detach is *per entry*, not per target. On
-            # 2026-09-08 the `!filterlog` entries died on both hosts while
-            # the `!dhcpd` ones survived — a WAN lease renewal every ~2h
-            # kept the source counter non-zero and the alert quiet while
-            # the feed this module exists for was dead (#581).
+            # modules/system/victoriametrics.nix). Keying it on the whole
+            # `pfsense` source is too coarse: pfSense forwards under three
+            # separate `syslog.conf` entries (`!dhcpd`, `!filterlog`, and a
+            # catch-all), and syslogd's fatal ECONNREFUSED detach is *per
+            # entry*, not per target, so a dead `!filterlog` entry hides
+            # behind the ~2h dhcpd WAN lease renewals (#581).
             #
             # Filterlog is also the only pfSense feed with a genuinely
             # continuous rate, which is what makes rate-zero a usable
@@ -318,11 +292,10 @@ _: {
             };
 
             # Scrub credentials that programs echo in their own command
-            # lines before they are indexed. The case that prompted it:
-            # pfSense's Tailscale package logs its full `tailscale up`
-            # invocation, `--auth-key=tskey-auth-…` included, on every
-            # restart (2026-10-21, #876), and VictoriaLogs then kept the
-            # key for its 30-day retention. Same idea as caddy.nix's
+            # lines before they are indexed — e.g. pfSense's Tailscale
+            # package logs its full `tailscale up` invocation,
+            # `--auth-key=tskey-auth-…` included, on every restart (#876).
+            # Same idea as caddy.nix's
             # `redactCredentials`, which covers query strings and auth
             # headers in access logs; this covers free-text messages.
             #
@@ -387,8 +360,7 @@ _: {
               # VL ingest query params — define which field carries the
               # log body, which carries the timestamp, and which fields
               # form the stream key (low-cardinality identifier per log
-              # stream). `host` + `unit` matches the prior promtail
-              # label set and keeps stream count bounded; per-PID or
+              # stream). `host` + `unit` keeps stream count bounded; per-PID or
               # per-boot streams would explode cardinality and aren't
               # what stream fields are for.
               query = {
@@ -420,45 +392,33 @@ _: {
       # pfSense's `<ipproto>` is set to ipv4.
       #
       # The second rule is what keeps a vector restart from detaching the
-      # router. The accept rule above outlives the vector process — it is
-      # installed by firewall.service, not by vector — so any datagram
-      # arriving while vector is down is explicitly ACCEPTed into a closed
-      # UDP port and the kernel answers ICMP port-unreachable, which is the
-      # `sendto: Connection refused` that FreeBSD syslogd treats as fatal
-      # for the target (see the hazard note at the top of this file).
-      # Without the accept rule the packet would fall through to
-      # `nixos-fw-refuse`, which DROPs (`networking.firewall.rejectPackets`
-      # is false), and the router would never learn anything — so the ICMP
-      # is manufactured by our own rule, not by anything pfSense does.
-      # Suppressing just that reply toward the router restores the
-      # drop-on-the-floor behaviour, degrading a vector outage to ordinary
-      # UDP packet loss instead of a permanent detach needing a hands-on
-      # syslogd restart.
+      # router (see the hazard note at the top of this file). The accept
+      # rule above outlives the vector process — it is installed by
+      # firewall.service, not by vector. Without it the packet would fall
+      # through to `nixos-fw-refuse`, which DROPs
+      # (`networking.firewall.rejectPackets` is false), so the ICMP is
+      # manufactured by our own rule. Suppressing just that reply toward
+      # the router restores the drop-on-the-floor behaviour, degrading a
+      # vector outage to ordinary UDP packet loss.
       #
       # Code 3 (port unreachable) only, so frag-needed (code 4) still gets
       # through and PMTUD toward the router is unaffected. Nothing else on
       # this network wants port-unreachable from these hosts.
       #
-      # This covers the frequent case as well as reboots: every
-      # `nixos-rebuild switch` that bounces vector opens the same window,
-      # which is how the 2026-08-31 auto-upgrade silently detached both
-      # servers at once.
-      #
-      # The DROP is deliberately NOT removed in extraStopCommands, which
-      # is what #581 was: the exposure *is* firewall.service going away,
-      # so a suppression rule whose lifetime is firewall.service's cannot
-      # cover it. Upstream's `firewall-stop` removes `INPUT -j nixos-fw`
-      # first and runs extraStopCommands after, so deleting the DROP there
-      # left the stack fully unfiltered (`-P INPUT ACCEPT`) with no
-      # suppression, while the NIC was still up and vector already stopped
-      # — a 6-8s hole on both hosts' 2026-09-08 auto-upgrade reboots, and
-      # one escaped port-unreachable is enough to kill the `!filterlog`
-      # forwarding entry on the router for good. Keeping the rule means it
-      # is installed on the first firewall start and lives in the builtin
-      # OUTPUT chain until the host powers off, by which point the NIC is
-      # going too. Nothing else touches OUTPUT: `firewall-start` only
-      # flushes the `nixos-fw*` chains, so the rule survives a restart
-      # rather than being re-created by it.
+      # Don't remove the DROP in extraStopCommands: the exposure *is*
+      # firewall.service going away, so a suppression rule whose lifetime
+      # is firewall.service's cannot cover it. Upstream's `firewall-stop`
+      # removes `INPUT -j nixos-fw` first and runs extraStopCommands
+      # after, so deleting the DROP there leaves the stack fully
+      # unfiltered (`-P INPUT ACCEPT`) with no suppression while the NIC is
+      # still up and vector already stopped — a 6-8s hole on every reboot,
+      # and one escaped port-unreachable is enough to kill the
+      # `!filterlog` forwarding entry on the router for good (#581).
+      # Kept, the rule is installed on the first firewall start and lives
+      # in the builtin OUTPUT chain until the host powers off. Nothing else
+      # touches OUTPUT: `firewall-start` only flushes the `nixos-fw*`
+      # chains, so the rule survives a restart rather than being
+      # re-created by it.
       #
       # Hence the `-C … ||` guard on the add — without a matching delete,
       # every firewall start (and every reload, which runs stop-then-start)

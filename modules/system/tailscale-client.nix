@@ -3,8 +3,9 @@
 #
 # Accepts behemoth's subnet routes and the tailnet's DNS config, whose
 # split-DNS entry sends ipreston.net to behemoth — so
-# hpp-1.ipreston.net resolves and routes off-LAN. Servers keep both off: they sit on that LAN, and taking the
-# routes would pull their own LAN traffic into tailscale0.
+# hpp-1.ipreston.net resolves and routes off-LAN. Servers keep both off:
+# they sit on that LAN, and taking the routes would pull their own LAN
+# traffic into tailscale0.
 { inputs, ... }:
 let
   # What behemoth advertises. Lives in pfSense, not this repo — keep in

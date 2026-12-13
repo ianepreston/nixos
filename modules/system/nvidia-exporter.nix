@@ -8,25 +8,19 @@
 # this. Don't auto-enable on `hardware.nvidia.package` presence —
 # workstations (terra, xps13) intentionally aren't covered by the
 # observability stack, so an implicit "if nvidia, scrape it" coupling
-# would pull them in unintentionally. Mirrors how `intel-quicksync` is
-# imported alongside the GPU on hpp-1 without dragging in scrape config.
+# would pull them in unintentionally.
 #
-# Listens on loopback only; the scrape job appended below targets it
-# from the local VictoriaMetrics. The systemd unit name
-# (`prometheus-nvidia-gpu-exporter.service`) is in the allow-list regex
-# in modules/system/victoriametrics.nix so SystemdUnitFailed covers it.
+# The systemd unit name (`prometheus-nvidia-gpu-exporter.service`) is in
+# the allow-list regex in modules/system/victoriametrics.nix so
+# SystemdUnitFailed covers it.
 #
-# Instance relabel: the grafana host dashboard's `$instance` template
-# variable is populated from `label_values(node_uname_info, instance)`
-# — i.e. the node-exporter's target address. The nvidia exporter sits
-# on a different port (9835 vs 9100), so without intervention the
-# metric's `instance` label diverges from `$instance` and the GPU
-# panel's `nvidia_smi_temperature_gpu{instance="$instance"}` filter
-# excludes it. Rewriting `instance` at scrape time to match
-# node-exporter's address keeps the per-host filter working and is
-# forward-compatible with a future federated Grafana that selects
-# hosts by their node instance. The `job` label still distinguishes
-# the two scrapes for any aggregation that cares.
+# Instance relabel: the grafana host dashboard's `$instance` variable is
+# `label_values(node_uname_info, instance)` — the node-exporter's target
+# address. The nvidia exporter sits on a different port (9835 vs 9100),
+# so its `instance` would diverge and the GPU panel's
+# `nvidia_smi_temperature_gpu{instance="$instance"}` filter would drop
+# it. Rewriting `instance` to node-exporter's address keeps the per-host
+# filter working; the `job` label still distinguishes the two scrapes.
 _: {
   flake.modules.nixos.nvidia-exporter =
     { config, ... }:

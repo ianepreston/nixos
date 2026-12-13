@@ -49,8 +49,8 @@ let
   piModels = (pkgs.formats.json { }).generate "pi-local-models.json" {
     providers.local = cfg.piProvider;
   };
-  # Keep the existing prune algorithm and its keep-set/live-model guards.
-  # Its GNU tools and Bash 4 features must not resolve to macOS /usr/bin.
+  # The shared prune script (keep-set and live-model guards); its GNU
+  # tools and Bash 4 features must not resolve to macOS /usr/bin.
   prunePackage = import ./prune-package.nix { inherit pkgs; };
 in
 {

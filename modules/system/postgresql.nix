@@ -11,9 +11,7 @@
 #     unix-socket / peer auth; containerized apps connect over TCP
 #     from the podman bridge and need password auth — that's why
 #     every postgres-backed app needs this rotate-on-secret-change
-#     oneshot, and doing it once here (instead of four times verbatim
-#     across bookorbit/tandoor/paperless-ngx/etc.) is the point of the
-#     helper.
+#     oneshot, and the helper keeps it in one place.
 #
 # Apps that consume `myPostgresApp` still have to:
 #   1. wire `POSTGRES_PASSWORD` (or whatever env var the upstream image
@@ -170,13 +168,10 @@ _: {
               after = [
                 "postgresql.service"
                 "postgresql-setup.service"
-                # Explicit ordering on the sops decryption unit
-                # (sops.useSystemdActivation = true in modules/system/
-                # sops.nix). Without this, the activation-script form of
-                # sops races against an early-boot start of this unit:
-                # the secret file may not exist yet when the script
-                # below cats it. ConditionPathExists below still
-                # belt-and-suspenders the case where sops *finishes* but
+                # Order after the sops decryption unit
+                # (sops.useSystemdActivation in modules/system/sops.nix) so
+                # the secret file exists when the script below cats it.
+                # ConditionPathExists below covers sops finishing while
                 # this particular secret failed to decrypt.
                 "sops-install-secrets.service"
               ];
@@ -193,8 +188,7 @@ _: {
               # key on file, blob shape changed upstream, etc.). Without
               # this guard the script below would cat a missing file,
               # send an empty password to ALTER USER, and silently lock
-              # the app out of its DB. See #123 for the original
-              # paperless-ngx near-miss that motivated the guard.
+              # the app out of its DB (#123).
               unitConfig.ConditionPathExists = secretPath;
               serviceConfig = {
                 Type = "oneshot";

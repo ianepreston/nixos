@@ -13,8 +13,7 @@
 # in the 2026-08-26 service-exposure audit. Per-app links go to apps that
 # gate their own access (Authentik OIDC or forward_auth).
 #
-# This is NOT "link metadata only" any more — that claim predates the
-# widgets. Unauthenticated, this page renders:
+# This page is not link metadata only. Unauthenticated, it renders:
 #   - host CPU / memory / disk for this server (the `widgets` block below)
 #   - live queue + library activity for jellyfin, lidarr, prowlarr, radarr,
 #     sabnzbd, seerr, sonarr (tiles that declare a `widget`)

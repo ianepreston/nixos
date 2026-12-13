@@ -1,9 +1,8 @@
 # Grafana — dashboards + provisioned datasources, OIDC against
 # Authentik via myAuthentik.oidcApps.
 #
-# Auth model. Per #65 comment, every UI exposed by the observability
-# stack is gated on Authentik group `Infrastructure`. Grafana speaks
-# OIDC natively; the Authentik blueprint (./grafana-blueprints/) pins
+# Auth model. Every UI exposed by the observability stack is gated on
+# Authentik group `Infrastructure`. Grafana speaks OIDC natively; the Authentik blueprint (./grafana-blueprints/) pins
 # the launcher tile to the Infrastructure group and Grafana itself
 # accepts anyone who completes OIDC, then maps roles from the
 # `groups` claim.
@@ -26,7 +25,6 @@ _: {
       authentikHost = "authentik.${hostSpec.serverDomain}";
 
       grafanaPort = 3000;
-      # Datasource URLs point at the Victoria stack (#126).
       # VictoriaMetrics speaks the Prometheus query API natively at its
       # root, so the Prometheus datasource just talks to :8428.
       # VictoriaLogs needs the dedicated `victoriametrics-logs-datasource`
@@ -41,13 +39,8 @@ _: {
       '';
     in
     {
-      # OIDC client_id/_secret via the platform aggregator. The
-      # platform module owns the sops.secrets.grafana/oidc_client_{id,
-      # secret} entries; we wire the per-app env file onto
-      # grafana.service below so the GF_AUTH_GENERIC_OAUTH_CLIENT_*
-      # vars resolve at start-up. The worker side picks up
-      # GRAFANA_OIDC_CLIENT_* automatically from the merged worker
-      # env file the platform module stacks onto authentik.
+      # OIDC client_id/_secret via the platform aggregator, which owns the
+      # sops secrets (see the header).
       myAuthentik.oidcApps.grafana = {
         blueprintsDir = ./grafana-blueprints;
         clientCredsInAppEnv = true;
@@ -97,10 +90,9 @@ _: {
             # path at runtime, so the password never lands in the
             # rendered grafana.ini in /nix/store.
             admin_password = "$__file{${config.sops.secrets."grafana/bootstrap_password".path}}";
-            # 26.05 drops the upstream default for `secret_key`. Pinning
-            # the historical default keeps any DB-encrypted material in
-            # /var/lib/grafana/grafana.db readable across the upgrade.
-            # Datasources/dashboards here are file-provisioned, so the
+            # nixpkgs sets no default for `secret_key`; this is Grafana's
+            # historical default, which keeps DB-encrypted material in
+            # /var/lib/grafana/grafana.db readable. Datasources/dashboards here are file-provisioned, so the
             # only material protected by this key is incidental — no
             # special protection needed, no rotation required.
             secret_key = "SW2YcwTIb9zpOOhoPsMm"; # pragma: allowlist secret
@@ -147,12 +139,8 @@ _: {
           # resolution.
           datasources.settings.datasources = [
             {
-              # The Prometheus datasource UID stays "prometheus" so
-              # dashboards under modules/system/_grafana-dashboards/
-              # that reference `"uid": "prometheus"` keep resolving
-              # after the swap to VictoriaMetrics. VM speaks the
-              # Prometheus query API at its root, so the type and
-              # query plugin are unchanged.
+              # VictoriaMetrics behind the built-in Prometheus type; the
+              # dashboards under ./_grafana-dashboards/ reference this uid.
               name = "VictoriaMetrics";
               uid = "prometheus";
               type = "prometheus";

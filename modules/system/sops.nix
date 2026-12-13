@@ -11,16 +11,12 @@
 #   `sops` CLI looks by default. Only on authoring workstations
 #   (homeManager.sops-operator below): stubs pointing at the two YubiKeys.
 #   Every other host has nothing there.
-#
-# Before #504 one key did both jobs: shared.yaml's `keys/age` was the operator
-# key itself, and sops-nix put it on every host.
 { inputs, ... }:
 let
   sopsFolder = builtins.toString inputs.nix-secrets + "/sops";
   ageDir = home: "${home}/.config/sops/age";
 in
 {
-  # NixOS-level sops configuration
   flake.modules.nixos.sops =
     {
       config,
@@ -38,7 +34,6 @@ in
         defaultSopsFile = hostSpec.sopsFile;
         validateSopsFiles = false;
         age = {
-          # Automatically import host SSH keys as age keys
           sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
         };
 
@@ -58,10 +53,8 @@ in
         useSystemdActivation = true;
       };
 
-      # Secrets for user creation
       sops.secrets = lib.mkMerge [
         {
-          # User password for creating the user
           "passwords/${hostSpec.username}" = {
             # common.yaml: every NixOS host is a recipient (#505).
             sopsFile = "${sopsFolder}/common.yaml";
@@ -70,7 +63,6 @@ in
         }
       ];
 
-      # Fix ownership of .config/sops/age directory
       system.activationScripts.sopsSetAgeKeyOwnership =
         let
           ageFolder = ageDir hostSpec.home;
@@ -100,9 +92,9 @@ in
       # Wanted by the home-manager unit too, not only multi-user.target:
       # `before` orders jobs only within one transaction, and on a switch
       # the home-manager restart runs before new units start. Without the
-      # Wants, the first switch to this unit restarted home-manager before
-      # host.txt existed and failed amos1's autoUpgrade. Wants, not
-      # Requires, so a missing host key fails this unit, not home-manager.
+      # Wants, a switch that introduces this unit restarts home-manager
+      # before host.txt exists. Wants, not Requires, so a missing host key
+      # fails this unit, not home-manager.
       systemd.services.sops-host-age-identity = {
         description = "Derive the home-manager sops age identity from the SSH host key";
         wantedBy = [
@@ -135,14 +127,12 @@ in
         };
       };
 
-      # Automatically include home-manager sops config for all users
       home-manager.sharedModules = [
         inputs.self.modules.homeManager.sops
       ];
     };
 
   flake.modules.homeManager = {
-    # Home-manager-level sops configuration
     sops =
       {
         config,

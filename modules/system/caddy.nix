@@ -34,8 +34,8 @@ _: {
       # the traffic here is not hypothetical — `bypassAuthPaths` (see
       # modules/apps/radarr.nix) exists precisely so non-browser clients
       # authenticate to `/api/*` through this proxy with their native key.
-      # Measured on hpp-1's pre-change log: 10.0% of 73.5k records carried a
-      # live API key in the query string in plaintext, sabnzbd's among them.
+      # Unfiltered, 10.0% of 73.5k access records on hpp-1 carried a live
+      # API key in the query string in plaintext, sabnzbd's among them.
       redactCredentials = ''
         fields {
           # Credential-bearing query params, case-insensitive: Jellyfin's
@@ -65,25 +65,18 @@ _: {
         }
       '';
 
-      # Access-log sink. Caddy *was* already logging every request — the
-      # NixOS module gives each vhost a default
-      # `logFormat = "output file ${logDir}/access-<host>.log"` — but into a
-      # file nothing reads. So the records existed and were still useless:
-      # diagnosing #668 meant reading client IPs out of Jellyfin's
-      # `ActivityLogs` table, because a file under /var/log/caddy answers
-      # nothing about any other app and is not reachable from the place the
-      # question gets asked (#669).
-      #
-      # Retargeting to stderr puts them in journald, which vector already
-      # tails (modules/system/vector.nix) into VictoriaLogs, so they outlive
-      # journald's cap and are queryable for 15d with no state directory or
-      # rotation policy to own. This replaces the file sink rather than adding
-      # to it: two loggers would log every request twice.
+      # Access-log sink: stderr, so records land in journald, which vector
+      # tails (modules/system/vector.nix) into VictoriaLogs. They outlive
+      # journald's cap and are queryable for VictoriaLogs' retention with no
+      # state directory or rotation policy to own (#668, #669). This replaces
+      # the NixOS module's default per-vhost file sink
+      # (`output file ${logDir}/access-<host>.log`) rather than adding to it:
+      # two loggers would log every request twice.
       #
       # vector ships the journal line as-is, so a record arrives as one opaque
       # JSON string in `_msg` rather than as columns — unlike the `fw_*` fields
       # vector's own pfsense transform produces. Add `unpack_json` to get
-      # fields; this is the #668 question, and it works:
+      # fields, e.g. client IPs for one app:
       #   _time:24h "http.log.access" | unpack_json
       #     | filter request.host:="jellyfin.${hostSpec.serverDomain}"
       #     | fields _time, request.client_ip, request.uri, status
@@ -113,16 +106,16 @@ _: {
       # gatus probes every app in this vhost once a minute from the host
       # itself, and that is 88.1% of all access records (64,774 of 73,532
       # over 30.7h on hpp-1) describing nothing but the machine talking to
-      # itself. #587 is the precedent: these same probes were once >50% of
-      # the host journal. Dropping them leaves real clients at p50 0.07/s,
+      # itself (#587 is the same problem in the host journal). Dropping them
+      # leaves real clients at p50 0.07/s,
       # max 2.87/s — far enough under `JournalLogRateHigh` (50/s, see
       # modules/system/victoriametrics.nix) that its calibration stands.
       # gatus's own UI and alerts remain the proof the proxy is serving.
       #
       # Both conditions are required. A `User-Agent` is client-controlled, so
       # on its own it would let any caller erase its own access record just by
-      # claiming to be gatus — which would defeat #668, the case this logging
-      # exists for. Pinning the source to this host's own LAN address closes
+      # claiming to be gatus, defeating the forensics this logging exists
+      # for (#668). Pinning the source to this host's own LAN address closes
       # that: every one of the 64,990 probes measured arrived from it, and
       # real clients arrive from the podman bridge or the LAN. The UA half
       # stays because the host also makes non-probe requests to itself (30 in
@@ -255,7 +248,7 @@ _: {
           email = hostSpec.email.personal;
           # Caddy with the Cloudflare DNS plugin so the ACME DNS-01
           # challenge can create _acme-challenge TXT records. The hash
-          # pins the xcaddy-vendored source tree the plugin list produces;
+          # pins the xcaddy-vendored source tree the plugin list produces.
           # Dependency updates can move the plugin or Caddy itself, so CI
           # regenerates this on Renovate and weekly flake-update branches —
           # the `regen-hash:` marker names the attribute that has to be built

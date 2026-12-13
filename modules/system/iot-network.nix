@@ -1,8 +1,7 @@
 # IoT VLAN (vlan30) plumbing: the host's tagged sub-interface and the
 # firewall gate that keeps that segment untrusted. Generic infrastructure
-# only — no per-app state. bambuddy's Virtual Printer macvlan used to live
-# here too; it now belongs to modules/apps/bambuddy.nix, which rides the
-# `iot` parent this module provides (#689).
+# only — no per-app state; consumers such as modules/apps/bambuddy.nix
+# attach their own networks to the `iot` parent this module provides.
 #
 # The smart-home devices and 3D printers live on vlan30, jailed off the
 # rest of the network by pfSense. Two things on these servers need to be
@@ -29,16 +28,10 @@
 # amos1 it's enp8s0 (an add-in I226-V 2.5G card; the onboard I211,
 # enp4s0, is unplugged and idle). It has to be the NIC actually cabled
 # to the trunk port: a VLAN on a carrier-less parent comes up
-# LOWERLAYERDOWN and silently strands HA off vlan30. When the field is null (e.g. quickemu test VMs with
-# no IoT VLAN) the whole stack is skipped — discovery / printer access is
-# lost, but everything still starts and stays probeable through Caddy.
-#
-# History: this module used to also run a DHCP-IPAM macvlan network
-# (`iot`) plus netavark's dhcp-proxy, for containers that needed a vlan30
-# child interface. Home Assistant was the only DHCP consumer and it went
-# native in #430; bambuddy uses static IPAM. Both units were removed in
-# #476 — the proxy was self-exiting ("timeout met: exiting after 300 secs
-# of inactivity") on every boot with nothing to serve.
+# LOWERLAYERDOWN and silently strands HA off vlan30. When the field is
+# null (e.g. quickemu test VMs with no IoT VLAN) the whole stack is
+# skipped — discovery / printer access is lost, but everything still
+# starts and stays probeable through Caddy.
 #
 # Caveat: macvlan children are L2-isolated from their parent host, so the
 # host kernel can't talk to a container's vlan30 IP (only other vlan30
@@ -89,12 +82,10 @@ _: {
           # Interface-name-agnostic, and it fails safe.
           #
           # Deliberately *not* opened here: mDNS 5353 and SSDP 1900. Inbound
-          # multicast is already refused host-wide today (nixos-fw-log-refuse
-          # starts with `-m pkttype ! --pkt-type unicast -j nixos-fw-refuse`),
-          # so discovery runs on unicast responses matched by conntrack. This
-          # gate only denies traffic that is accepted today, which makes it
-          # parity-by-construction for HA; opening those ports would be new
-          # exposure, not a restoration.
+          # multicast is refused host-wide (nixos-fw-log-refuse starts with
+          # `-m pkttype ! --pkt-type unicast -j nixos-fw-refuse`), so
+          # discovery runs on unicast responses matched by conntrack. This
+          # gate costs HA nothing; opening those ports would be new exposure.
           firewall.extraCommands = ''
             ip46tables -N nixos-fw-iot 2>/dev/null || ip46tables -F nixos-fw-iot
 

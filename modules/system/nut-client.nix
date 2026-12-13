@@ -1,6 +1,6 @@
 # NUT client — every server monitors both UPS masters as a pure
-# netclient (no upsd, no driver, just upsmon). Topology and rationale
-# in issue #82:
+# netclient (no upsd, no driver, just upsmon). Topology (rationale in
+# #82):
 #
 #   UPS-A → Synology NAS (laconia) — DSM is the NUT master.
 #   UPS-B → pfSense router (192.168.10.1) — pfSense NUT package master.
@@ -14,8 +14,8 @@
 # Auth: DSM hardcodes upsd users to `monuser` / `secret` for its
 # Network UPS Server; rotating it is not exposed in the DSM UI. The
 # pfSense user is operator-defined — we generated a random hex
-# password via `task secrets:secret APP=nut KEY=router_password` and
-# pasted it into the pfSense NUT package's auth list.
+# password (`task secrets:secret APP=nut KEY=router_password`) pasted
+# into the pfSense NUT package's auth list.
 #
 # pfSense out-of-band setup (one-time, not in nix):
 #   1. Services → UPS → UPS Settings → Advanced → upsd.conf, add:
@@ -31,8 +31,8 @@
 #
 # loss-of-comms tuning. NOCOMM_WARNTIME is generous (300s) so a
 # pfSense package restart / upgrade flap doesn't trigger anything
-# destructive — the pfSense NUT package is the weakest link per the
-# decision log on #82. Communications loss is surfaced via vmalert
+# destructive — the pfSense NUT package is the weakest link (#82).
+# Communications loss is surfaced via vmalert
 # rules (`UpsMasterNutBroken` / `UpsNoCommunication`) rather than
 # upsmon SHUTDOWN actions.
 #
@@ -55,14 +55,14 @@
 # silent. Three shapes observed, all from this one cause:
 #
 #   * driver dead, upsd alive  → `LIST VAR UPSA` = ERR DRIVER-NOT-CONNECTED
-#   * upsd dead, upsmon alive  → connection refused (2026-09-17 boot)
+#   * upsd dead, upsmon alive  → connection refused
 #   * both dead
 #
 # All three are repaired by the same command, so we deliberately do
 # *not* try to tell them apart in alerting — see the rules in
 # ./victoriametrics.nix, which discriminate on the axis that actually
 # changes the response (is behemoth itself reachable?) using the
-# `snmp_pfsense` scrape. Since #728 that scrape runs on amos1 only, so
+# `snmp_pfsense` scrape. That scrape runs on amos1 only (#728), so
 # the discrimination is prod-side: on hpp-1 there is no SNMP series to
 # split on and every shape lands in UpsNoCommunication instead.
 #
@@ -76,8 +76,7 @@
 # The driver-only shape — much the most common — never needs
 # `nut.sh restart`: upsd reconnects to a freshly started driver on its
 # own, so `upsdrvctl start` alone fixes it without bouncing upsd or
-# upsmon. Measured 2026-09-18 against an induced fault: repaired in
-# 15.8s with upsd's and upsmon's PIDs unchanged.
+# upsmon (~16s, upsd's and upsmon's PIDs unchanged).
 #
 # Don't run `upsdrvctl start` speculatively. Against a *live* driver it
 # prints "Duplicate driver instance detected! Terminating other
@@ -87,7 +86,7 @@
 # without `nut_enable=YES` in /etc/rc.conf and points at `onerestart`.
 # `nut.sh` is the pfSense package wrapper and the right entry point.
 #
-# pfSense self-heal (one-time, out-of-band — #643 Ask 2):
+# pfSense self-heal (one-time, out-of-band — #643):
 #   1. System → Package Manager → install the **Cron** package.
 #   2. Services → Cron → Add, running as `root` every 5 minutes
 #      (min `*/5`, everything else `*`), with this as the command —
@@ -106,14 +105,11 @@
 #      * `upsdrvctl start` is tried alone first: when upsd is up and
 #        only the driver died — the common shape — it repairs in place
 #        and upsd reconnects on its own, without bouncing upsd or
-#        upsmon the way `nut.sh restart` does. Verified 2026-09-18 by
-#        killing the driver and watching cron repair it: detected and
-#        fixed 15.8s into the job, upsd/upsmon PIDs untouched, so the
-#        escalation below never ran.
+#        upsmon the way `nut.sh restart` does.
 #      * The second `$D start` after `nut.sh restart` is there because
 #        one `nut.sh restart` is genuinely not always enough: the
 #        driver can fail a start with `Can't initialize data from HID
-#        UPS` (or, on 2026-09-18, `nut_libusb_get_report: No device`)
+#        UPS` (or `nut_libusb_get_report: No device`)
 #        and come up clean on the next attempt. See the `debug_min`
 #        setting below for why.
 #      * Without that setting, `Data stale` flaps (seconds long) still
@@ -156,15 +152,11 @@
 #   is still caught through the interrupt-pipe path. Same mechanism as
 #   networkupstools/nut#3116.
 #
-#   Result: 0 stale episodes in the first 24 minutes (baseline would be
-#   ~14), and no router-side alerts in the week after.
-#
 #   * Do NOT set `pollonly`, whatever the driver's "You may want to set
 #     'pollonly' flag on CPS devices" hint says. Every read becomes a
-#     GET_REPORT, and the data went permanently stale 16s after start
-#     until the driver was restarted (tried 2026-11-14, reverted).
-#     `pollfreq=30` (undoing 2.8.3's CPS default of 12) also changed
-#     nothing.
+#     GET_REPORT, and the data goes permanently stale seconds after
+#     start until the driver is restarted. `pollfreq=30` (undoing
+#     2.8.3's CPS default of 12) doesn't help either.
 #   * `debug_min` output is invisible on pfSense: the driver logs at
 #     LOG_DEBUG, pfSense's syslog routes only daemon.notice and above,
 #     and the daemon's stderr is /dev/null. To see the USB calls, run
@@ -381,7 +373,7 @@ _: {
           metrics_path = "/ups_metrics";
           # nut_exporter *hangs* rather than erroring when upsd is
           # unreachable or answers DRIVER-NOT-CONNECTED, so the default
-          # 10s scrape_timeout was being burned in full on every
+          # 10s scrape_timeout would be burned in full on every
           # attempt (#643). A healthy scrape returns in ~0.15s; 5s is
           # ~30x headroom and gets `up` to 0 promptly instead of
           # pinning a scrape worker for a third of the interval.

@@ -54,9 +54,10 @@ entries:
       group: !Find [authentik_core.group, [name, Infrastructure]]
       enabled: true
 
-  # Prometheus and Alertmanager use forward-auth via the embedded
-  # outpost, registered through `myAuthentik.forwardAuthApps` in
-  # modules/system/{prometheus,alertmanager}.nix respectively. Their
+  # VictoriaMetrics, vmalert, VictoriaLogs and Alertmanager use
+  # forward-auth via the embedded outpost, registered through
+  # `myAuthentik.forwardAuthApps` in their own modules
+  # (modules/system/{victoriametrics,victorialogs,alertmanager}.nix). Their
   # proxy providers, applications, policy bindings, and the outpost's
   # providers list are emitted from modules/apps/authentik.nix's
   # aggregated blueprint — a second outpost block here would clobber

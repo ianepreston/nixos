@@ -15,8 +15,9 @@ HOST = os.environ["RESTIC_HOST"]
 # repo, which blocks the nightly `forget --prune`'s exclusive
 # lock and is blocked by it. restic retries zero times by
 # default, so whichever of the two asks second dies with exit
-# 11 rather than waiting a few seconds (#676). Both sides now
-# wait; see the `pruneOpts` note below for the sizing.
+# 11 rather than waiting a few seconds (#676). Both sides
+# wait; see the `pruneOpts` note in server-backups.nix for the
+# sizing.
 #
 # The budget is per-invocation, and this script runs three
 # locking commands (`snapshots`, `stats`, then the `ls`
@@ -52,7 +53,7 @@ def restic(*args):
 # The same default grouping governs `restic forget`, where
 # it silently fragmented the retention policy into one
 # never-expiring budget per paths-set — hence the explicit
-# `--group-by host` in `pruneOpts` below (#568). Nothing
+# `--group-by host` in `pruneOpts` in server-backups.nix (#568). Nothing
 # analogous exists for `snapshots`, so this loop stays.
 snapshots = json.loads(restic("snapshots", "--host", HOST))
 if not snapshots:
@@ -79,10 +80,8 @@ def classify(path):
     # segment is parts[1].
     #
     # No explicit denylist is needed for podman's own dirs
-    # under /var/lib/containers (`storage`, `cache`) — before
-    # #567 they were swept in by a blanket backup path and
-    # showed up here as bogus app="storage" / app="cache"
-    # series. The paths are now enumerated per app from
+    # under /var/lib/containers (`storage`, `cache`): backup
+    # paths are enumerated per app from
     # `myContainerApp.<app>.stateDirs`, so nothing that isn't
     # an app can reach this branch.
     if path.startswith("/var/lib/containers/") and len(parts) >= 5:

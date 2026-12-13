@@ -7,23 +7,18 @@
 # dropping a new module under modules/system/<component>.nix and
 # adding it to the imports list below.
 #
-# Stack (migrated to the Victoria single-binary stack in #126; the
-# Prometheus/Loki monoliths-in-microservice-clothing were paying
-# distributed-systems complexity without using any of the benefit):
+# Stack (single-binary Victoria components):
 #   VictoriaMetrics — scrapes node/postgres/mysqld/redis/caddy/cadvisor/
-#                     vector/itself; ephemeral on-disk, 45d retention
-#                     (raised from 15d for #458 — see `retentionPeriod`
-#                     in ./victoriametrics.nix, which is authoritative).
+#                     vector/itself; retention is `retentionPeriod` in
+#                     ./victoriametrics.nix.
 #   vmalert         — evaluates the rule YAML against VM; emits to
-#                     alertmanager. PromQL-superset, so the existing
-#                     rule expressions move over unchanged.
+#                     alertmanager.
 #   VictoriaLogs    — single-binary log store, 30d retention.
 #   Vector          — ships the systemd journal and pfSense's remote
-#                     syslog into VictoriaLogs via
-#                     VL's native elasticsearch-bulk ingest endpoint
-#                     (`/insert/elasticsearch/_bulk`); replaced promtail
-#                     in #127 so every journal field stays queryable
-#                     instead of being collapsed into label/body shape.
+#                     syslog into VictoriaLogs via VL's native
+#                     elasticsearch-bulk ingest endpoint
+#                     (`/insert/elasticsearch/_bulk`), keeping every
+#                     journal field queryable.
 #   Grafana         — dashboards + provisioned datasources, OIDC
 #                     against Authentik via myAuthentik.oidcApps.
 #                     The Prometheus datasource (uid="prometheus")
@@ -48,8 +43,8 @@
 # behind the `authentik_forward_auth` Caddy snippet (embedded outpost,
 # proxy providers in `forward_single` mode).
 #
-# Data is intentionally ephemeral per the issue thread — no
-# postgresqlBackup-style hook for VM/VL state. If the host dies,
+# VM/VL state is deliberately not backed up (it is preserved across
+# reboots, not across host loss). If the host dies,
 # dashboards and alerting recreate themselves declaratively from
 # these modules on the new box; only the historical timeseries is lost.
 { inputs, ... }:
