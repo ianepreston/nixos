@@ -158,14 +158,22 @@ Only checks that ran successfully count as passes.
 ## 6. Ancillary sweep
 
 A fix usually orphans something elsewhere: a comment describing the bug as
-open, a workaround now dead, an `AGENTS.md` or `docs/agents/` gotcha that no longer applies, a
-`myAppState` or `myRecovery.apps` declaration that should move with it, a
-sibling module that copy-pasted the same mistake.
+open, a workaround the fix removes, an `AGENTS.md` or `docs/agents/` gotcha
+that the new behaviour makes false, a `myAppState` or `myRecovery.apps`
+declaration that should move with it, a sibling module that copy-pasted the
+same mistake, or docs/comments that narrate the old behaviour
+([comments-and-docs.md](../../docs/agents/comments-and-docs.md)).
 
 ```sh
 rg -n '#<N>\b' --glob '!flake.lock'      # explicit references to this issue
 rg -n -i 'workaround|FIXME|TODO|for now|until <thing>' <touched modules>
+rg -n -i 'no longer|previously|used to|was replaced|now uses|migrat' \
+  $(git diff --name-only origin/main...HEAD -- '*.md' '*.nix' '*.py' '*.sh' 2>/dev/null)
 ```
+
+Also read the whole diff: every comment or doc line that describes the old
+behaviour must be updated or deleted in this change. Leave no history
+narration ("no longer" / "previously" / finished migrations) behind.
 
 Cleanup the accepted fix directly entails (a stale comment, dead workaround,
 obsolete gotcha) is already authorized by the request to resolve the issue:
@@ -193,12 +201,16 @@ changes) and work through this checklist, noting a finding or "clear" for each:
 3. **Existing contracts** — published option surfaces and contracts keep their
    shape (or the change is called out), the `AGENTS.md` architecture rules
    hold, and docs or skills describing the touched behaviour still match it.
-4. **Failure behavior** — when a dependency, secret, host or network is
+4. **Comments and docs** — the diff leaves no stale or history-narrating
+   comments/docs for the touched behaviour
+   ([comments-and-docs.md](../../docs/agents/comments-and-docs.md)); Phase 6
+   covered the ancillary sweep.
+5. **Failure behavior** — when a dependency, secret, host or network is
    missing, it fails in the intended direction and visibly; nothing is
    silently skipped or reported as success.
-5. **Privacy** — no PII (see `AGENTS.md`) or secret material in the diff,
+6. **Privacy** — no PII (see `AGENTS.md`) or secret material in the diff,
    commit messages, PR body, or logs quoted in them.
-6. **Validation** — every claim the PR makes is backed by a check that ran and
+7. **Validation** — every claim the PR makes is backed by a check that ran and
    fits the change; failed, skipped and deferred checks are named.
 
 A review facility the runner provides (a harness review skill or command) may

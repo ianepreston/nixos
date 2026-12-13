@@ -56,8 +56,8 @@ Check any upstream module for:
 ## When a container is right
 
 - **No nixpkgs module** (actualbudget, mylar3, readmeabook, shelfmark,
-  bindery, grimmory). Re-check first — tandoor sat here while
-  `services.tandoor-recipes` existed (#441).
+  bindery, grimmory). Re-check first — a nixpkgs `services.<app>` module
+  may already exist (#441).
 - **The container is a fork the nix module doesn't track** (Seerr is the
   seerr-team fork; nixpkgs ships jellyseerr).
 - **The image bakes in behaviour the nix package lacks** and it's deeper than a

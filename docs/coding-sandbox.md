@@ -102,8 +102,8 @@ mode = "public"
 
 This is useful for an agent whose entire working state should remain in the
 disposable guest. `sandbox plan` prints `/home/agent` as its working directory.
-Projects with no `.sandbox.toml` continue to use the legacy secondary-Git-
-worktree `/workspace` behaviour.
+Projects with no `.sandbox.toml` keep the secondary-Git-worktree `/workspace`
+behaviour.
 
 ### Guest privilege boundary
 

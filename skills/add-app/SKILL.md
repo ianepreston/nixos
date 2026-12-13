@@ -94,6 +94,11 @@ Everything the app owns lives in this one file (or a private
    and the `myAppState` directory exists with the right owner.
 4. Note anything that needed manual first-run setup (admin bootstrap, library
    creation) in the module header for later use on `amos1`.
+5. **Comments and docs sweep** — read the diff; every new or touched comment
+   and doc describes current behaviour only (why, not what; no history
+   narration). Paths, options, tasks and scripts cited in the module header
+   or docs still exist. See
+   [comments-and-docs.md](../../docs/agents/comments-and-docs.md).
 
 If access is unavailable, continue independent implementation and local
 checks. Defer the deploy and on-host checks until their prerequisites are

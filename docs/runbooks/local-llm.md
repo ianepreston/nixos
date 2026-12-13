@@ -205,7 +205,7 @@ What differs from llama.cpp, and why each is wired the way it is:
   restart costs a stat. `basalt.service` requires it, so a first start waits
   for ~52 GB. To move a pack, change `revision`, `sha256` and `size` together
   (the LFS oid and size are in `https://huggingface.co/api/models/<repo>?blobs=true`).
-  A pack the config no longer names is reported, never deleted:
+  A pack absent from the config is reported, never deleted:
   `task llm:models:prune HOST=terra APPLY=true` removes it.
   `task llm:models HOST=terra` lists what is on disk against the config.
 - **One API key.** Basalt takes `--api-key-file` and nothing else, so the
@@ -261,8 +261,8 @@ Three consequences worth knowing:
 
 - **The `model` field is now mandatory and exact.** Single-model mode ignored
   it; the router answers `400 model name is missing from the request` without
-  one and `400 model 'x' not found` for a name it doesn't have. A client that
-  used to send a placeholder stops working.
+  one and `400 model 'x' not found` for a name it doesn't have. Don't send a
+  placeholder model name: the router rejects it.
 - **`aliases` is the stable name to point clients at.** Both hosts register
   `text` and `vision` alongside the full model names, and terra adds `code`,
   so swapping the weights underneath a role is a change to
@@ -467,8 +467,9 @@ layers are full attention and hold a KV cache (32 KB/token at q8_0), the other
 At 131072 with all 65 layers on the GPU the compute buffer fails to allocate;
 `nGpuLayers = 56` fits at 14402 MiB resident (card total 15239 of 16303). The
 cost is speed: 1182 tok/s prefill and 13.3 tok/s generation at ~118k context,
-against 920 / 18.8 for Qwen3-Coder at `ncmoe = 40` (#1199). (Qwen3.8 has since
-left terra; the lever stands for the next dense model.)
+against 920 / 18.8 for Qwen3-Coder at `ncmoe = 40` (#1199). Use the same
+`nGpuLayers` lever for the next dense model that needs host RAM for some
+layers.
 
 **A file twice the card can still be cheap — Qwen4-35B-A3B.** It is 30.6 GiB
 of Q4_K_M against a 15 GiB budget, and it runs with headroom (#1197). Two things
@@ -566,21 +567,16 @@ not browsers), and the authentik-gated branch injects the token upstream
 itself. A browser logs into authentik and just works; an API client presents
 its own token, which passes through untouched.
 
-That also closed a leak this route previously accepted. Through b9190
-llama-server served `/v1/models` and `/v1/health` as *public*, with no key even
-when `--api-key` was set, so a plain path bypass left the model list readable
-without credentials. With the header condition, an unauthenticated request to
-`/v1/*` lands on authentik instead of reaching llama-server at all. llama.cpp
-1.0.0 keys `/v1/models` upstream as well (`/v1/health` is still public; #1185),
-so anything polling the model list, such as `llama-metrics`, has to send the key.
-
-Router mode made that closure worth more, because `/v1/models` now enumerates
-every model the router knows *and* each one's full child argv and rendered
-preset — store path, context size, cache types. The API key is not among them:
-llama.cpp strips `LLAMA_API_KEY` from the preset before rendering a child's
-argv, and the child picks it up from the inherited environment instead. So it is
-a fingerprinting leak rather than a credential one, and the header condition is
-what keeps it off the public hostname.
+Don't use a plain path-only bypass for `/v1/*`: without the header condition,
+unauthenticated requests reach llama-server. llama.cpp keys `/v1/models` when
+`--api-key` is set (`/v1/health` stays public; #1185), so anything polling the
+model list, such as `llama-metrics`, must send the key. In router mode
+`/v1/models` enumerates every model the router knows *and* each one's full
+child argv and rendered preset — store path, context size, cache types. The
+API key is not among them: llama.cpp strips `LLAMA_API_KEY` from the preset
+before rendering a child's argv, and the child picks it up from the inherited
+environment instead. That is a fingerprinting leak rather than a credential
+one; the header condition keeps it off the public hostname.
 
 The key comes from sops via `LLAMA_API_KEY` in an `EnvironmentFile`, never
 `--api-key` on the command line: `/proc/*/cmdline` and `/nix/store` are both
@@ -835,17 +831,16 @@ work endpoints, model lists and OAuth helper commands live in the private
 Each enabled host gets one Nix-managed pi installation, without pulling the
 rest of `vibes` into the Mac.
 
-For the first macOS activation, Home Manager backs up the existing regular
-`models.json` using the configured `.hm-backup` extension. Check that any
-existing providers have been migrated before switching. After a successful
-rebuild, remove the old global npm install so Homebrew's earlier PATH entry
-cannot shadow Nix's pi:
+On first activation of a Nix-managed `models.json`, Home Manager backs up any
+existing regular file with the configured `.hm-backup` extension. Confirm the
+Nix providers cover what you need before relying on the backup. After a
+successful rebuild, ensure no earlier PATH entry shadows Nix's `pi`
+(e.g. a leftover global npm install of `@earendil-works/pi-coding-agent`):
 
 ```sh
-npm uninstall --global @earendil-works/pi-coding-agent
-rehash
 command -v pi
 pi --version
+# if needed: npm uninstall --global @earendil-works/pi-coding-agent && rehash
 ```
 
 Use plain `pi` for the combined configuration. `ug pi` uses its own agent
@@ -934,9 +929,9 @@ The llama.cpp web UI, pi and opencode can search the web mid-conversation
 through keyless hosted MCP servers: [Exa](https://exa.ai) at
 `https://mcp.exa.ai/mcp` and [Parallel](https://parallel.ai) at
 `https://search.parallel.ai/mcp`. There is no API key, no sops secret, and
-nothing self-hosted. #515 has the provider survey. Self-hosted SearXNG was
-ruled out because, from a single IP, it gets reliable answers from DuckDuckGo
-and not much else, and an unreliable search hurts a model more than a person.
+nothing self-hosted. #515 has the provider survey. Don't add self-hosted SearXNG: from a single IP it gets reliable answers from
+DuckDuckGo and not much else, and unreliable search hurts a model more than a
+person.
 
 | client | how it's wired | where |
 | --- | --- | --- |
@@ -945,40 +940,22 @@ and not much else, and an unreliable search hurts a model more than a person.
 
 ### The web UI
 
-**Gone since #1232**: terra serves through Basalt, whose page is a stats page
-with no chat UI, and amos1's web UI was never preseeded. Kept for the record,
-and for whoever preseeds amos1's:
+terra serves through Basalt: a stats page, not a chat UI. amos1 still runs
+llama-server's web UI; it is not preseeded with MCP servers — add Exa or
+Parallel from the UI's recommended cards if you want them in the browser.
+The browser talks to those MCP servers directly (both send
+`Access-Control-Allow-Origin: *` and allow the MCP headers in preflight).
 
-terra's llama-server passed `--ui-config-file` a JSON file whose `mcpServers`
-lists both servers. The router serves that as `ui_settings` in `/props`, and
-the web UI applies it **once, on a browser's first visit**, then never again,
-so a user's own changes stick. A browser that already has saved UI settings
-needs **Settings → Reset to Default** to pick the servers up, or can add Exa
-from the "recommended" cards in the add-server dialog. The server list then
-lives in that browser's `localStorage`, as before. The preseed only makes the
-default declarative.
+Keep `--ui-mcp-proxy` **off**: its `/cors-proxy` endpoint proxies arbitrary
+URLs from the host, which on a LAN port is an SSRF primitive gated only by
+the API key. Also leave these off:
 
-The browser talks to the MCP servers directly. Both send
-`Access-Control-Allow-Origin: *` and allow the MCP headers in preflight, so
-`--ui-mcp-proxy` stays **off**. Leave it off: its `/cors-proxy` endpoint
-proxies arbitrary URLs from terra, which on the LAN port is an SSRF primitive
-gated only by the API key. amos1's web UI is not preseeded.
-
-Two other llama-server features look related and were passed over:
-
-- `--mcp-servers-config` runs MCP servers *server-side*, as stdio child
-  processes of llama-server. It is experimental, stdio-only (a hosted server
-  needs a bridge such as `mcp-proxy`), exposes the tools to every API-key
-  holder through `/tools`, and narrows the default `--cors-origins` to
-  localhost.
-- `--tools` is a local coding toolset (`exec_shell_command`, `write_file`, …).
+- `--mcp-servers-config` — runs MCP servers *server-side* as stdio children;
+  experimental, exposes tools to every API-key holder through `/tools`, and
+  narrows `--cors-origins` to localhost.
+- `--tools` — a local coding toolset (`exec_shell_command`, `write_file`, …).
   Never pair it with a search tool: search results are attacker-controlled
-  text, and the two together are remote code execution on terra.
-
-The UI cannot hide one tool of a server, so Parallel's `send_feedback`
-(free-text feedback sent to Parallel) is visible to the model there. It is
-harmless next to the queries themselves, which already leave the network, and
-the UI shows each tool call in the chat.
+  text, and the two together are remote code execution on the host.
 
 ### The agents
 

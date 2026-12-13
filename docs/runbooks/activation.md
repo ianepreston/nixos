@@ -24,9 +24,9 @@ With a separate build host every ssh leg (including `nix copy`) is forced to
 `ProxyCommand=none`, and explicit
 `-J`/`ProxyJump` options are rejected (a jump client would not inherit them);
 single-host deploys still accept `-J` and reuse your pre-opened ssh master
-(needed for hardware-key auth): the closure is copied over the legacy `ssh://`
+(needed for hardware-key auth): the closure is copied over the `ssh://`
 store (one plain `ssh` per command, which picks up the master's `ControlPath`),
-the path observed to work with no touch (#1039). Whether `ssh-ng://` would
+the path that works with no touch (#1039). Whether `ssh-ng://` would
 reuse the master depends on the Nix version and its `max-connections` store
 option (see `skills/_shared/host-access.md`). In split-host mode every leg
 authenticates afresh, so a hardware key needs a touch per leg. Split-host and builder probes can open

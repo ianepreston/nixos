@@ -12,7 +12,7 @@ restating it.
 | Operations | [`docs/runbooks/`](runbooks/) | operator procedures: restore, upgrades, bootstrap, activation, per-subsystem setup and their rationale |
 | Agent constraints | [`docs/agents/`](agents/), indexed from [`AGENTS.md`](../AGENTS.md) | rules agents must follow; short, imperative, linking to runbooks for procedure |
 | Agent workflows | [`skills/`](../skills/) | canonical multi-step workflows (`add-app`, `resolve-issue`, …); adapters under `.claude/` and `.agents/` only point at them |
-| App history | `modules/<tier>/_<app>/README.md` beside the module | one app's incident history and operational narrative (e.g. [`_valheim`](../modules/apps/_valheim/README.md), [`_llama-cpp`](../modules/system/_llama-cpp/README.md)) |
+| App operational notes | `modules/<tier>/_<app>/README.md` beside the module | one app's current wiring constraints and why-nots (e.g. [`_valheim`](../modules/apps/_valheim/README.md), [`_llama-cpp`](../modules/system/_llama-cpp/README.md)); see [comments-and-docs.md](agents/comments-and-docs.md) |
 
 ## Ownership rules
 
@@ -28,9 +28,10 @@ restating it.
 - **Agent guides state constraints, not tutorials.** Keep `AGENTS.md` short;
   put topic rules in `docs/agents/` and leave procedures to the runbooks.
   `CLAUDE.md` stays a one-line import of `AGENTS.md`.
-- **App-specific history stays with the app.** An incident that explains one
-  module's odd wiring goes in that module's `_<app>/README.md`, not in a
-  runbook and not atop the `.nix` file.
+- **App-specific operational notes stay with the app.** A constraint that
+  explains one module's odd wiring goes in that module's `_<app>/README.md`,
+  not in a runbook and not atop the `.nix` file. Write present-tense why-nots;
+  do not narrate finished incidents (see [comments-and-docs.md](agents/comments-and-docs.md)).
 
 ## Runbooks
 

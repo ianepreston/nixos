@@ -304,7 +304,9 @@ is verified again afterwards.
    independent reviewer can run, record review as pending for the human.
    Do not block on an unavailable external review skill: use the
    `resolve-issue` self-review checklist (correctness, scope, contracts,
-   failure behavior, privacy, validation).
+   comments/docs, failure behavior, privacy, validation). Reject diffs that
+   leave stale or history-narrating comments/docs for the changed behaviour
+   ([comments-and-docs.md](../../docs/agents/comments-and-docs.md)).
 2. Run `task check` and the relevant behavioral checks/builds, reading each
    command's real exit status (never pipe it into `tail` or `head`, which
    masks it). A new `x86_64-linux` flake check runs with

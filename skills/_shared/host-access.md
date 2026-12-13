@@ -263,10 +263,10 @@ ahead of any option you pass, regardless of the effective SSH configuration.
 In split-host mode every leg authenticates afresh (nothing is shared,
 whether or not Nix starts a private master for a copy), so a hardware key
 needs a touch per leg. Single-host mode instead reuses your pre-opened master:
-the closure is copied over the legacy `ssh://` store (one plain `ssh` per
+the closure is copied over the `ssh://` store (one plain `ssh` per
 command, picking up the effective `ControlPath`) with only
-`-oControlMaster=no` added, never `ControlPath=none`. That is the path observed
-to work with no touch in #1039, so `ssh-ng://` is not used there. Whether
+`-oControlMaster=no` added, never `ControlPath=none`. That is the path that
+works with no touch (#1039), so `ssh-ng://` is not used there. Whether
 `ssh-ng://` reuses a pre-opened master depends on the Nix version and store
 options. Upstream Nix 2.24-2.34 starts its own master on a private `-S`
 socket, which bypasses yours, only when the store's `max-connections` is
