@@ -591,6 +591,86 @@ class RequiredSets(Harness):
         self.assert_failed(r, "nothing left to build after exclusions")
 
 
+class Selection(Harness):
+    """--shard deals checks round-robin; --exclude-config defers hosts."""
+
+    NAMES = tuple(f"c{i:02d}" for i in range(11))
+
+    def set_many(self):
+        flake = fixture()["flake"]
+        flake["checks"]["x86_64-linux"] = checks("pre-commit", *self.NAMES)
+        self.set_fixture(flake=flake, config=LINUX)
+
+    def shard(self, i, n, *extra):
+        r = self.drive(
+            "build-checks", "--exclude", "pre-commit", "--shard", f"{i}/{n}", *extra
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return [b.split(".", 2)[2].strip('"^*') for b in self.built()]
+
+    def test_shards_partition_the_checks_round_robin(self):
+        self.set_many()
+        for n in (1, 2, 3, 4):
+            with self.subTest(n=n):
+                shards = [self.shard(i, n) for i in range(1, n + 1)]
+                for i, got in enumerate(shards):
+                    self.assertEqual(got, self.NAMES[i::n])
+                flat = [name for got in shards for name in got]
+                self.assertEqual(sorted(flat), self.NAMES)
+                self.assertEqual(len(flat), len(set(flat)))
+
+    def test_list_prints_the_shard_and_builds_nothing_without_a_builder(self):
+        # This machine is aarch64-darwin with no builders: --list needs none.
+        self.set_fixture(
+            flake={"checks": {"x86_64-linux": checks("pre-commit", *self.NAMES)}}
+        )
+        r = self.drive(
+            "build-checks",
+            "--system",
+            "x86_64-linux",
+            "--exclude",
+            "pre-commit",
+            "--shard",
+            "2/3",
+            "--list",
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.built(), [])
+        listed = [line for line in r.stdout.splitlines() if line in self.NAMES]
+        self.assertEqual(listed, self.NAMES[1::3])
+        self.assertIn("shard 2/3 of checks.x86_64-linux: 4 of 11 checks", r.stdout)
+        self.assertIn("PASS     list checks.x86_64-linux  (4 selected", r.stdout)
+
+    def test_empty_shard_fails(self):
+        flake = fixture()["flake"]
+        flake["checks"]["x86_64-linux"] = checks("pre-commit", "only")
+        self.set_fixture(flake=flake, config=LINUX)
+        r = self.drive("build-checks", "--exclude", "pre-commit", "--shard", "2/2")
+        self.assert_failed(r, "nothing left to build after exclusions in shard 2/2")
+        self.assertEqual(self.built(), [])
+
+    def test_excluded_config_is_deferred_not_evaluated(self):
+        r = self.drive("eval-configs", "--exclude-config", "hpp-1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        configs = self.evaluated_configs()
+        self.assertNotIn(
+            'nixosConfigurations."hpp-1".config.system.build.toplevel.drvPath', configs
+        )
+        self.assertIn(
+            'nixosConfigurations."terra".config.system.build.toplevel.drvPath', configs
+        )
+        self.assertEqual(len(configs), 3)
+        self.assertIn("DEFERRED eval nixosConfigurations.hpp-1", r.stdout)
+        self.assertNotIn("PASS     eval nixosConfigurations.hpp-1", r.stdout)
+
+    def test_excluding_an_unknown_config_fails(self):
+        r = self.drive("eval-configs", "--exclude-config", "gone")
+        self.assert_failed(
+            r, "FAIL     eval nixosConfigurations.gone  (--exclude-config names no such"
+        )
+        self.assertEqual(len(self.evaluated_configs()), 4)
+
+
 class ExitStatus(Harness):
     """A nix call that prints plausible output but exits nonzero must fail."""
 
@@ -1036,6 +1116,16 @@ class Interface(Harness):
             ["lint", "--exclude", "x"],
             ["build-checks", "--system"],
             ["build-checks", "--system", 'x86_64-linux"; x'],
+            ["build-checks", "--shard", "0/2"],
+            ["build-checks", "--shard", "3/2"],
+            ["build-checks", "--shard", "1"],
+            ["build-checks", "--shard", "1/2", "--shard", "2/2"],
+            ["build-checks", "--exclude-config", "hpp-1"],
+            ["eval-configs", "--shard", "1/2"],
+            ["eval-configs", "--exclude-config", "bad name"],
+            ["lint", "--list"],
+            ["local", "--shard", "1/2"],
+            ["local", "--exclude-config", "hpp-1"],
             ["--flake", "", "lock"],
         ):
             with self.subTest(argv=argv):
