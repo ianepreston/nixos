@@ -18,7 +18,7 @@ The logged-in primary user's launchd agent serves **http://127.0.0.1:8080/v1**.
 restricted to `127.0.0.1`, the bundled web UI is disabled (`--no-webui`), and
 there is no proxy, TLS, SSO or LAN listener.
 
-Initially `code` and `text` both select **gpt-oss-20b MXFP4**, at **32768**
+Both `code` and `text` select **gpt-oss-20b MXFP4**, at **32768**
 tokens with f16 KV cache, all layers on Metal and no CPU expert offload.
 Aliases, context and cache types come from `modules/hosts/work.nix` once;
 the preset and local pi provider are generated from that declaration. Only one
@@ -95,42 +95,34 @@ To roll back, remove the Darwin `llama-cpp` import and `myLlamaCpp` block from
 Remove any manually copied provider example separately.
 Downloaded weights and the credential remain until explicitly deleted.
 
-## Linux (amos1; terra until #1232)
+## Linux (amos1 llama.cpp)
 
-`llama-server` (llama.cpp's OpenAI-compatible HTTP API) runs on the host with
-the GPU, wired up by `modules/system/llama-cpp.nix` — a thin wrapper over
-nixpkgs' `services.llama-cpp` that adds a CUDA build, a sops-fed API key, and a
-source-scoped firewall hole. A host enables inference with one attr set:
+`llama-server` (llama.cpp's OpenAI-compatible HTTP API) runs on amos1 with the
+GPU, wired up by `modules/system/llama-cpp.nix` — a thin wrapper over nixpkgs'
+`services.llama-cpp` that adds a CUDA build, a sops-fed API key, and a
+source-scoped firewall hole. terra uses Basalt instead (next section). A
+llama.cpp host enables inference with one attr set:
 
 ```nix
-# modules/hosts/terra.nix before #1232
+# modules/hosts/amos1.nix
 myLlamaCpp = {
   enable = true;
-  cudaCapabilities = [ "12.0" ];      # RTX 5080 / Blackwell / sm_120
+  cudaCapabilities = [ "8.6" ];       # RTX 3070 / Ampere / sm_86
   models = {
-    "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M" = {
-      aliases = [ "vision" ];
-      ctxSize = 98304;
+    "unsloth/Qwen3.5-9B-GGUF:Q4_K_M" = {
+      aliases = [ "text" "vision" ];  # one model, both roles
+      ctxSize = 32768;
       cacheTypeK = "q8_0";            # KV cache quantization; f16 is the default
       cacheTypeV = "q8_0";
     };
-    "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M" = {
-      aliases = [ "text" "code" ];
-      ctxSize = 131072;
-      cacheTypeK = "q8_0";
-      cacheTypeV = "q8_0";
-      nCpuMoeLayers = 21;             # MoE: 21 of 40 layers' experts in host RAM
-      mmproj = false;                 # skip the repo's vision projector
-      thinkingLevelMap.medium = "high"; # template has no `medium` effort
-    };
   };
-  listenAddress = "0.0.0.0";
-  allowedClients = [ "192.168.10.11" ]; # amos1 only
-  sleepIdleSeconds = 600;
+  port = 8091;                        # loopback; caddy is the only client
+  sleepIdleSeconds = 300;
+  evaluation.residentBudgetMiB = 7680;
 };
 ```
 
-Two instances run today, and they are not redundant copies of each other:
+Two serving hosts run today, and they are not redundant copies of each other:
 
 | | terra (Basalt) | amos1 (llama.cpp) |
 | --- | --- | --- |
@@ -149,12 +141,12 @@ the larger model of either kind when that machine happens to be up.
 ## terra: Basalt
 
 terra serves through [Basalt](https://github.com/jesdga95/basalt), a
-Blackwell-only engine with its own kernels and NVFP4 experts, since #1232. On
-the RTX 5080 it ran Qwen4-35B-A3B at 21.6k tok/s prefill and 274 tok/s
-generation on #518's 16,701-token prompt (198 with its drafter off), against
-llama.cpp's ~1.7k and 77 with the same model. That is the whole case for a
-second engine: it is not a drop-in replacement, and it can't run on amos1
-(Basalt builds only for compute capability 12.0 and 12.1).
+Blackwell-only engine with its own kernels and NVFP4 experts (#1232). On the
+RTX 5080 it runs Qwen4-35B-A3B at 21.6k tok/s prefill and 274 tok/s generation
+on #518's 16,701-token prompt (198 with its drafter off), against llama.cpp's
+~1.7k and 77 with the same model. That is the whole case for a second engine:
+it is not a drop-in replacement, and it can't run on amos1 (Basalt builds only
+for compute capability 12.0 and 12.1).
 
 ```nix
 # modules/hosts/terra.nix
@@ -223,39 +215,29 @@ What differs from llama.cpp, and why each is wired the way it is:
   commit from nixpkgs-unstable's CUDA for one architecture and the models
   configured, nothing else. Like llama.cpp's, no binary cache serves it.
 
-Lost with the switch: the llama.cpp web UI on `llm-terra.*` (Basalt's page at
-`/` is a stats page) and its preseeded web search, and `text-qwen`.
+Basalt's page at `/` is a stats page (no chat UI); web search for agents is
+declared through `myPi.mcpServers` / opencode, not a llama.cpp UI preseed.
 
 ## Router mode: one model at a time
 
-Each host serves a *set* of models rather than one. `llama-server` runs as a
-**router**: the process that owns the port holds no model itself and spawns a
-child `llama-server` per model on a loopback ephemeral port, picking the child
-by the `"model"` field in the request body (or `?model=` on GET endpoints).
+Clients address roles by alias (`text`, `vision`, `code`). Each engine loads
+**one** model at a time and swaps on demand:
 
-That exists because neither host has a single model that does everything.
-Vision is the prerequisite for Tandoor photo import and paperless document AI,
-and on both cards the best vision model that fits is materially weaker at text
-than the generalist it displaced — terra's is 8B-class against a 14B, amos1's
-4B-class against an 8B. Routing gets both back.
+- **amos1 (llama.cpp):** `llama-server` runs as a **router** — the process that
+  owns the port holds no model itself and spawns a child `llama-server` per
+  model on a loopback ephemeral port, picking the child by the `"model"` field
+  in the request body (or `?model=` on GET endpoints). `--models-max` is
+  pinned to **1**. amos1 declares a single GGUF with both `text` and `vision`
+  aliases (~7186 MiB resident against the 7680 MiB budget), so a text request
+  followed by an image request does not reload. A swap only happens if a
+  second configured model is added later.
+- **terra (Basalt):** the Basalt router starts one engine process per loaded
+  model. `text` and `code` are one entry (aliases.patch), so switching between
+  those roles costs nothing; swapping to `vision` costs 4–9 s from NVMe.
 
-terra carries more for a different reason. #518 set out to pick one model
-for agentic coding and could not, because throughput is not code quality. Both
-roles stayed routable by name — `text` and `code` — so the comparison is a model
-field rather than a rebuild. #1199's agentic sweep (`task llm:agent-eval`)
-put Qwen3.8-27B on `code`. #1197 then put Qwen4-35B-A3B on both: 9 of 10 tasks
-against Qwen3.8's 7 at four times its generation speed, and a tier-1 tie with
-gpt-oss-20b on `text` that the blinded pairwise review broke 6–0. On `text`
-that trades gpt-oss's speed (10817 / 189.5 tok/s against ~1690 / 77 on
-#518's prompt) for quality. #1232 then moved terra to Basalt, which runs the
-same model several times faster (above) and dropped `text-qwen`.
-
-`--models-max` is pinned to **1**. This is swap-on-demand, not concurrent
-serving: amos1's pair is 12.4 GB against 8.0 GB (terra's three llama.cpp models
-were ~45 GB against 16.3 GB), and nothing fits two at once. Asking for a model
-that isn't resident evicts the one that is. That costs 2–5 s on amos1 (3–4 s on
-terra's NVMe when it ran llama.cpp) — cheap enough that the swap is not worth
-designing around.
+Vision is required for Tandoor photo import and paperless document AI; keep
+`vision` as a stable alias even when it shares weights with `text` (amos1) or
+is a separate pack (terra).
 
 Three consequences worth knowing:
 
@@ -263,9 +245,9 @@ Three consequences worth knowing:
   it; the router answers `400 model name is missing from the request` without
   one and `400 model 'x' not found` for a name it doesn't have. Don't send a
   placeholder model name: the router rejects it.
-- **`aliases` is the stable name to point clients at.** Both hosts register
-  `text` and `vision` alongside the full model names, and terra adds `code`,
-  so swapping the weights underneath a role is a change to
+- **`aliases` is the stable name to point clients at.** amos1 registers
+  `text` and `vision` on one model; terra registers `text`/`code` on Qwen4 and
+  `vision` on Gemma 4. Swapping the weights underneath a role is a change to
   `modules/hosts/<host>.nix` and not to every client. The role set is per-host:
   a client asking amos1 for `code` gets `400 model not found`, which is the
   correct answer rather than a silent downgrade.
@@ -373,135 +355,95 @@ Basalt hosts.
 
 Every model is sized against the *whole* card, not a share of it, because only
 one is resident at a time. Weights plus KV cache plus compute buffers have to
-fit. KV cache is the part that surprises: at f16 Qwen3-14B is ~160 KB/token and
-Qwen3-8B is ~144 KB/token, so context — not the model — is what runs a card out
-of memory.
+fit. On llama.cpp hosts, KV cache is the part that surprises: at f16 a dense
+8–14B model is on the order of 140–160 KB/token, so context — not only the
+weights — is what runs a card out of memory.
 
-`cacheTypeK` / `cacheTypeV` are the lever. Quantizing the KV cache to `q8_0`
-halves its per-token cost, and both hosts measurably buy context with it rather
-than with VRAM (`f16` stays the module default, so a model opts in). Measured on
-each host's `text` model:
+`cacheTypeK` / `cacheTypeV` are the llama.cpp lever. Quantizing the KV cache to
+`q8_0` halves its per-token cost (`f16` stays the module default, so a model
+opts in). Expect roughly a few percent less generation and prefill throughput
+and a smaller quality hit than dropping a weight quant step; check a real task
+before going below `q8_0`. Basalt hosts set `kv` on the pack instead (`int8` /
+`fp8` on terra today).
 
-| host | before | after | resident VRAM | generation |
-| --- | --- | --- | --- | --- |
-| terra (16 GB) | 16k, f16 | **40960, q8_0** | 12878 → 13768 MiB | 89.9 → 86.1 tok/s |
-| amos1 (8 GB) | 8k, f16 | **16384, q8_0** | 6105 → 6199 MiB | 77.8 → 74.1 tok/s |
+Current budgets (details in `modules/hosts/amos1.nix` and
+`modules/hosts/terra.nix`):
 
-Both pay about 4% of generation throughput. Prompt processing pays a similar
-few percent. It is not free on quality either — `q8_0` KV is a far smaller hit
-than quantizing weights another step, but it is a hit, so it is worth a
-subjective check on a real task before reaching for anything below `q8_0`.
+- **amos1 (`residentBudgetMiB = 7680`).** Qwen3.5-9B at 32768/`q8_0` reads
+  ~7186 MiB resident (~490 MiB under budget). The 3070 also runs Jellyfin, but
+  almost all playback is stream-copy; treat a rare NVENC/NVDEC collision while
+  the model is resident as acceptable failure, not a hard reservation.
+  `sleepIdleSeconds = 300` hands VRAM back when idle. Don't raise `ctxSize`
+  past what the tier-0 gate still clears under 7680.
+- **terra (`residentBudgetMiB = 15360`).** Basalt places as many Qwen4 experts
+  on the card as fit beside the KV cache and keeps the rest in pinned RAM;
+  Gemma 4 vision sits around 10.6 GiB on the card. `idleUnloadSeconds = 300`
+  exits the engine so a game can reclaim that RAM. Don't raise context past
+  what clients are configured for (131072) without re-checking card peak.
 
-The two hosts hit *different* ceilings on those models, which is why their
-numbers differ (the vision models' budgets are worked through in the comments in
-`modules/hosts/terra.nix` and `modules/hosts/amos1.nix`):
+## Ways past "it doesn't fit" (llama.cpp levers)
 
-- **terra's `text-qwen` (until #1232) ran out of model, not card.** 40960 is Qwen3-14B's
-  `n_ctx_train`; past it quality degrades without RoPE scaling. f16 KV at 40960
-  does not fit at all (it would be ~6.4 GB of cache on top of ~9 GB of
-  weights); q8_0 fits with a couple of GB spare — the deployed service reports
-  40960 context at 86.8 tok/s holding 12226 MiB, with the card at 12937 of
-  16303 MiB. `--no-kv-offload` would allow more still, but costs ~30%
-  generation and ~40% prefill, so it is not worth reaching for here.
-- **amos1 runs out of Jellyfin headroom.** The 3070's 8 GB is also NVENC
-  scratch space. At 16384/q8_0 the model sits at 6199 MiB, leaving 1993 MiB —
-  and with the model resident *and* generating, a 1080p `h264_nvenc` transcode
-  peaks the card at 6586 MiB and a 4K `hevc_nvenc` one at 7730 MiB. Both
-  succeed. 24576 does not clear that bar: 6811 MiB resident leaves 1381 MiB,
-  under the ~1.5 GB a 4K transcode wants. Raising `ctxSize` there spends
-  Jellyfin's margin, not spare capacity — which is also why the idle window is
-  300 s rather than terra's 600 s.
-
-## Two ways past "it doesn't fit"
-
-The arithmetic above sizes a *dense* model with global attention. terra's
-128k models have broken it three ways, and each needs a different lever.
+The arithmetic above sizes a *dense* model with global attention. Longer
+context or a file bigger than the card needs a different lever. These apply to
+llama.cpp hosts (amos1, `work`, and any future CUDA llama.cpp peer); Basalt
+places experts itself and does not take `-ncmoe`.
 
 **Sliding-window attention makes long context nearly free — gpt-oss-20b.**
 Alternating layers cap their cache at a 128-token window rather than growing it
 with the prompt. Naive bytes-per-token arithmetic predicts ~3.1 GB of KV at
 131072; measured, KV *and* compute buffers together come to ~1254 MiB on top of
-12.1 GB of weights — 13352 MiB resident in all, for 1.5 GB of host RAM. That is the whole reason a 20B model holds 3.2x the context
-of the 14B it displaced while also being faster than it (10817 vs 3282 tok/s
-prefill, 189.5 vs 62.8 generation on a fixed 16,701-token prompt) — MXFP4
+12.1 GB of weights — 13352 MiB resident in all, for 1.5 GB of host RAM. MXFP4
 weights and ~3.6B active parameters of 20B do the rest. f16 KV at that context
-still OOMs, so `q8_0` is a prerequisite here and not a tuning choice.
+still OOMs, so `q8_0` is a prerequisite here and not a tuning choice. (`work`
+serves this model at 32768 today.)
 
-**`nCpuMoeLayers` puts a model bigger than the card on the card — Qwen3-Coder-30B**
-(terra's `code` until #1199; the lever and its numbers still apply to any MoE).
-17.7 GB of weights against 16.3 GB of VRAM is not a context problem, and `-ngl`
-is the wrong tool: dropping whole layers to the CPU drags their KV cache off the
-card with them. `-ncmoe N` splits it the other way — attention and the entire KV
-cache stay on the GPU while the first N layers' *expert* FFN weights live in host
-RAM. An MoE activates a small fraction of its parameters per token, so the PCIe
-traffic is far smaller than the resident size implies.
+**`nCpuMoeLayers` puts a model bigger than the card on the card — MoE GGUFs.**
+When weights exceed VRAM, `-ngl` is the wrong tool: dropping whole layers to
+the CPU drags their KV cache off the card with them. `-ncmoe N` splits it the
+other way — attention and the entire KV cache stay on the GPU while the first N
+layers' *expert* FFN weights live in host RAM. An MoE activates a small fraction
+of its parameters per token, so the PCIe traffic is far smaller than the
+resident size implies. Example numbers from a 30B MoE at 131072 on a 16 GB
+card:
 
-Fewer offloaded layers is monotonically faster, so the setting is bounded below
-by VRAM and picked as the largest that leaves headroom:
-
-| terra, Coder30B @ 131072 | VRAM | host RAM | prefill | generation |
+| MoE 30B @ 131072 on 16 GB | VRAM | host RAM | prefill | generation |
 | --- | --- | --- | --- | --- |
 | `nCpuMoeLayers = 30` | 15655 MiB | 11.0 GB | 1282.8 tok/s | 37.0 tok/s |
 | **`nCpuMoeLayers = 40`** | **12391 MiB** | **14.3 GB** | **1033.5 tok/s** | **30.0 tok/s** |
 
-30 is faster and was rejected: ~650 MiB of headroom on a card also running a
-GNOME session is not a margin. Deployed, 40 measures better than the bench
-above — 10846 MiB resident under the router rather than 12391.
+Fewer offloaded layers is faster but leaves less margin: ~650 MiB on a card
+that also runs a desktop session is not enough. Prefer the largest `N` that
+still clears headroom under the router (here 40 measured ~10846 MiB resident).
 
 The host-RAM column needs reading carefully. Of that 14.3 GB of RSS, 13.6 GB is
 `RssFile`: the offloaded experts are an mmap of the GGUF, so the kernel accounts
-them as reclaimable page cache and `free` still reports ~26 GB available on a
-30 GB machine. Only ~0.5 GB is anonymous. So it is much kinder to a desktop than
-"14 GB gone" implies — but not free, because reclaiming those pages means
-re-reading experts from NVMe per token, and the throughput above assumes they
-stay resident. `sleepIdleSeconds` hands back VRAM, not this.
+them as reclaimable page cache and `free` still reports plenty available. Only
+~0.5 GB is anonymous. Reclaiming those pages means re-reading experts from NVMe
+per token, and the throughput above assumes they stay resident.
+`sleepIdleSeconds` hands back VRAM, not this file-backed RSS.
 
-262144, the model's native limit, does not fit at any offload level: compute
-buffers fail to allocate before the KV cache is even the constraint.
+A model's native max context may still not fit at any offload level if compute
+buffers fail to allocate first.
 
-**A dense model has only `nGpuLayers` — Qwen3.8-27B.** No experts means no
-`-ncmoe`, so the one lever left is the one rejected above: whole layers to the
-CPU. Hybrid attention makes that cheaper than it sounds — only 16 of its 64
-layers are full attention and hold a KV cache (32 KB/token at q8_0), the other
-48 carry a fixed recurrent state — so the cache moving with a layer is small.
-At 131072 with all 65 layers on the GPU the compute buffer fails to allocate;
-`nGpuLayers = 56` fits at 14402 MiB resident (card total 15239 of 16303). The
-cost is speed: 1182 tok/s prefill and 13.3 tok/s generation at ~118k context,
-against 920 / 18.8 for Qwen3-Coder at `ncmoe = 40` (#1199). Use the same
-`nGpuLayers` lever for the next dense model that needs host RAM for some
-layers.
+**A dense model has only `nGpuLayers`.** No experts means no `-ncmoe`, so the
+one lever left is whole layers to the CPU. Hybrid-attention dense models make
+that cheaper — only some layers hold a growing KV cache — but expect a large
+speed hit. Pick the largest `nGpuLayers` that still allocates at the target
+context.
 
-**A file twice the card can still be cheap — Qwen4-35B-A3B.** It is 30.6 GiB
-of Q4_K_M against a 15 GiB budget, and it runs with headroom (#1197). Two things
-make that work:
+**A file twice the card can still be cheap — large MoE GGUFs.** `nCpuMoeLayers`
+moves routed experts per layer while attention/KV stay on GPU. Sparse n-gram
+embeddings that stay in host memory add little resident pressure. Don't assume
+a vision projector "costs its file size": encoding the first image can need
+extra cuBLAS workspace (`mtmd_batch_encode`) and force a higher `ncmoe` — or
+set `mmproj = false` when the entry is text/code only.
 
-- `nCpuMoeLayers` moves exactly 432 MiB of routed experts per layer, and only
-  10 of its 40 layers hold a KV cache (~10 KB/token at q8_0). At 21 it sits at
-  13798 MiB resident, with the card peaking at 15043 of 16303 under a 118k
-  request: 1653 / 58.3 tok/s there, 1686 / 77.2 on #518's prompt. 20 peaked at
-  15670, the same thin margin rejected for Qwen3-Coder above.
-- Its 20B n-gram embedding (`per_layer_token_embd`, 10987 MiB) never leaves host
-  memory, and its lookups are sparse, so little of it stays resident. RSS is
-  ~8.5 GB of file pages (the offloaded experts) plus ~3 GB anonymous, and `free`
-  still shows ~22 GB available. The tensor table (`gguf` from Python) gives the
-  per-layer arithmetic; the load log at default verbosity does not.
-
-Its vision projector is the counterexample to "the projector costs its file
-size". 614 MB of weights, but at `ncmoe = 22` encoding the first image ran the
-card out of memory (cuBLAS workspace inside `mtmd_batch_encode`). It took 24 to
-fit, which is why it serves `text` and `code` with `mmproj = false`.
-
-`sleepIdleSeconds` exists because terra is a gaming machine first — after the
-idle window llama-server sleeps and hands the VRAM back. Measured on terra:
-12.2 GB down to 1.7 GB at the 600 s mark, and ~3 s to wake on the next request
-(the GGUF is still in page cache, so nothing is re-read from disk). `/health`
-keeps answering while asleep and doesn't reset the timer.
-
-Router mode does not change this — the flag is passed to the router and
-inherited by every child, so it is uniform across a host's models by
-construction. It is a separate mechanism from `--models-max` eviction and both
-apply: a sleeping model still counts as loaded, so asking for a different model
-unloads the sleeper outright rather than waiting for it to wake.
+**Idle sleep vs eviction.** On llama.cpp hosts, `sleepIdleSeconds` drops a
+child from full residency after the idle window (`/health` keeps answering and
+does not reset the timer). On terra, Basalt's `idleUnloadSeconds` exits the
+engine so pinned expert RAM returns to the desktop. Both are separate from
+one-model-at-a-time swap: a sleeping/loaded model still occupies the single
+slot, so asking for a different model unloads it rather than waiting for wake.
 
 ## The model cache under impermanence
 
@@ -979,18 +921,10 @@ in play. A query string is an outbound channel too.
 
 ### How the models do
 
-Measured 2026-12-04 against terra's llama.cpp router (before #1197 and
-#1232 changed its models) with a harness that emulates the
-web UI's MCP loop, plus real pi and opencode runs. The questions were past
-every model's training cutoff (the NixOS 26.11 release date, the 2026 World
-Cup final).
-
-| alias | result |
-| --- | --- |
-| `text` (gpt-oss-20b) | Searches, uses `web_fetch` to confirm, answers with sources. Sometimes leaks harmony citation tokens (`【…】`) into the text. |
-| `code` (Qwen3-Coder-30B, before #1199) | Searches, sometimes fetches the primary source, clean answers. |
-| `text-qwen` (Qwen3-14B) | Searches and answers correctly. One run gave up on an anomalous 317-character Parallel result; the rerun was fine. |
-| `vision` (Qwen3-VL-8B) | Searched for the NixOS question but declined to search for the World Cup, answering from its priors that "it hasn't happened yet". Use another alias for search. |
+Prefer `text` / `code` for search-heavy chats. Small or vision-first aliases
+may answer from priors instead of searching, or burn context on tool output.
+gpt-oss-family models sometimes leak harmony citation tokens (`【…】`) into the
+text when they search.
 
 Result size is the one difference between the providers that matters:
 
@@ -999,9 +933,9 @@ Result size is the one difference between the providers that matters:
 | Exa | ~3–8k chars | ~2.5k |
 | Parallel | ~19–28k chars | ~11k |
 
-`text-qwen`'s 40960-token window fits about three Parallel searches, or more
-than ten Exa ones. The 131072-token aliases don't care. If a small model runs
-out of context mid-search, disable Parallel for that chat.
+amos1's 32768-token window fits a handful of Parallel searches or many Exa
+ones; terra's 131072-token aliases rarely care. If a small model runs out of
+context mid-search, disable Parallel for that chat.
 
 Keyless means anonymous rate limits and the vendors' terms. Exa's keyless
 endpoint also returns 403 to a script-like `User-Agent` (`Python-urllib`).

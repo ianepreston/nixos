@@ -7,9 +7,11 @@ implementer extend the code reliably is cost.
 ## Current state only
 
 Describe what the code does now. History lives in `git log`, PRs and issues —
-not in comments or docs. Do not write "no longer", "previously", "used to",
-"was replaced by", "we moved away from", "now uses X instead of Y", finished
-migration notes, or "removed in #N".
+not in comments or docs. Do not narrate finished migrations or prior states
+("previously/used to/was replaced by", "we moved away from", "now uses X
+instead of Y", "removed in #N"). Phrases like "no longer" are fine when they
+describe a valid *current* lifecycle condition (a pack absent from config, a
+child that has exited); ban the archaeology, not the words.
 
 A *why-not* that still prevents a tempting mistake is fine: phrase it as a
 present-tense constraint ("Don't use X: it breaks Y"), not as a story about

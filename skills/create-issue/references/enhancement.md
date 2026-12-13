@@ -131,11 +131,8 @@ hpp-1, not present-and-failing".
 
 For metrics work, state retention and the scrape interval, and confirm your
 window fits — read both off `modules/system/victoriametrics.nix` at the time of
-writing rather than quoting a figure from here. #636's "compare against two
-weeks ago" was rejected at PR time because retention was then 15 days, putting
-`offset 14d` on the edge where it silently evaluates to nothing. Retention is
-45 days now, so that objection has expired — which is exactly why this says
-check rather than naming a number.
+writing rather than quoting a figure from here. An `offset` longer than
+retention silently evaluates to nothing; always verify the live values (#636).
 
 ## Rollback, not-doing, open questions
 

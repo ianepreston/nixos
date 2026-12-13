@@ -18,8 +18,9 @@ Include in the packet:
   require a capability the boundary already grants.
 - **Scope.** Judge the diff against the acceptance contract; do not widen it.
 - **Comments and docs.** Flag stale or history-narrating comments/docs left
-  by the change ("no longer", "previously", finished migrations, restated
-  code). Present-tense why-nots and safety constraints stay. See
+  by the change (finished migrations, "previously/used to/was replaced by",
+  restated code). Present-tense why-nots, safety constraints, and valid
+  current lifecycle phrasing stay. See
   [comments-and-docs.md](../../../docs/agents/comments-and-docs.md).
 
 The review bar and the two-cycle default are unchanged. Implementer sink

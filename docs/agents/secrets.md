@@ -137,8 +137,8 @@ for the PIN and touch. From an agent session, first confirm a live master with
    place.
 
 When you remove a secrets file, key or recipient, remove it only after every
-configuration that reads it has stopped. The scheduled lock updater follows
-`main`.
+consuming configuration has stopped referencing it. The scheduled lock updater
+follows `main`.
 
 Stick to `oidc_client_id`, `oidc_client_secret`, `db_password` so existing
 modules (`tandoor.nix`, `paperless-ngx.nix`) stay copy-paste templates; use

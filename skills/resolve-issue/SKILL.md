@@ -167,13 +167,24 @@ same mistake, or docs/comments that narrate the old behaviour
 ```sh
 rg -n '#<N>\b' --glob '!flake.lock'      # explicit references to this issue
 rg -n -i 'workaround|FIXME|TODO|for now|until <thing>' <touched modules>
-rg -n -i 'no longer|previously|used to|was replaced|now uses|migrat' \
-  $(git diff --name-only origin/main...HEAD -- '*.md' '*.nix' '*.py' '*.sh' 2>/dev/null)
+# Committed + staged + unstaged paths (this sweep runs before commit).
+files=$(
+  {
+    git diff --name-only origin/main...HEAD -- '*.md' '*.nix' '*.py' '*.sh'
+    git diff --name-only --cached -- '*.md' '*.nix' '*.py' '*.sh'
+    git diff --name-only -- '*.md' '*.nix' '*.py' '*.sh'
+  } 2>/dev/null | sort -u
+)
+if [ -n "$files" ]; then
+  # History narration only — "no longer" can be a valid current lifecycle phrase.
+  printf '%s\n' "$files" | xargs rg -n -i \
+    'previously|used to|was replaced|now uses|migrat|we moved|removed in #'
+fi
 ```
 
 Also read the whole diff: every comment or doc line that describes the old
-behaviour must be updated or deleted in this change. Leave no history
-narration ("no longer" / "previously" / finished migrations) behind.
+behaviour must be updated or deleted in this change. Leave no finished-migration
+or prior-state narration behind.
 
 Cleanup the accepted fix directly entails (a stale comment, dead workaround,
 obsolete gotcha) is already authorized by the request to resolve the issue:
