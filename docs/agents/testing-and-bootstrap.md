@@ -39,10 +39,19 @@ from the home-manager profile or Homebrew). Modes:
 | Mode | Does | CI job |
 | --- | --- | --- |
 | `lock` | `nix flake metadata --no-update-lock-file`; a stale lock fails, nothing re-locks | `flake-check` |
-| `eval-configs` | drvPath of every `nixosConfigurations`/`darwinConfigurations` toplevel and `homeConfigurations` activationPackage, discovered and evaluated one at a time (what CI did) | `flake-check` |
+| `eval-configs [--exclude-config H]` | drvPath of every `nixosConfigurations`/`darwinConfigurations` toplevel and `homeConfigurations` activationPackage, discovered and evaluated one at a time; `--exclude-config` skips `nixosConfigurations.H` (reported DEFERRED; an unknown name fails) | `flake-check` (excludes the four `build` matrix hosts, which their `build <host>` jobs evaluate) |
 | `eval-outputs` | `nix flake check --no-build --all-systems`: nix's own derivation, overlay, module, app and system-name checks for every system, evaluated but not built | local only |
 | `lint --system S` | builds `checks.S.pre-commit^*`, the git-hooks.nix hooks | `lint` |
-| `build-checks --system S [--exclude N]` | builds every `checks.S.<name>^*`, one at a time | `checks` (`--exclude pre-commit`) |
+| `build-checks --system S [--exclude N] [--shard I/N] [--list]` | builds every `checks.S.<name>^*`, one at a time; `--shard` keeps every N-th check left after `--exclude` (round-robin in name order, so shards 1..N cover each check exactly once); `--list` prints the selection and builds nothing | `checks-shard` matrix (`--exclude pre-commit --shard I/3`), gated by the `checks` aggregate |
+
+The CI checks run as shards (`checks-shard`, one job per `--shard`) because
+nearly all of their time is evaluation and one nix invocation evaluates
+serially; eval-heavy checks are therefore one derivation per case
+(`registry-conflicts-<case>`, `download-contracts-<case>`), so a failure names
+its case and the cases spread across shards. The required check
+`build Linux flake checks` is the `checks` job, which passes only when every
+shard succeeded, so resharding needs no branch-protection change. `task check`
+and `task check:linux` take no `--shard` and still build every check.
 
 `eval-outputs` stays out of CI: its parallel evaluation is what raced on
 concurrent `addToStore` on the Linux runner (see `check.yml`), which is why CI
@@ -98,7 +107,7 @@ and every other `aarch64-darwin` check. It builds no Linux derivation:
 - the **x86_64-linux** checks (VM tests, Linux-only runtime suites) are
   evaluated and listed as `DEFERRED`; build them with `task check:linux`
   (delegated to the remote builder declared in `/etc/nix/machines`, here
-  `terra`) or leave them to the CI `checks` job. One check:
+  `terra`) or leave them to the CI `checks-shard` jobs. One check:
   `nix build .#checks.x86_64-linux.<name> --no-link`;
 - the **aarch64-linux** and **x86_64-darwin** checks are evaluated and stay
   `DEFERRED`: no local task or CI job builds them.

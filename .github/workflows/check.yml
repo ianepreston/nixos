@@ -78,8 +78,20 @@ jobs:
       # Parallel evaluation in `nix flake check --all-systems` raced on
       # addToStore for filtered input subpaths on this runner. Darwin and
       # Home Manager evaluation also use the private input (see #349).
+      # The hosts in the build matrix below are skipped here (reported
+      # DEFERRED): `build <host>` evaluates the same toplevel before building
+      # it, so evaluating it here too cost ~2m per run for nothing (#1308). An
+      # eval error in one of them fails its `build <host>` job instead.
+      # KEEP THIS LIST EQUAL TO build.strategy.matrix.host: a host dropped
+      # from the matrix but still listed here would be evaluated by no job.
+      # The driver fails on a name that is not a nixosConfiguration.
       - name: Eval each configuration
-        run: bash ./scripts/flake-checks.sh eval-configs
+        run: >-
+          bash ./scripts/flake-checks.sh eval-configs
+          --exclude-config hpp-1
+          --exclude-config terra
+          --exclude-config amos1
+          --exclude-config luna
   build:
     name: build ${{ matrix.host }}
     # Self-hosted runner on hpp-1 shares its warm /nix/store with CI,
@@ -113,7 +125,8 @@ jobs:
         # workstation profile; amos1 is the second prod server. Builds on
         # hpp-1 hit the warm store for everything except host-specific
         # hardware/wm bits — net: a few seconds-to-minutes cold, free
-        # warm. (Test/VM/ISO targets stay excluded.)
+        # warm. (Test/VM/ISO targets stay excluded.) flake-check's
+        # `--exclude-config` list must name exactly these hosts.
         host: [hpp-1, terra, amos1, luna]
     steps:
       - name: Checkout
@@ -142,10 +155,17 @@ jobs:
             --no-update-lock-file \
             --print-build-logs \
             ".#legacyPackages.x86_64-linux.coding-sandbox-guest-packages"
-  checks:
-    name: build Linux flake checks
+  checks-shard:
+    name: flake checks shard ${{ matrix.shard }}/${{ strategy.job-total }}
     # Builds every x86_64-linux flake check except pre-commit, which the lint
-    # job owns. Building a `runNixOSTest` derivation *runs* the test in a QEMU
+    # job owns, split into shards (#1308): the driver deals the checks
+    # round-robin in name order, so each shard gets an even share of the
+    # eval-heavy per-case registry-conflicts-* / download-contracts-* checks.
+    # Nearly all of this job's time is evaluation, not building (outputs are
+    # usually in the store already), and one nix invocation evaluates
+    # serially, so shards are what lets more runners shorten it. N is the
+    # matrix size; add or remove an entry to reshard. The `checks` job below
+    # carries the required-check name. Building a `runNixOSTest` derivation *runs* the test in a QEMU
     # VM and fails on any assertion failure. Neither flake-check (evals each
     # config's drvPath) nor build (builds each host's toplevel) touches
     # checks.*, so without this job those checks are never built or run. Other
@@ -170,6 +190,11 @@ jobs:
     # VM tests boot real guests; 90 matches the build matrix above.
     timeout-minutes: 90
     needs: flake-check
+    strategy:
+      # Report every shard's failures, not just the first shard's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -178,7 +203,33 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.NIX_SECRETS_DEPLOY_KEY }}
       - name: Build flake checks
-        run: bash ./scripts/flake-checks.sh build-checks --system x86_64-linux --exclude pre-commit
+        run: >-
+          bash ./scripts/flake-checks.sh build-checks --system x86_64-linux
+          --exclude pre-commit
+          --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+  checks:
+    # Branch protection requires this exact name; it was the single checks
+    # job before the shards. Keeping it on an aggregate means a reshard never
+    # needs a branch-protection edit. `always()` makes it report even when a
+    # shard failed, was cancelled or was skipped (flake-check failed), and it
+    # passes only if every shard succeeded; a skipped required check would
+    # otherwise count as passing. Same fork-PR guard as the shards, so a fork
+    # PR sees it skipped exactly as before.
+    name: build Linux flake checks
+    if: >-
+      always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: checks-shard
+    # Reads one result, touches no code, secret or store: no need to hold
+    # the self-hosted runner for it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        env:
+          SHARDS: ${{ needs.checks-shard.result }}
+        run: |
+          echo "flake checks shards: $SHARDS"
+          [ "$SHARDS" = success ]
   lint:
     name: pre-commit hooks
     # Builds checks.x86_64-linux.pre-commit — the check the
