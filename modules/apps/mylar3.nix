@@ -1,8 +1,5 @@
 # Mylar3 - comics manager
-# Container only; auth/caddy/homepage wired by apps/authentik.nix. Mounts
-# /mnt/content/Comics so it can manage the user's comic library and
-# /mnt/content/Downloads so post-processed grabs land in the right
-# place.
+# Container; auth/caddy/homepage wired via myAuthentik.forwardAuthApps.
 _: {
   flake.modules.nixos.mylar3 =
     {
@@ -79,7 +76,7 @@ _: {
       };
 
       systemd = {
-        # Stuck-Snatched detector (#299 follow-up). Mylar's SAB
+        # Stuck-Snatched detector. Mylar's SAB
         # completed-download-handling tracks each grab by the nzo_id SAB
         # returns at send time and has no recovery when that id vanishes
         # (SAB retry/re-add, or a failed slot purged by
@@ -111,8 +108,7 @@ _: {
         #   curl -sG http://localhost:8090/markissues --data-urlencode action=Retry --data-urlencode 'issueids[]=<IssueID>'
         # (annuals-aware; sets Wanted + re-searches, no blacklist).
         #
-        # Two gauges land in the textfile collector; the >6h threshold
-        # lives in the MylarSnatchedStuck rule in victoriametrics.nix.
+        # The >6h threshold lives in the MylarSnatchedStuck rule above.
         services.mylar3-snatched-metrics = {
           description = "publish mylar3 stuck-Snatched metrics to node_exporter textfile collector";
           serviceConfig = {
@@ -178,8 +174,6 @@ _: {
           };
         };
 
-        # World-readable comics sweep.
-        #
         # Mylar metatags every grab (enable_meta): comictagger rewrites
         # the .cbz into a fresh file via Python's tempfile.mkstemp, which
         # hardcodes mode 0600 and ignores umask. So every imported comic

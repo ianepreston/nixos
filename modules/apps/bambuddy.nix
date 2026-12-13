@@ -1,7 +1,7 @@
 # Bambuddy - self-hosted command center for Bambu Lab 3D printers.
 # Container; not in nixpkgs (Python app with an MQTT/FTP/camera/FFmpeg
 # dependency surface) — the "container is the fallback" rule applies.
-# Upstream: https://github.com/maziggy/bambuddy. Closes #130.
+# Upstream: https://github.com/maziggy/bambuddy.
 #
 # Auth: native OIDC. Upstream supports standards-compliant OIDC
 # (Authentik named, PKCE S256) — so this is `myAuthentik.oidcApps`,
@@ -90,10 +90,8 @@ _: {
       vp = cfg.virtualPrinter;
       bambuddyHost = "bambuddy.${hostSpec.serverDomain}";
       # Bambuddy listens on 8000 inside the container; it is published on
-      # a distinct host port so the host mapping doesn't collide with the
-      # container-internal port (and, historically, with readeck's
-      # 127.0.0.1:8000 before readeck was removed in #700). Caddy points
-      # at the host port.
+      # a distinct host port (8000 is a common container default) and
+      # Caddy points at that.
       port = 8000;
       hostPort = 8008;
       # The VP's macvlan needs the host's vlan30 parent sub-interface,
@@ -178,8 +176,6 @@ _: {
           "/var/lib/containers/bambuddy/data/bambuddy.db"
         ];
 
-        # bambuddy listens on 8000 inside the container; publish it on a
-        # distinct host port (hostPort) and point Caddy at that.
         myContainerApp.bambuddy = {
           port = hostPort;
           containerPort = port;
@@ -242,11 +238,8 @@ _: {
           };
         };
 
-        # The VP needs a stable, dedicated vlan30 IP for all its services;
-        # we get that by pinning the macvlan MAC and reserving the matching
-        # DHCP lease (myBambuddy.virtualPrinter.{mac,address}), and the
-        # macvlan needs the vlan30 parent sub-interface (iotTrunkInterface).
-        # Fail early if the VP is enabled without them.
+        # Fail early if the VP is enabled without its vlan30 parent or its
+        # pinned identity.
         assertions = lib.optionals vp.enable [
           {
             assertion = iotEnabled;
@@ -273,13 +266,9 @@ _: {
           # auto-upgrade timer's exit code) for no real reason. We don't
           # use podman's healthcheck for anything (monitoring is external
           # via Caddy/gatus), so disable it for deterministic deploys.
-          # Attach the vlan30 macvlan here (not via `networks`) so we can pin
-          # BOTH the IP and the MAC. The VP needs a fixed, dedicated vlan30
-          # address; DHCP reservations aren't honored (netavark's DHCP client
-          # sends a client-id the router matches on instead of the MAC), so
-          # bambuddy rides the host-local/static `iot-static` macvlan (created
-          # above) and requests its reserved IP directly. The MAC is pinned
-          # too so the router page still shows a stable entry.
+          #
+          # The vlan30 macvlan is attached here (not via `networks`) so both
+          # the IP and the MAC can be pinned; see podman-network-iot-static.
           extraOptions = [
             "--no-healthcheck"
           ]

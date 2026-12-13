@@ -1,16 +1,11 @@
 # BookOrbit - self-hosted ebook / audiobook / comic library + reader
-# Container; not in nixpkgs (NestJS + Vue, semver git tags but only a
-# rolling `latest` / per-commit `sha-*` on ghcr) — the "container is the
-# fallback" rule applies. The upstream image runs as root, repairs
-# ownership of /data, then drops to PUID:PGID, so we pin those to
+# Container; not in nixpkgs (NestJS + Vue). PUID:PGID are pinned to
 # server-${env}:servers for NFS UID alignment (the library lives on the
 # Synology share under /mnt/content).
 #
 # Postgres via myPostgresApp (TCP + sops `bookorbit/db_password`). The
 # app needs the `uuid-ossp`, `pg_trgm`, and `vector` (pgvector)
-# extensions present in its database. pg_trgm / uuid-ossp ship with the
-# base postgresql package; vector comes from the pgvector plugin wired
-# into services.postgresql.extensions below. None of the three are
+# extensions present in its database. None of the three are
 # "trusted" extensions, so `CREATE EXTENSION` needs superuser — the
 # bookorbit-db-extensions oneshot pre-creates them as the postgres
 # superuser before the container starts (the app's own migrations then
@@ -18,8 +13,7 @@
 #
 # OIDC is configured in the app UI (Settings -> OIDC / SSO) and stored
 # in bookorbit's own postgres, not via env — so this registers via
-# myAuthentik.oidcApps with clientCredsInAppEnv = false (audiobookshelf /
-# seerr pattern). After first boot, complete the local
+# myAuthentik.oidcApps with clientCredsInAppEnv = false. After first boot, complete the local
 # admin setup (the SETUP_BOOTSTRAP_TOKEN is sent as the x-setup-token
 # header by the setup wizard), then under Settings -> OIDC / SSO add a
 # provider with:
@@ -31,9 +25,6 @@
 # for the official iOS/watchOS app. The latter is compiled into the App Store
 # binary, so NATIVE_REDIRECT_URI must stay unset here — overriding it only
 # desynchronizes bookorbit's own allowlist from authentik's.
-#
-# The image runs read-only with a dropped cap set (see the compose
-# upstream ships); we replicate that hardening via extraOptions.
 _: {
   flake.modules.nixos.bookorbit =
     {
@@ -63,8 +54,6 @@ _: {
 
       myAuthentik.oidcApps.bookorbit = {
         blueprintsDir = ./bookorbit-blueprints;
-        # OIDC creds are entered in the app UI and persisted in bookorbit's
-        # own postgres, so no client_id/secret in the app env.
         clientCredsInAppEnv = false;
         homepage = {
           group = "Consumption";
@@ -162,15 +151,12 @@ _: {
       };
 
       virtualisation.oci-containers.containers.bookorbit = {
-        # Upstream now publishes semver image tags to ghcr alongside the
-        # rolling `latest` / per-commit `sha-*`, so track the version tag
-        # rather than `latest`: renovate PRs then carry a real version
-        # number and changelog instead of an opaque digest bump, and a
-        # too-new release can be held back by version instead of being
-        # all-or-nothing. Still pinned to the digest for reproducibility.
+        # Track the semver tag rather than the rolling `latest` / `sha-*`
+        # tags so renovate PRs carry a version and changelog and a too-new
+        # release can be held back; the digest pin keeps it reproducible.
         # renovate: datasource=docker depName=ghcr.io/bookorbit/bookorbit
         image = "ghcr.io/bookorbit/bookorbit:3.12.0@sha256:c0f918854cfe3c19f2e7f0480e38ddadb0a577d182c902ecc7f0dffc0e634a92";
-        # The image starts as root (caps below), repairs /data ownership,
+        # The image starts as root (caps above), repairs /data ownership,
         # then drops to PUID:PGID. Don't set `user` — it short-circuits
         # the entrypoint's permission fix.
         volumes = [

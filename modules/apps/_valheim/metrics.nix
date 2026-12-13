@@ -2,10 +2,8 @@
 # journald rate cap on podman-valheim, the vmalert rule group, and the
 # app-state declaration for the relay counters' persistent totals.
 #
-# Extracted from ../valheim.nix; returns a NixOS config fragment that
-# valheim.nix merges under `config = mkIf cfg.enable (mkMerge [ ... ])`. Always
-# merged (both hosts). Operational narrative and incident history live in
-# ./README.md; inline references to "the top of this file" mean that runbook.
+# Returns a NixOS config fragment that ../valheim.nix always merges (both
+# hosts). Runbook: ./README.md.
 #
 # The vmalert rule group is kept whole here — it is one ordered list, and the
 # join-code alert lives with the other rules rather than in joincode.nix so the
@@ -34,25 +32,15 @@ let
   # inside an indented string would reset Nix's indentation stripping for
   # the whole script.
   #
-  # Crossplay-gated so a Steam-backend host's exporter is byte-identical
-  # to before #683 — it has no join code, so there is nothing to measure.
-  # (hpp-1 was that host when this was written; since #771 both hosts run
-  # crossplay and publish the gauge, and the gate matters only for a host
-  # dropped back to the Steam backend.)
-  #
-  # The `\n`-prefixed `*Line` wrappers are what make "byte-identical"
-  # literally true rather than nearly true. Interpolating on its own
-  # source line leaves that line's indentation behind when the string is
-  # empty, so a Steam-backend host got a script differing from
-  # origin/main by one line of trailing whitespace — no behaviour change,
-  # but enough to rebuild the closure and to make a diff-based claim
-  # false. Carrying the newline inside the optional string instead means
-  # the crossplay=false expansion is exactly the empty string.
+  # Crossplay-gated: a Steam-backend host has no join code to measure.
+  # The newline lives inside the optional string so that with
+  # crossplay = false the expansion is exactly empty, rather than leaving
+  # a line of stray indentation in the script.
   joincodeGaugeReadLine = lib.optionalString cfg.crossplay "\n${joincodeGaugeRead}";
   joincodeGaugeEmitLine = lib.optionalString cfg.crossplay "\n${joincodeGaugeEmit}";
 
   joincodeGaugeRead = ''
-    # Age of an unconfirmed join-code registration (#683). Read from
+    # Age of an unconfirmed join-code registration. Read from
     # valheim-joincode-notify's pending file rather than from the
     # journal: the notifier already parses those lines, and duplicating
     # the parse here would be a second place to get the wording wrong.
@@ -84,7 +72,7 @@ let
     # Note this legitimately reads 1-4 on an ordinary re-registration,
     # since every confirmation is preceded by a brief pending window.
     # The alert threshold is what distinguishes that from a fault; see
-    # ValheimJoinCodeUnconfirmed in ../system/victoriametrics.nix.
+    # ValheimJoinCodeUnconfirmed below.
     if [ -n "''${joincode_unconfirmed:-}" ]; then
       echo "# HELP valheim_joincode_unconfirmed_seconds Seconds since the server registered a PlayFab join code without its confirming 'is active' line arriving. Absent while the live code is confirmed. A value past ${toString joincodeGraceSeconds} means the server's own join-code check never completed and the advertised code most likely does not resolve (#683)."
       echo "# TYPE valheim_joincode_unconfirmed_seconds gauge"
@@ -92,35 +80,26 @@ let
     fi
   '';
 
-  # Persistent state for the journal-derived relay counters (#627).
-  # /var/lib rather than /run precisely because these are counters: the
-  # point is a total that outlives the timer, the journal window and a
-  # reboot.
+  # Persistent state for the journal-derived relay counters. /var/lib
+  # rather than /run because these are counters: the point is a total
+  # that outlives the timer, the journal window and a reboot.
   #
-  # Which means it needs the preservation entry in the `config` block
-  # below. Both valheim hosts are impermanent — `preservation.enable`
-  # arrives via the `server` profile, not from anything in
-  # modules/hosts/<host>.nix, so grepping the host files says otherwise
-  # and is wrong. Without that entry `_rollback-root.nix` recreates
-  # @root from @root-blank on every boot, the exporter takes its
-  # first-run branch and re-seeds at the tail, and every event between
-  # the last run and the reboot is dropped silently — with /var/log/journal
-  # preserved, the evidence would still be on disk while the counter
-  # said zero. These are derived counters, not authored state — restoring
-  # a month-old total out of restic would be worse than starting from zero,
-  # because it would publish a number that silently disagrees with the
-  # journal. The app-state declaration below preserves them without
-  # backing them up.
+  # So it needs the app-state entry below. Both valheim hosts are
+  # impermanent — `preservation.enable` arrives via the `server` profile,
+  # not from modules/hosts/<host>.nix, so grepping the host files
+  # misleads. Without preservation the exporter takes its first-run
+  # branch on every boot and every event since its last run is dropped
+  # silently. These are derived counters, not authored state — restoring
+  # a stale total out of restic would publish a number that disagrees
+  # with the journal — so they are preserved but not backed up.
   metricsStateDir = "/var/lib/valheim-metrics";
   relayCursorFile = "${metricsStateDir}/journal-cursor";
   relayTotalsFile = "${metricsStateDir}/relay-totals";
 
-  # The two journal lines the counters are built from, verified against
-  # amos1's journal (30 and 25 occurrences respectively in the 14 days to
-  # 2026-09-19). Anchored strings, not loose ones: `ZRpc timeout` alone
-  # also matches `ZRpc timeout set to 90s`, which the server logs on every
-  # handshake — it is the constant being announced, not a fault, and
-  # grepping for it would swamp the signal with an order more matches.
+  # The two journal lines the counters are built from. Anchored strings,
+  # not loose ones: `ZRpc timeout` alone also matches `ZRpc timeout set
+  # to 90s`, which the server logs on every handshake — the constant
+  # being announced, not a fault — and would swamp the signal.
   relayStallMatch = "Failed to send, suspend TX";
   relayTimeoutMatch = "ZRpc timeout detected";
   relayJournalPattern = "${relayStallMatch}|${relayTimeoutMatch}";
@@ -157,7 +136,7 @@ in
           labels.severity = "warning";
           annotations = {
             summary = "Valheim server memory high on {{ $labels.instance }}";
-            description = "valheim_server RSS has been above 4 GiB for 30m on {{ $labels.instance }} (currently {{ $value | humanize1024 }}B), against a ~1.1 GiB idle baseline. Suspect the upstream memory leak that RESTART_CRON exists to paper over; restart the container and see modules/apps/valheim.nix.";
+            description = "valheim_server RSS has been above 4 GiB for 30m on {{ $labels.instance }} (currently {{ $value | humanize1024 }}B), against a ~1.1 GiB idle baseline. Suspect the upstream memory leak that RESTART_CRON exists to paper over; restart the container and see the restart-cadence section of modules/apps/_valheim/README.md.";
           };
         }
         {
@@ -167,7 +146,7 @@ in
           labels.severity = "warning";
           annotations = {
             summary = "Valheim server baseline memory has risen on {{ $labels.instance }}";
-            description = "valheim_server RSS has not dropped below 2 GiB at any point in the last 12h on {{ $labels.instance }} (floor currently {{ $value | humanize1024 }}B), against a 430-850 MB steady state. A raised floor rather than a peak is the shape of the leak RESTART_CRON used to paper over, and the weekly cadence is what lets it accumulate — see the restart-cadence notes in modules/apps/valheim.nix (#458).";
+            description = "valheim_server RSS has not dropped below 2 GiB at any point in the last 12h on {{ $labels.instance }} (floor currently {{ $value | humanize1024 }}B), against a 430-850 MB steady state. A raised floor rather than a peak is the shape of the leak RESTART_CRON exists to paper over, and the weekly cadence is what lets it accumulate — see the restart-cadence section of modules/apps/_valheim/README.md (#458).";
           };
         }
         {
@@ -190,7 +169,7 @@ in
                 else
                   "but valheim-joincode-watchdog will not re-register on this host: it runs `playerNotify = false`, so there is no player roster to prove the server is empty. Restart podman-valheim by hand, and again ~15 minutes later if the code still does not confirm."
               )
-              + " See the join-code notes in modules/apps/valheim.nix (#683, #694, #701).";
+              + " See the Crossplay section of modules/apps/_valheim/README.md (#683, #694, #701).";
           };
         }
         {
@@ -207,10 +186,8 @@ in
     }
   ];
 
-  # The relay counters' totals and cursor (#627). See the
-  # `metricsStateDir` note in the `let` block above for why this is
-  # preserved but deliberately kept out of restic. Keep the root
-  # ownership and mode inherited by the former bare preservation entry.
+  # The relay counters' totals and cursor: preserved but kept out of
+  # restic — see `metricsStateDir` in the `let` block above.
   myAppState.valheim-metrics = {
     stateDir = metricsStateDir;
     user = "root";
@@ -220,21 +197,16 @@ in
   };
 
   systemd.services = {
-    # Per-unit journald rate cap, so a GetPublicIP wedge (see that
-    # section at the top of this file) can't consume the host's whole
-    # journal again. 2400 per 30s = 80 lines/sec.
+    # Per-unit journald rate cap, so a GetPublicIP wedge (README
+    # "GetPublicIP log-rate runaway") can't consume the host's whole
+    # journal. 2400 per 30s = 80 lines/sec.
     #
-    # This is deliberately a *per-unit* cap rather than the global
-    # `RateLimitBurst` tightening floated in #590, because the global
-    # lever no longer works. journald's stock setting is 10000/30s =
-    # 333/s per service; the busiest legitimate burst on these hosts
-    # (nix-gc) peaks around 137/s, and the wedge now runs at ~160/s
-    # once the VALHEIM_LOG_FILTER_CONTAINS_* filters below have taken
-    # 60% of it out. Those two numbers are close enough that no global
-    # threshold is both safe for nix-gc and effective against the
-    # runaway — filtering the flood closed the window a global cap
-    # needed. A per-unit cap has no such conflict: it only constrains
-    # the one unit with a known pathology.
+    # Per-unit rather than a tighter global `RateLimitBurst`: journald's
+    # stock setting is 10000/30s = 333/s per service; the busiest
+    # legitimate burst on these hosts (nix-gc) peaks around 137/s, and
+    # the filtered wedge runs at ~160/s. No global threshold is both safe
+    # for nix-gc and effective against the runaway; a per-unit cap only
+    # constrains the one unit with a known pathology.
     #
     # 80/s is ~25x healthy valheim traffic (~3/s), so this never binds
     # in normal operation, and it stays above the 50/s
@@ -243,7 +215,6 @@ in
     # reason the log filter is partial. journald additionally logs
     # "Suppressed N messages from podman-valheim.service" when the cap
     # engages, which names the culprit outright.
-    #
     # Merges into the unit generated by virtualisation.oci-containers.
     podman-valheim.serviceConfig = {
       LogRateLimitIntervalSec = "30s";
@@ -267,12 +238,9 @@ in
     #     series at all, so no timeseries tracked the server's memory.
     #
     # That last gap is the load-bearing one: the RESTART_CRON bounce
-    # (see the restart-cadence notes at the top of this file) exists
-    # upstream purely as insurance against a game-server memory leak,
-    # and nothing here could have told us whether that leak was real.
-    # These metrics are what paid for pulling the cron back from daily
-    # to weekly, and they are what Phase 2 will be judged on — see
-    # #458.
+    # (README "Restart cadence vs. the join code") exists upstream
+    # purely as insurance against a game-server memory leak, and these
+    # metrics are the evidence for its cadence.
     #
     # Everything is read from the host PID namespace: `--network=host`
     # means valheim_server.x86_64 is plainly visible in /proc, so this
@@ -280,25 +248,22 @@ in
     # make the exporter hang, and there's no dependency on the podman
     # units at all — no `after=`, no `requires=`.
     #
-    # `valheim_players_online` (#631) keeps that property. It comes
-    # from valheim-player-notify's roster, but by reading two files
-    # out of /run, not by depending on the unit: a stuck notifier
-    # costs the gauge and nothing else. See the `playerRoster` notes
-    # at the top of this file.
+    # `valheim_players_online` keeps that property. It comes from
+    # valheim-player-notify's roster, but by reading two files out of
+    # /run, not by depending on the unit: a stuck notifier costs the
+    # gauge and nothing else. See `playerRoster` in paths.nix.
     #
-    # So do the relay counters (#627), which read the journal rather
-    # than the container: journalctl talks to /var/log/journal, so a
-    # wedged or paused podman still can't stall this unit — the
-    # container's output has already been written by the time this
-    # reads it. See "PlayFab peer-relay stalls" at the top of this
-    # file for what they measure and why they are worth having.
+    # So do the relay counters, which read the journal rather than the
+    # container: journalctl talks to /var/log/journal, so a wedged or
+    # paused podman still can't stall this unit. See README "PlayFab
+    # peer-relay stalls" for what they measure.
     valheim-metrics = {
       description = "publish valheim server health to node_exporter textfile collector";
       serviceConfig = {
         Type = "oneshot";
         User = "root";
         # Holds the relay counters' running totals and journal
-        # cursor (#627). Root unit, so this is ${metricsStateDir}
+        # cursor. Root unit, so this is ${metricsStateDir}
         # rather than /var/lib/private.
         StateDirectory = baseNameOf metricsStateDir;
         Environment = [
@@ -348,67 +313,55 @@ in
         fi
 
         # Player count, one line per connected player, straight off
-        # valheim-player-notify's roster (#631). Read outside the
-        # `up` block on purpose: the roster is the notifier's state,
-        # not the game process's, and gating it on pgrep would make
-        # the gauge vanish for a different reason than it already
-        # does below.
+        # valheim-player-notify's roster. Read outside the `up` block
+        # on purpose: the roster is the notifier's state, not the game
+        # process's.
         #
         # Every other presence signal this server emits is known bad
         # under crossplay — the A2S query always answers 0, the
         # `IDLE_DATAGRAM_*` counting the image uses instead trips on
         # PlayFab lobby chatter, and the `now N player(s)` log lines
-        # are internally inconsistent (a 3->2 leave logged "now 3").
-        # The roster is derived from ZDO ownership instead, which is
-        # why it is the source here.
+        # are internally inconsistent. The roster is derived from ZDO
+        # ownership instead, which is why it is the source here.
         #
         # `$players` stays empty unless the marker says the roster is
         # both present and rebuilt, and an empty value omits the
-        # series entirely rather than publishing 0. The asymmetry is
-        # deliberate and load-bearing for #458, which wants to gate
-        # the restart cron on an empty server: a wrong 0 bounces a
-        # server with players on it, while a missing sample just
-        # fails the rule's guard and skips the bounce. A companion
-        # `_valid` gauge would instead keep publishing that wrong 0
-        # next to a flag any rule can forget to check. So: absent.
-        # Ask with `absent_over_time(valheim_players_online[...])` if
-        # the gap itself ever needs alerting.
-        #
-        # This is also why hpp-1 never publishes the series at all —
-        # it runs `playerNotify = false`, so there is no roster to
-        # read and no gauge, with no extra gating needed here.
+        # series entirely rather than publishing 0. Deliberate: a rule
+        # gating a restart on an empty server would bounce players on
+        # a wrong 0, while a missing sample just fails the rule's
+        # guard. A companion `_valid` gauge would keep publishing that
+        # wrong 0 next to a flag any rule can forget to check. Ask
+        # with `absent_over_time(valheim_players_online[...])` if the
+        # gap itself ever needs alerting. A `playerNotify = false`
+        # host has no roster and so never publishes the series.
         if [ -e ${playerRosterReady} ]; then
           players=$(awk 'END { print NR }' ${playerRoster} 2>/dev/null || true)
         fi
 
-        # PlayFab peer-relay stalls (#627). Under crossplay a peer
-        # whose relay endpoint faults leaves its socket held open for
-        # the full 90s ZRpc timeout, and Valheim distributes
-        # simulation by ZDO ownership — so for those 90s every
-        # creature and object that peer was simulating is frozen for
-        # everyone else. Players read that as "the server died"; the
-        # host is idle and healthy throughout, and nothing else in
-        # the monitoring stack can see it. These two counters are
-        # what make the frequency trendable, and the only way to tell
-        # whether a future image or game update helped.
+        # PlayFab peer-relay stalls. Under crossplay a peer whose
+        # relay endpoint faults leaves its socket held open for the
+        # full 90s ZRpc timeout, and Valheim distributes simulation by
+        # ZDO ownership — so for those 90s every creature and object
+        # that peer was simulating is frozen for everyone else.
+        # Players read that as "the server died"; the host is idle and
+        # healthy throughout, and nothing else in the monitoring stack
+        # can see it. These two counters make the frequency trendable.
         #
         # Counted incrementally against a saved cursor rather than by
         # rescanning, for two independent reasons:
         #
-        #   - Honesty. journald is a *window*, not a ledger. amos1's
-        #     4G cap fell to 6.5 hours of retention during the #590
-        #     wedge, so a rescanned total would drop when the journal
-        #     vacuumed — which PromQL reads as a counter reset and
-        #     turns into a phantom increase, exactly inverting the
-        #     trend this is for.
-        #   - Cost. A --grep over amos1's retained journal for this
-        #     unit takes over two minutes; this timer fires every
-        #     two. Anchored to a cursor, each run reads one interval.
+        #   - Honesty. journald is a *window*, not a ledger, and its
+        #     retention can collapse to hours during a log wedge, so a
+        #     rescanned total would drop when the journal vacuumed —
+        #     which PromQL reads as a counter reset and turns into a
+        #     phantom increase.
+        #   - Cost. A --grep over the retained journal for this unit
+        #     can take minutes; this timer fires every two. Anchored to
+        #     a cursor, each run reads one interval.
         #
         # Both counters are unlabelled on purpose. The natural label
         # is the peer id, but those are per-connection and unbounded
-        # over time (six distinct peers in the two days #627 sampled),
-        # so labelling would grow the textfile series set without
+        # over time, so labelling would grow the series set without
         # limit for a question — "is this getting worse?" — that is
         # asked in aggregate anyway. The per-peer breakdown stays a
         # journal grep.
@@ -433,13 +386,9 @@ in
           | awk '/^-- cursor: /{ print substr($0, 12) }' || true)
 
         if [ -s ${relayCursorFile} ]; then
-          # awk rather than grep for the tally because one pass has
-          # to yield three things — two independent counts and the
-          # trailing cursor — and grep gives one. (Not for the reason
-          # it first looks like: `-o cat` does emit the container's
-          # trailing newline as a blank line after every entry, which
-          # doubles a `wc -l`, but a blank line matches neither
-          # pattern so `grep -c` would have been fine on that count.)
+          # awk rather than grep for the tally: one pass has to yield
+          # three things — two independent counts and the trailing
+          # cursor.
           delta=$(journalctl -u podman-valheim.service -o cat --show-cursor \
             --after-cursor="$(cat ${relayCursorFile})" \
             --grep=${lib.escapeShellArg relayJournalPattern} 2>/dev/null \
@@ -455,35 +404,30 @@ in
           stalls=$(( stalls + dstalls ))
           timeouts=$(( timeouts + dtimeouts ))
           # `--show-cursor` reports the position the scan *ended* at,
-          # not the last matching entry — verified on amos1: a run
-          # with an impossible --grep pattern still prints a cursor,
-          # byte-identical to the unit's tail. So the cursor advances
-          # to the tail every run, matches or not, and an idle server
-          # never re-scans a growing span.
+          # not the last matching entry (observed: a run with an
+          # impossible --grep pattern still prints the unit's tail
+          # cursor). So the cursor advances to the tail every run,
+          # matches or not, and an idle server never re-scans a
+          # growing span.
           #
           # The fallback covers the one case that prints nothing at
-          # all: a unit with no journal entries yet. Kept rather than
-          # relying on the above, since that behaviour is observed
-          # rather than documented, and it costs one already-taken
-          # variable.
+          # all: a unit with no journal entries yet. Kept because the
+          # behaviour above is observed rather than documented.
           [ -n "$dcursor" ] || dcursor="$tailcursor"
 
-          # Known limit, measured rather than assumed: a stored
-          # cursor that journald has already vacuumed past does not
-          # error. journalctl seeks to the *head* of what survives and
-          # re-emits it, so that one pass re-counts the whole retained
-          # window (verified on amos1 with a hand-rewound cursor: it
-          # returned the full 30/25 rather than 0/0). The counter
-          # steps up once and stays consistent after.
+          # Known limit: a stored cursor that journald has already
+          # vacuumed past does not error. journalctl seeks to the
+          # *head* of what survives and re-emits it, so that one pass
+          # re-counts the whole retained window; the counter steps up
+          # once and stays consistent after.
           #
           # Deliberately not guarded. The cursor is dragged to the
           # journal tail every two minutes, so falling behind
           # retention needs this unit absent for longer than the
-          # journal keeps — which is not the #590 wedge (the timer
-          # keeps advancing the cursor right through it) but a host
-          # down or the unit stopped for days. Against a counter read
-          # as a trend, a one-off step of at most one retention
-          # window is not worth machinery to detect.
+          # journal keeps (host down or the unit stopped for days).
+          # Against a counter read as a trend, a one-off step of at
+          # most one retention window is not worth machinery to
+          # detect.
         else
           # First run, or state lost. Seed at the tail and start
           # counting from now rather than backfilling the journal:
@@ -506,9 +450,8 @@ in
         # `if` rather than `[ -n … ] && …`: the script runs under the
         # `set -e` NixOS injects into `script =`, and a bare `&&` list
         # whose left side is false returns non-zero, which would kill
-        # the unit on the perfectly ordinary "unit has no journal
-        # entries yet" path. Same class as the #640 fix in
-        # valheim-player-notify below.
+        # the unit on the ordinary "unit has no journal entries yet"
+        # path.
         if [ -n "$dcursor" ]; then
           ctmp=$(mktemp -p ${metricsStateDir} .journal-cursor.XXXXXX)
           printf '%s\n' "$dcursor" > "$ctmp"

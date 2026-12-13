@@ -7,18 +7,12 @@
 # can't import because they wouldn't score above the on-disk file.
 #
 # Container only (no nixpkgs module). Stateless — no /var/lib state,
-# no preservation entry, no recovery task. Config.yaml is rendered in
-# `podman-decluttarr.service`'s own preStart, which reads the
-# sonarr/radarr/sabnzbd API keys with the readers those apps publish in
-# `myRuntimeCredentials.readers` (the scripts homepage's widgets use),
-# so we don't have to mint and rotate a separate sops secret for keys
-# the arrs already manage themselves. Only the reader scripts are
-# shared: decluttarr keeps its own render-on-every-start, fail-on-
-# missing-key policy rather than the tolerant `consumers` oneshot (see
-# the preStart below).
-#
-# Sonarr/Radarr/Sabnzbd are reached from inside the podman bridge at
-# the container-side URL each publishes in `myServiceEndpoints`.
+# no preservation entry, no recovery task. config.yaml is rendered in
+# `podman-decluttarr.service`'s own preStart from the API keys the arrs
+# already manage (via `myRuntimeCredentials.readers`), so there is no
+# separate sops secret to mint and rotate. Sonarr/Radarr/Sabnzbd are
+# reached at the container-side URL each publishes in
+# `myServiceEndpoints`.
 _: {
   flake.modules.nixos.decluttarr =
     {
@@ -124,20 +118,12 @@ _: {
 
       myObservability.monitoredSystemdUnits = [ "podman-decluttarr" ];
 
-      # Render config.yaml as part of podman-decluttarr's own start
-      # cycle rather than via a separate oneshot — a previous split
-      # design hit a race where /run/decluttarr got cleared between
-      # deploys (RuntimeDirectoryPreserve didn't survive activation)
-      # and podman would then statfs the missing bind-mount source
-      # and fail. Inlining the render means every container start
-      # re-reads the API keys; there's no window where the file is
-      # stale or absent.
+      # Render config.yaml in podman-decluttarr's own start, not a separate
+      # oneshot: a separate unit's /run/decluttarr can be cleared across
+      # activations (RuntimeDirectoryPreserve doesn't survive them), and
+      # podman then fails to statfs the missing bind-mount source.
+      # Rendering inline also re-reads the API keys on every start.
       systemd.services.podman-decluttarr = {
-        # Need the arrs to have actually written their config.xml /
-        # sabnzbd.ini before we read them. Same first-boot timing
-        # concern as homepage-credentials — handled with a retry
-        # loop in the script so a missing key blocks here rather
-        # than letting decluttarr boot with a broken config.
         after = upstreamUnits;
         wants = upstreamUnits;
         # Whatever the producers' reader scripts may use.
@@ -187,7 +173,7 @@ _: {
         '';
       };
 
-      # Not migrated to myContainerApp: decluttarr is stateless (no state
+      # Not on myContainerApp: decluttarr is stateless (no state
       # dirs, no user override), so myContainerApp's stateDirs/user plumbing
       # buys nothing — it keeps its own TZ instead.
       virtualisation.oci-containers.containers.decluttarr = {

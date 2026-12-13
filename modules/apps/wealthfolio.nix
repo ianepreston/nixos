@@ -1,6 +1,6 @@
-# Wealthfolio - personal investment and net-worth tracker (#835).
+# Wealthfolio - personal investment and net-worth tracker.
 #
-# Uses the native `services.wealthfolio` module (in nixpkgs since 26.11). The
+# Uses the native `services.wealthfolio` module. The
 # service uses DynamicUser; its StateDirectory's real storage is therefore
 # /var/lib/private/wealthfolio, not the public symlink under /var/lib.
 #
@@ -9,7 +9,7 @@
 # `secret_key` still protects encrypted broker credentials/API keys at rest and
 # signs the app's JWTs, so losing it makes those encrypted values unrecoverable.
 #
-# ## AI assistant (#982)
+# ## AI assistant
 #
 # The assistant talks to the fleet's llama-server router, configured in the UI
 # rather than here: the catalog has no OpenAI-compatible provider, so it is
@@ -61,16 +61,15 @@ _: {
         corsAllowOrigins = "https://${wealthfolioHost}";
       };
 
-      # DynamicUser + StateDirectory stores data at the private path.
       # dynamicUser makes the preservation entry match systemd's on-disk
       # owner (nobody:nogroup 0755) rather than resetting it to root 0700
-      # under the running service on every tmpfiles re-setup (#949).
+      # under the running service on every tmpfiles re-setup.
       myAppState.wealthfolio = {
         inherit stateDir;
         dynamicUser = true;
       };
 
-      # 3.9 keeps one database per profile under a UUID it generates on first
+      # Wealthfolio keeps one database per profile under a UUID it generates on first
       # start; WF_DB_PATH only names a legacy file to adopt, which never existed
       # here. Glob it so the quiesce follows whichever profile the host has.
       mySqliteQuiesce.apps.wealthfolio.databases = [ "${stateDir}/profiles/*/app.db" ];

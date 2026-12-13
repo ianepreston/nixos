@@ -1,94 +1,47 @@
 # omada-metrics - Omada controller device state into the textfile collector
 #
-# Closes the gap #586 names: the Omada controller had container liveness
-# (`podman-omada` is in the systemd unit-include regex in
-# ../system/victoriametrics.nix), UI reachability (a gatus probe, via
-# `myAuthentik.forwardAuthApps.omada`) and its application log in
-# VictoriaLogs — but not one metric about the switches and APs it
-# manages. #584 was a firmware upgrade failing nightly for four days
-# with nothing anywhere to notice.
+# Per-device metrics (connection state, firmware currency, PoE) for the
+# switches and APs the controller manages (#586). No `omada-exporter` exists
+# in nixpkgs, so this is the repo's usual timer-driven oneshot that writes a
+# `.prom` into node_exporter's textfileDir (see ./llm-metrics.nix).
 #
-# Shape follows ./llm-metrics.nix, with valheim/mylar3/sabnzbd as the
-# simpler precedents: a timer-driven oneshot that polls and writes a
-# `.prom` into node_exporter's textfileDir. There is no `omada-exporter`
-# in nixpkgs (checked 25.11 and unstable), and a poller is how this repo
-# already does the same job for four other apps.
-#
-# ## prod-only
-#
-# Imported through `prodOnlyApps` in ../profiles/server-apps.nix, not
-# `commonApps`, so it lands on amos1 and not hpp-1 — as does omada.nix
-# itself, which joined it there once hpp-1's controller had gone months
-# without adopting anything. There is one network and amos1 manages it,
-# so both the controller and this exporter have their subject only on
-# prod; the Open API client below also has to be minted by hand in each
-# controller's UI, and a second hand-provisioned credential to publish
-# an empty device list was never worth having.
+# In `prodOnlyApps` alongside ./omada.nix: there is one network, managed from
+# amos1, and the Open API client has to be minted by hand in the controller UI.
 #
 # ## Open API, not the session API or the embedded mongo
 #
-# Three ways in, all verified against the live controller on amos1
-# (6.3.0.44-openj9):
-#
-#   * The Open API (`/openapi/v1/...`, bearer token from
-#     `/openapi/authorize/token`) is what this uses. Versioned,
-#     documented, and the controller serves its own OpenAPI 3.0.1 spec
-#     at `/v3/api-docs` — 1894 paths, and the source for every field
-#     name and enum quoted below. Note that path answers *without*
-#     authentication, unlike `/openapi/*`; it discloses the API surface
-#     but no data. 8043 is reachable from loopback, the infra VLAN and
-#     the trusted LAN (see the firewall block in ./omada.nix — the LAN
-#     was added in #673 so the APs could fetch firmware); the iot VLAN
-#     and the internet-facing side are still out. So the surface is
-#     disclosed to hosts that already reach the login page, which is why
-#     it is noted rather than treated as a finding.
-#   * The embedded mongo on 127.0.0.1:27217 answers with no credentials
-#     at all and carries firmware currency (`modelfw`, keyed on the
-#     version a device is currently on). Rejected: it is a vendor-
-#     private schema a controller bump can rename silently, and it has
-#     no usable liveness field — `device.last_seen` read 19 hours stale
-#     on both switches while both were up, so it records adoption, not
-#     a heartbeat.
-#   * The UI's own session API needs the controller's local admin
-#     password in sops, which the Open API's scoped Viewer client
-#     avoids.
+#   * Open API (`/openapi/v1/...`, token from `/openapi/authorize/token`):
+#     versioned and documented; the controller serves its own OpenAPI spec at
+#     `/v3/api-docs`, the source for every field name and enum used here.
+#     That spec path answers unauthenticated (API surface only, no data) to
+#     anything that reaches 8043 — see the firewall block in ./omada.nix.
+#   * Don't use the embedded mongo (127.0.0.1:27217, no credentials): its
+#     schema is vendor-private and can change silently on a bump, and
+#     `device.last_seen` records adoption, not a heartbeat.
+#   * Don't use the UI session API: it needs the local admin password in sops;
+#     the Open API Viewer client is scoped read-only.
 #
 # ## Credentials
 #
-# `client_id` / `client_secret` are minted by the controller, not by us,
-# so `task secrets:secret` (which generates random hex) is the wrong
-# tool — they are pasted in via `task secrets:edit:amos1` under
-# `omada.openapi_client_id` / `omada.openapi_client_secret`. Create the
-# client in the UI under Global View -> Settings -> Platform
-# Integration -> Open API, in Client Credentials mode with the Viewer
-# role.
+# `client_id` / `client_secret` are minted by the controller, so add them with
+# `task secrets:edit:amos1` (not `task secrets:secret`, which generates random
+# hex) under `omada.openapi_client_id` / `omada.openapi_client_secret`. Create
+# the client under Global View -> Settings -> Platform Integration -> Open
+# API, Client Credentials mode, Viewer role. Viewer can't read
+# `/grid/devices/upgradeable` (-1007); per-device `latest-firmware-info`
+# carries the same signal.
 #
-# Viewer is enough for everything read here, but not for everything:
-# `/grid/devices/upgradeable` answers -1007 "does not have permissions"
-# under it. That endpoint is not needed — per-device
-# `latest-firmware-info` carries the same signal and Viewer can read it.
+# Secrets are read off disk each run rather than via a `sops.templates` env
+# file, so rotation needs no restart. A token is fetched every run and never
+# cached; the controller neither rate-limits nor invalidates earlier tokens at
+# this cadence, which keeps the exporter stateless.
 #
-# Both secrets are read straight off disk by the oneshot rather than
-# through an `sops.templates` env file: there is no unit to restart on
-# rotation, because the next timer firing picks up the new value on its
-# own. Same reasoning as the api-key handling in ./llm-metrics.nix.
+# ## Failed upgrades are log-derived
 #
-# Tokens are fetched fresh on every run and never cached. Verified
-# affordable rather than assumed: 25 back-to-back token requests all
-# returned errorCode 0, and the first token was still valid after the
-# other 24 were issued, so the controller neither rate-limits nor
-# invalidates on re-issue at this cadence. That keeps the exporter
-# stateless — no token file, no expiry bookkeeping, no 401-retry path.
-#
-# ## What is deliberately not derived from a metric
-#
-# A *failed* firmware upgrade stays a log-derived alert
-# (`OmadaFirmwareUpgradeFailed` in ../system/log-alerts.nix, #610).
-# Nothing in the Open API reports a failed attempt — a device that
-# failed to upgrade simply reads as still upgradeable — so the two
-# detectors are complementary: the log rule catches the attempt as it
-# fails, `OmadaFirmwareUpgradeAvailable` catches the state it leaves
-# behind.
+# The Open API doesn't report a failed attempt (the device just still reads
+# upgradeable), so `OmadaFirmwareUpgradeFailed` (log alert in ./omada.nix)
+# catches the failure and `OmadaFirmwareUpgradeAvailable` here the state it
+# leaves behind.
 _: {
   flake.modules.nixos.omada-metrics =
     {
@@ -103,11 +56,9 @@ _: {
       textfileDir = config.myObservability.nodeExporterTextfileDirectory;
 
       hasController = config.myServiceEndpoints ? omada;
-      # The empty fallback keeps the assertion below responsible for the
-      # diagnostic when this module is imported without its producer. The
-      # service remains unconditional, as it was before this contract, so
-      # endpoint presence is not used while the module system is finding its
-      # configuration fixpoint.
+      # The empty fallback lets the assertion below report a missing
+      # producer. The service stays unconditional so endpoint presence is
+      # not consulted while the module system computes its fixpoint.
       controller =
         config.myServiceEndpoints.omada or {
           url = "";
@@ -124,9 +75,6 @@ _: {
     {
       assertions = [
         {
-          # This module is only meaningful next to the controller it polls.
-          # The public endpoint contract is the guard instead of an
-          # implementation-specific read of the Omada container config.
           assertion = hasController;
           message = ''
             modules/apps/omada-metrics.nix requires

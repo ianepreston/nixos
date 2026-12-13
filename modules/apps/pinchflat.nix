@@ -5,7 +5,7 @@
 # the NAS expects — pinchflat drops Jellyfin-friendly NFOs alongside
 # the media, and Jellyfin reads them via the same NFS share.
 # auth/caddy/homepage wiring is generated from
-# `myAuthentik.forwardAuthApps.pinchflat` by modules/platform/authentik.nix
+# `myAuthentik.forwardAuthApps.pinchflat` by modules/apps/authentik.nix
 # (pinchflat ships no native OIDC — only BASIC_AUTH_* env vars — so we
 # gate it via forward-auth and skip the built-in basic auth entirely).
 #
@@ -58,20 +58,14 @@ _: {
 
       services.pinchflat = {
         enable = true;
-        # nixpkgs 26.11 marks upstream pinchflat (2025.9.26) insecure for
-        # CVEs in its dependencies and points at this maintained fork. It
-        # packages identically (bin/pinchflat + bin/migrate) and defaults to
-        # the same SQLite file under /var/lib/pinchflat/db, so the module,
-        # recovery and quiesce wiring below are unchanged. Its migrate step
-        # moves that DB forward on first start: rolling back means restoring
-        # the pre-switch backup, not just switching the package back.
+        # nixpkgs marks upstream pinchflat insecure for CVEs in its
+        # dependencies and points at this maintained fork, which packages
+        # identically. Its migrations move the DB forward, so going back to
+        # upstream means restoring a backup, not just swapping the package.
         package = pkgs.pinchflat-ngx;
         inherit port;
-        # NFS UID alignment: pinchflat writes media + NFOs to the
-        # Synology share at /mnt/content/youtube. user/group creation
-        # in the module is gated behind cfg.user == "pinchflat", so
-        # overriding to the shared server-${env} user cleanly skips
-        # the module's user block.
+        # The module only creates its own user when cfg.user ==
+        # "pinchflat", so overriding to server-${env} skips that block.
         user = hostSpec.serverUser;
         group = hostSpec.serverGroup;
         mediaDir = "/mnt/content/youtube";

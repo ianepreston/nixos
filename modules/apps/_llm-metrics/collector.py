@@ -25,9 +25,8 @@ STATE_FILE = os.path.join(os.environ["STATE_DIRECTORY"], "state.json")
 # keeps the child up until r + idle; the other collector
 # paused less than idle before r, so with a window over
 # 2 x idle its own check falls after the child has already
-# slept. With a 1 x idle window the two alternated forever
-# once their pauses were more than WAKE_MARGIN apart
-# (observed on terra while validating #1010).
+# slept. A 1 x idle window lets the two alternate forever
+# once their pauses are more than WAKE_MARGIN apart.
 WAKE_MARGIN = 90
 
 # Long enough to ride out a busy child answering a metrics
@@ -107,9 +106,8 @@ BASALT_GAUGES = {
 
 
 def read_api_key():
-    # Every read needs the key: llama.cpp 1.0.0 put /v1/models
-    # behind --api-key as well (it was public through b9190;
-    # #1185). A missing key therefore publishes
+    # Every read needs the key: since llama.cpp 1.0.0
+    # /v1/models is behind --api-key too. A missing key publishes
     # llama_server_up 0 for every router, which shows up as
     # "all routers down" instead of passing silently.
     try:

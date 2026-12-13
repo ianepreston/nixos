@@ -1,65 +1,31 @@
 # Paperless-ngx - document management + OCR
-# Native services.paperless from nixpkgs (4 systemd units:
-# paperless-{scheduler,task-queue,consumer,web}; the module also wires
-# a private redis instance on a unix socket via
-# services.redis.servers.paperless). OIDC against authentik gated to
-# the Home group; speaks OIDC via django-allauth with the
-# openid_connect provider, so PAPERLESS_SOCIALACCOUNT_PROVIDERS is a
-# single-line JSON blob with the client credentials and discovery URL
-# (constructed inline so secrets never leave sops). The blueprint
-# pins the redirect URI to /accounts/oidc/authentik/login/callback/.
-# The blob is single-quoted: systemd's EnvironmentFile parser strips
-# the outer quotes, but `paperless-manage` sources the same file in
-# bash (as the paperless user, hence the template's owner below),
-# where an unquoted value loses its inner double quotes and Django
-# dies on json.loads at import time.
 #
-# Postgres uses the existing `paperless_ngx` role/db over TCP +
-# password (myPostgresApp helper). The upstream module's
-# `database.createLocally = true` path would force the role/db to
-# rename to `paperless`, so we point at the existing role over TCP
-# instead.
+# Native services.paperless (units paperless-{scheduler,task-queue,consumer,
+# web}, plus a private redis on a unix socket). OIDC against authentik, Home
+# group, via django-allauth's openid_connect provider:
+# PAPERLESS_SOCIALACCOUNT_PROVIDERS is a single-line JSON blob built from sops
+# placeholders. The blob must stay single-quoted: systemd's EnvironmentFile
+# parser strips the quotes, but `paperless-manage` sources the same file in
+# bash (as the paperless user, hence the template owner below), where an
+# unquoted value loses its inner double quotes and Django dies on json.loads.
 #
-# Secret-key handling: all four units take PAPERLESS_SECRET_KEY from
-# the sops env file. The upstream module's paperless-secret-key.service
-# only generates a key when the env file doesn't supply one; because
-# ours does, it just creates the empty shim file the units'
-# EnvironmentFile list expects (ours is listed second, so it wins).
-# That shim unit reads the sops env file too, and needs its own
-# ordering edge against sops — see the systemd.services block below.
+# Secret key: all four units take PAPERLESS_SECRET_KEY from the sops env
+# file, so the upstream paperless-secret-key.service only creates the empty
+# shim file the units' EnvironmentFile list expects. It needs its own sops
+# ordering edge; see the systemd.services block below.
 #
-# Version currency: nixos-26.05 pins 2.20.15, the tail of the old
-# major, while upstream is on 3.x. Per docs/agents/app-packaging.md ("wire a per-package
-# overlay rather than flipping the whole flake to unstable") the
-# package comes from nixpkgs-unstable. The 2.x -> 3.x module changed
-# in lockstep with the package (Whoosh → Tantivy index with its own
-# tmpfiles dir and a `reindex --if-needed` migration, the secret-key
-# service above, `passthru.dependencies` instead of
-# `propagatedBuildInputs` for the web unit's PYTHONPATH), so the
-# stable module cannot drive a 3.x package — disabledModules swaps in
-# the unstable module to match. Both track the flake's
-# nixpkgs-unstable input, which the flake-update workflow bumps.
+# Package and module come from nixpkgs-unstable (per-package overlay, see
+# docs/agents/app-packaging.md): the 3.x package needs the 3.x module, so
+# disabledModules swaps the stable module out.
 #
-# Upgrade notes (2.20.15 → 3.x, #526): the scheduler preStart runs
-# `migrate` then `document_index reindex --if-needed`, which converts
-# the Whoosh index to Tantivy in place. One-way — take a restic
-# snapshot first.
-#
-# Closure cost: 3.x hard-wires the AI subsystem's deps (llama-index +
-# sentence-transformers + a CPU torch) into the package with no
-# nixpkgs opt-out, taking it from 2.8 GB to 5.1 GB even with
-# PAPERLESS_AI_ENABLED off. Both halves of that subsystem are now paid
-# for: chat and classification run against terra's llama-server
-# (#527), and embeddings run in-process on the bundled CPU torch
-# (#557) — see the AI block in `settings` below.
-#
-# The embedding half puts a vector store on disk at
-# `<dataDir>/llm_index/llmindex.db` (SQLite + sqlite-vec, WAL) and a
-# downloaded model cache at `<dataDir>/hf_cache`. Both land inside the
-# preserved stateDir, so impermanence is handled. Backups treat the two
-# differently — the index is excluded and re-embedded, the model cache is
-# kept — and the nightly index task moves out of the backup window; see
-# the restic exclude and PAPERLESS_LLM_INDEX_TASK_CRON below (#558).
+# The 3.x package hard-wires the AI subsystem's deps (llama-index,
+# sentence-transformers, CPU torch) with no opt-out (~5 GB closure). Both
+# halves are used: chat/classification against terra's llama-server, and
+# in-process embeddings; see the AI block in `settings`. The embedding vector
+# store (`<dataDir>/llm_index`, SQLite + sqlite-vec) and model cache
+# (`<dataDir>/hf_cache`) live in the preserved stateDir; backups exclude the
+# index but keep the cache — see the restic exclude and
+# PAPERLESS_LLM_INDEX_TASK_CRON below.
 { inputs, hostSpecs, ... }:
 {
   flake.modules.nixos.paperless-ngx =
@@ -71,9 +37,6 @@
       ...
     }:
     let
-      # Pin just the paperless package (and, via disabledModules below,
-      # its NixOS module) to unstable; the rest of the system stays on
-      # stable.
       pkgsUnstable = import inputs.nixpkgs-unstable {
         inherit (pkgs.stdenv.hostPlatform) system;
         inherit (pkgs) config;
@@ -91,30 +54,21 @@
         "paperless-web.service"
       ];
 
-      # Post-consume hook (#986): when a document's text came from
-      # tesseract and reads poorly (handwriting, phone photos), append a
-      # transcription from a vision model. The logic and its calibration
-      # are in _paperless-ngx/vision-ocr.py.
+      # Post-consume hook (#986): when tesseract's text reads poorly
+      # (handwriting, phone photos), append a vision-model transcription.
+      # Logic and calibration are in _paperless-ngx/vision-ocr.py.
       #
-      # It runs as `paperless-ngx shell -c`, inside Django, rather than
-      # PATCHing content through the REST API: that would need an API
-      # token, a user to own it, and a secret to hold it, all for a script
-      # that already runs as the paperless user. The script then does what
-      # the API's update view does: save, document_updated, reindex.
+      # Runs inside Django via `paperless-ngx shell -c` rather than PATCHing
+      # through the REST API, which would need an API token, a user and a
+      # secret for a script that already runs as the paperless user.
       #
-      # amos1's `vision`, from both servers. It's always on, unlike terra.
-      # On the two calibration documents its Qwen3-VL-4B read the
-      # handwriting at least as well as terra's 8B. It goes through
-      # amos1's HTTPS route rather than loopback so hpp-1 can use the same
-      # URL. A /v1/* request carrying an Authorization header takes the
-      # route's forward-auth bypass, and Caddy passes the header through
-      # untouched (modules/apps/authentik.nix). So the hook's own
-      # PAPERLESS_AI_LLM_API_KEY must be the `llama-cpp/api_key` that
-      # amos1's llama-server enforces, which it is. There is no cross-host
-      # endpoint contract (`myServiceEndpoints` is host-local), so the URL
-      # is built from amos1's hostSpec plus llm.nix's `llm.` route name.
-      # Consumption is rare and not latency-bound, so a cold model load on
-      # the first page is fine.
+      # Uses amos1's always-on `vision` alias from both servers, through
+      # amos1's HTTPS route so hpp-1 can use the same URL. A /v1/* request
+      # with an Authorization header bypasses forward-auth
+      # (modules/apps/authentik.nix), so PAPERLESS_AI_LLM_API_KEY must be the
+      # `llama-cpp/api_key` amos1's llama-server enforces. `myServiceEndpoints`
+      # is host-local, so the URL is built from amos1's hostSpec plus
+      # llm.nix's `llm.` route name.
       #
       # The package is `config.services.paperless.package`, not
       # `paperlessPackage`: the upstream module's `apply` re-overrides
@@ -145,12 +99,11 @@
         # counts users and documents, so a missing schema fails it; so does
         # the data-dir ownership check (see myAppState below) keeping the web
         # unit down. /api/status/ would also cover redis and celery, but it
-        # needs a token.
-        # Paperless accepts localhost in Django’s allowed hosts.
+        # needs a token. `localhost` is in Django's allowed hosts.
         health.url = "http://localhost:${toString port}/accounts/login/";
       };
 
-      # The 3.x package needs the 3.x module (see the header comment).
+      # The 3.x package needs the 3.x module (see the header).
       disabledModules = [ "services/misc/paperless.nix" ];
       imports = [ "${inputs.nixpkgs-unstable}/nixos/modules/services/misc/paperless.nix" ];
 
@@ -162,12 +115,9 @@
         # from extraEnvLines below), which already carries them.
         secrets."paperless-ngx/secret_key".sopsFile = hostSpec.sopsFile;
 
-        # llama-server's bearer token, for PAPERLESS_AI_LLM_API_KEY below.
-        # llm.yaml rather than the host file because it is the fleet-wide
-        # key `myLlamaCpp` enforces wherever it runs (see
-        # modules/system/llama-cpp.nix). Both servers already declare this
-        # same secret through modules/apps/llm-caddy-auth.nix; the
-        # definitions are identical, so the module system merges them.
+        # llama-server's fleet-wide bearer token (llm.yaml, see
+        # modules/system/llama-cpp.nix). Also declared identically by
+        # modules/apps/llm-caddy-auth.nix; the module system merges them.
         secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
 
         # `paperless-manage` runs `runuser --user=paperless` and then
@@ -208,9 +158,9 @@
         address = "127.0.0.1";
         environmentFile = config.sops.templates."paperless-ngx.env".path;
         settings = {
-          # Reuse the existing paperless_ngx role/db — the module's
-          # `database.createLocally` path would rename them to
-          # `paperless`, which would mean a destructive SQL migration.
+          # Don't switch to the module's `database.createLocally`: it
+          # forces the role/db name `paperless`, a destructive migration
+          # from the existing `paperless_ngx`.
           PAPERLESS_DBENGINE = "postgresql";
           PAPERLESS_DBHOST = "127.0.0.1";
           PAPERLESS_DBPORT = "5432";
@@ -226,7 +176,7 @@
             "https"
           ];
 
-          # OIDC via django-allauth — same wiring as the container.
+          # OIDC via django-allauth.
           PAPERLESS_ENABLE_ALLAUTH = true;
           PAPERLESS_APPS = "allauth.socialaccount.providers.openid_connect";
           PAPERLESS_SOCIAL_AUTO_SIGNUP = true;
@@ -234,12 +184,9 @@
           PAPERLESS_LOGOUT_REDIRECT_URL = "https://${authentikHost}/application/o/paperless-ngx/end-session/";
 
           # AI-assisted classification (#527): correspondent / type /
-          # tags / title suggestions from terra's `text` (Basalt, #1232). The
-          # subsystem is text-only — the classifier reads `doc.content`,
-          # which paperless has already produced with tesseract/ocrmypdf
-          # — so nothing here wants terra's `vision` alias. Handwriting
-          # that tesseract can't read reaches `doc.content` through the
-          # post-consume hook instead (`visionOcr` above, #986).
+          # tags / title suggestions from terra's `text` (Basalt). Text-only:
+          # the classifier reads `doc.content`; handwriting reaches that via
+          # the post-consume hook (`visionOcr` above).
           #
           # Suggestions are pull-only: the document detail page's
           # suggestions call, or an AI workflow action (a DB object
@@ -262,24 +209,19 @@
           # to the tool's schema with its built-in grammar.
           PAPERLESS_AI_LLM_BACKEND = "openai-like";
 
-          # terra's server directly over the LAN, not the
-          # llm-terra HTTPS route: every call goes through
-          # `PinnedHostHTTPTransport`, which resolves the endpoint once
-          # and pins the address, so this has to be the name that
-          # resolves to terra's LAN IP from a server (a tailnet name
-          # would not). terra's firewall already allows both servers.
-          # amos1 serves a `text` alias of its own on :8091, but terra's
-          # 5080 carries the better model, so both servers point here.
-          # Paperless's SSRF guard
-          # (PAPERLESS_AI_LLM_ALLOW_INTERNAL_ENDPOINTS) already defaults
-          # to allowing private addresses, so a private endpoint needs no
-          # opt-in.
+          # terra's server directly over the LAN, not the llm-terra HTTPS
+          # route: `PinnedHostHTTPTransport` resolves the endpoint once and
+          # pins the address, so this must be a name that resolves to
+          # terra's LAN IP from a server (a tailnet name would not). terra's
+          # firewall allows both servers. Both servers use terra rather than
+          # amos1's own `text` alias because terra's RTX 5080 runs the
+          # better model. Paperless's SSRF guard
+          # (PAPERLESS_AI_LLM_ALLOW_INTERNAL_ENDPOINTS) allows private
+          # addresses by default.
           PAPERLESS_AI_LLM_ENDPOINT = "http://terra.ipreston.net:8080/v1";
 
-          # The role alias, verbatim — not the model's name. That is the
-          # whole point of the aliases (`myBasalt.models` on terra):
-          # swapping the model underneath stays a change to
-          # modules/hosts/terra.nix.
+          # The role alias, not the model name (`myBasalt.models` on terra),
+          # so swapping models stays a change to modules/hosts/terra.nix.
           PAPERLESS_AI_LLM_MODEL = "text";
 
           # Default is 8192; terra's `text` serves 131072. Safe to match
@@ -305,18 +247,13 @@
           # on every request.
           PAPERLESS_AI_LLM_EMBEDDING_BACKEND = "huggingface";
 
-          # Upstream's own default, pinned explicitly. The store is a
-          # `vec0` virtual table whose vectors are fixed at the model's
-          # dimension, so a changed default on some future package bump
-          # would invalidate every embedding already written; naming the
-          # model makes that a diff rather than a surprise.
+          # Upstream's default, pinned: the `vec0` store's vectors are fixed
+          # at the model's dimension, so an upstream default change would
+          # invalidate every stored embedding.
           #
-          # It runs on the CPU: the torch in the paperless closure is
-          # nixpkgs' default `cudaSupport = false` build, and MiniLM at
-          # document-ingest rates does not need a GPU — making it one
-          # would mean overriding paperless's whole python set to
-          # torchWithCuda and then competing with Jellyfin transcodes for
-          # amos1's 3070. Measure before revisiting.
+          # Runs on CPU (nixpkgs' default torch); MiniLM at ingest rates
+          # doesn't need a GPU, and CUDA would mean overriding paperless's
+          # python set and competing with Jellyfin for amos1's GPU.
           #
           # First use downloads ~90 MB into the dataDir's `hf_cache`,
           # so a cold rebuild needs the network before suggestions work.
@@ -330,87 +267,53 @@
           # the module sets PAPERLESS_TIME_ZONE from the system zone, and
           # celery beat reads these crons in it.
           #
-          # The name oversells the task — `llmindex_index` defaults
-          # `rebuild=False` and re-embeds only documents whose `modified`
-          # differs from the store's, so a quiet night costs a postgres scan
-          # and nothing else. What makes the slot matter is the restic exclude
-          # below: with the index dropped from snapshots, this task is the
-          # only *unattended* thing that recreates it (chat has no trigger of
-          # its own, and the suggestions path fires only when someone opens a
-          # document). So the run that counts is the full re-embed on the
-          # first night after a restore — exactly the one that must not land
-          # on top of the backups.
+          # Normally incremental (re-embeds only changed documents). The slot
+          # matters because, with the index excluded from backups, this task
+          # is the only unattended thing that recreates it after a restore.
           #
-          # Not "disable" (which upstream accepts): that would leave the index
-          # unrecoverable without a human, and would also stop the
-          # bloat-gated vec0 compaction that reclaims deleted rows.
+          # Don't set "disable": the index would then need a human to rebuild
+          # it, and the vec0 compaction that reclaims deleted rows would stop.
           PAPERLESS_LLM_INDEX_TASK_CRON = "10 7 * * *";
 
-          # Not a paperless setting: `services.paperless.settings` is a
-          # freeform env-var set (the module puts NLTK_DATA and
-          # GRANIAN_* through the same attrset), and it is the only
-          # surface that reaches both the systemd units and the
-          # `paperless-manage` wrapper. huggingface_hub reads
-          # `$HF_HOME/token` before every hub request; unset, that is
-          # `$HOME/.cache/huggingface/token`, and `paperless-manage`
-          # re-sudos with `-E`, so a root invocation of
-          # `paperless-manage document_llmindex rebuild` keeps
-          # HOME=/root and dies with EACCES on /root/.cache before it
-          # indexes anything. Pointing HF_HOME at the dataDir fixes the
-          # operator path and keeps every huggingface artefact in the
-          # one re-downloadable directory.
+          # Not a paperless setting: `settings` is a freeform env set and
+          # the only surface reaching both the units and `paperless-manage`.
+          # That wrapper re-sudos with `-E`, so a root invocation keeps
+          # HOME=/root and huggingface_hub dies with EACCES reading
+          # `$HOME/.cache/huggingface/token`. HF_HOME in the dataDir avoids
+          # that and keeps all huggingface artefacts in one place.
           HF_HOME = "${dataDir}/hf_cache";
         };
       };
 
-      # The embedding model runs through oneDNN, which JITs its kernels
-      # at first use, so the upstream module's
-      # `MemoryDenyWriteExecute = true` turns every forward pass into
-      # `RuntimeError: could not create a primitive`. Only these two
-      # units embed: the worker owns `update_document_in_llm_index` and
-      # the nightly `llmindex_index`, and the web process embeds the
-      # query for suggestions and chat. The scheduler (beat, plus a
-      # Tantivy reindex in preStart) and the consumer (which hands the
-      # embedding off to the worker) never load torch, so they keep the
-      # protection. Nothing but MDWE is relaxed.
+      # The embedding model runs through oneDNN, which JITs kernels, so
+      # upstream's `MemoryDenyWriteExecute = true` makes every forward pass
+      # fail with `could not create a primitive`. Only the worker and web
+      # units embed; the scheduler and consumer never load torch and keep
+      # MDWE.
       systemd.services = {
         paperless-task-queue.serviceConfig.MemoryDenyWriteExecute = lib.mkForce false;
         paperless-web.serviceConfig.MemoryDenyWriteExecute = lib.mkForce false;
 
-        # The celery worker is where consume_file, and so the post-consume
-        # script, runs. Set here rather than in `services.paperless.settings`:
-        # the wrapper reads `services.paperless.package`, whose `apply`
-        # reads `settings` (tesseract languages), so putting it there
-        # recurses.
+        # The celery worker runs consume_file and so the post-consume
+        # script. Not in `services.paperless.settings`: the wrapper reads
+        # `services.paperless.package`, whose `apply` reads `settings`, so
+        # that would recurse.
         paperless-task-queue.environment.PAPERLESS_POST_CONSUME_SCRIPT = lib.getExe visionOcr;
 
-        # paperless-secret-key.service reads the same sops-rendered env
-        # file as the four units above, but it is neither a postgres
-        # consumer nor an OIDC consumer, so it is deliberately absent
-        # from `paperlessUnits` and gets no ordering from
-        # myPostgresApp/myAuthentik. Those two aggregators are what
-        # thread `After=sops-install-secrets.service` onto the four —
-        # the postgres helper (paperless-ngx-db-password.service) is
-        # After=sops and Before=+WantedBy= its consumerService list —
-        # so without this the shim unit races sops at boot. It has no
-        # `-` prefix on its EnvironmentFile, and all four units carry
-        # `Requires=` on it, so losing that race takes the whole app
-        # down until someone restarts it by hand — a `Type=oneshot` +
-        # `RemainAfterExit=true` failure retries nothing (#580).
-        # Declared here rather than by widening `paperlessUnits`, so the
-        # edge is stated where it applies instead of arriving as a side
-        # effect of the DB wiring.
+        # paperless-secret-key.service reads the sops env file but isn't in
+        # `paperlessUnits`, so myPostgresApp/myAuthentik don't order it
+        # after sops. Its EnvironmentFile has no `-` prefix and all four
+        # units `Requires=` it, so losing the boot race to sops takes the
+        # whole app down; a failed oneshot with RemainAfterExit never
+        # retries (#580).
         paperless-secret-key = {
           after = [ "sops-install-secrets.service" ];
           wants = [ "sops-install-secrets.service" ];
         };
       };
 
-      # Preservation defaults the bind-mount root to root:root mode
-      # 0755, but paperless runs its data-dir writability check at
-      # startup (django framework check) and fails if the top-level
-      # dir isn't owned by the paperless user — subdirs being owned
-      # correctly isn't enough. Match the service user/group.
+      # Paperless's startup check fails unless the top-level data dir is
+      # owned by the paperless user; preservation defaults it to root.
       myAppState.paperless-ngx = {
         stateDir = dataDir;
         user = "paperless";
@@ -418,8 +321,7 @@
       };
 
       # Not preserved; see myAppStateAudit in modules/system/app-state.nix.
-      # profiles/server.nix calls the celery broker ephemeral, but nobody
-      # has decided that losing queued tasks on reboot is fine.
+      # Whether losing queued celery tasks on reboot is fine is undecided.
       myAppStateAudit.exemptions.paperless-redis = {
         unit = "redis-paperless.service";
         directories = [ "/var/lib/redis-paperless" ];
@@ -428,41 +330,24 @@
       };
 
       services = {
-        # The vector store is a live, unquiesced SQLite file that restic would
-        # otherwise snapshot mid-write. Nothing in it is authored — every vector
-        # is derived from postgres — so dropping it and letting paperless
-        # re-embed is cheaper than teaching mySqliteQuiesce to coexist with
-        # myPostgresApp for one app's derived cache.
+        # The vector store is a live SQLite file derived entirely from
+        # postgres, so it is excluded and re-embedded after a restore.
         #
-        # Excluding is load-bearing, not just a saving. `llm_index_exists()` is
-        # only "does `document_chunks` appear in sqlite_master", and there is no
-        # integrity check or corruption handler anywhere in `paperless_ai/`, so a
-        # torn-but-openable file would report "index exists" forever: the nightly
-        # would keep taking its incremental branch, suggestions would silently
-        # drop to non-RAG (the classifier swallows the retrieval exception) and
-        # chat would break with no fallback. An absent index is the only damaged
-        # state paperless can actually detect.
+        # Don't drop this exclude: paperless only checks that the index
+        # table exists, so a torn-but-openable snapshot would read as valid
+        # forever (suggestions silently lose RAG, chat breaks). An absent
+        # index is the only damaged state it detects. `recovery:app` restores
+        # with `restic restore --delete`, which removes the index;
+        # `recovery:test:full` asserts that.
         #
-        # Restoring clears it rather than leaving it stale: `recovery:app
-        # APP=paperless-ngx` goes through `_restore-pg`, whose `restic restore
-        # --delete` removes target files that the snapshot does not contain.
-        # `recovery:test:full` asserts this with a sentinel in llm_index/.
+        # `hf_cache` (~90 MB, immutable) stays in the backup so the re-embed
+        # doesn't depend on huggingface.co during disaster recovery.
         #
-        # `hf_cache` deliberately stays *in* the backup despite being equally
-        # re-downloadable — `--delete` would wipe it too, and the re-embed this
-        # exclude depends on cannot start until all-MiniLM-L6-v2 comes back from
-        # huggingface.co. ~90 MB of immutable files that dedupe across every
-        # snapshot is a cheap way to keep a third-party host off the
-        # disaster-recovery path.
-        #
-        # Priced against a near-empty archive (single-digit documents on both
-        # servers as of #558). Revisit if a full re-embed stops being minutes.
+        # Revisit if a full re-embed stops taking minutes (#558).
         restic.backups.server.exclude = [ "${dataDir}/llm_index" ];
 
-        # Open a loopback TCP port on the upstream module's per-app redis
-        # so redis_exporter (in modules/system/victoriametrics.nix) can
-        # scrape it. Paperless itself keeps talking to the unix socket;
-        # this is metrics-only.
+        # Loopback TCP for redis_exporter (modules/system/victoriametrics.nix)
+        # only; paperless uses the unix socket.
         redis.servers.paperless = {
           port = 6382;
           bind = "127.0.0.1";

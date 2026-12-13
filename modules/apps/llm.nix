@@ -44,7 +44,7 @@
         inputs.self.modules.nixos.llm-metrics
       ];
 
-      # Per-model usage for this host's own router (#553). Loopback,
+      # Per-model usage for this host's own router. Loopback,
       # because the daemon is on this machine; the port is read from
       # `myLlamaCpp` for the same reason the caddy route below is.
       myLlmMetrics.endpoints.local = {

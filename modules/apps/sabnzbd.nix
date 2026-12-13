@@ -6,11 +6,8 @@
 # `myAuthentik.forwardAuthApps.sabnzbd` by modules/apps/authentik.nix.
 #
 # Sabnzbd refuses any HTTP request whose Host header doesn't match the
-# local hostname or an entry in `host_whitelist`. The home-operations
-# container baked an entrypoint that re-applied
-# SABNZBD__HOST_WHITELIST_ENTRIES to the .ini on every start; we get
-# the same effect by pinning host/host_whitelist via
-# `services.sabnzbd.settings` — the module's preStart merges these on
+# local hostname or an entry in `host_whitelist`, so host/host_whitelist
+# are pinned via `services.sabnzbd.settings` — the module's preStart merges these on
 # top of the existing on-disk ini (allowConfigWrite is true on
 # stateVersion < 26.05, so user-editable values like usenet provider
 # credentials are preserved). `host = 0.0.0.0` lets co-located
@@ -20,15 +17,12 @@
 # `host.containers.internal` is whitelisted alongside the public FQDN
 # for the same reason.
 #
-# Port is 18080, not the sabnzbd default 8080. It moved here because the
-# network controller retired in #714 held 8080 on amos1, and it stays
-# here now that 8080 is free: this port is mirrored into app state
-# nothing in this repo manages. The sonarr/radarr/lidarr/prowlarr
-# download-client rows and mylar3's `sab_host` are UI-authored, and
-# shelfmark persists its own copy of SABNZBD_URL next to the env var, so
-# returning to the default would mean a hand-edit in five apps on a live
-# host and buy nothing. One port for one app on every server is worth
-# more than reclaiming a default. In-repo consumers reach it through
+# Port is 18080, not the sabnzbd default 8080, and must stay put: it is
+# mirrored into app state nothing in this repo manages. The
+# sonarr/radarr/lidarr/prowlarr download-client rows and mylar3's
+# `sab_host` are UI-authored, and shelfmark persists its own copy of
+# SABNZBD_URL next to the env var, so changing it means a hand-edit in
+# five apps on every live host. In-repo consumers reach it through
 # `myServiceEndpoints.sabnzbd` rather than repeating the port.
 _: {
   flake.modules.nixos.sabnzbd =
@@ -81,9 +75,9 @@ _: {
       # already-clobbered os.environ). Inject python into the wrapper's PATH
       # directly. `--replace-fail` is a canary: if upstream stops emitting
       # `export PATH='`, the build fails loudly instead of silently dropping
-      # python again.
+      # python.
       scriptPython = pkgs.python3.withPackages (ps: [ ps.requests ]);
-      #
+
       # orjson is unpatched (ACE when serializing, deserialization cache
       # poisoning); the meteorjson fork replaces it in sabnzbd's python env.
       # See lib/orjsonMeteorjson.nix.
@@ -192,12 +186,11 @@ _: {
         package = sabnzbdPackage;
         user = sabnzbdUser;
         group = hostSpec.serverGroup;
-        # Opt out of the stateVersion < 26.05 default that points
-        # configFile at /var/lib/sabnzbd/sabnzbd.ini (deprecated). With
+        # Opt out of the deprecated stateVersion < 26.05 default that
+        # points configFile at /var/lib/sabnzbd/sabnzbd.ini. With
         # null + allowConfigWrite=true (also a stateVersion < 26.05
         # default), the module's preStart merges existing-ini ⊕ settings
-        # ⊕ secretFiles on each start — same behaviour as the old
-        # host_whitelist oneshot, minus the bespoke sed.
+        # ⊕ secretFiles on each start.
         configFile = null;
         settings = {
           misc = {
@@ -282,14 +275,7 @@ _: {
         ];
 
         services = {
-          # Publish two textfile-collector metrics for #276's alerts:
-          #   sabnzbd_incomplete_oldest_seconds — age of the oldest file
-          #     in the incomplete dir. >24h is a stalled download /
-          #     wedged post-processor / forgotten paused queue.
-          #   sabnzbd_incomplete_dir_bytes — total size of the incomplete
-          #     dir. Threshold rule in modules/system/victoriametrics.nix
-          #     covers the "shared with /persist, no dedicated mount" case
-          #     (issue's option (a/b), not (c)).
+          # Feeds SabnzbdIncompleteStale / SabnzbdIncompleteLarge above.
           # Atomic write via tempfile + rename so a crashed run never
           # leaves a partial `.prom` for node_exporter to scrape.
           sabnzbd-incomplete-metrics = {

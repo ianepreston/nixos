@@ -34,7 +34,7 @@ post() {
   # frozen non-empty roster blocks recovery; a frozen empty
   # one permits a container restart with players on. Bare,
   # not `--retry` — see the note on `notify` in
-  # joincode.nix. (#705)
+  # joincode.nix.
   if printf 'url = "%s"\n' "$webhook" |
     "$curl" -fsS --max-time 15 -K - \
       -X POST -H 'Content-Type: application/json' -d "$payload"; then
@@ -84,17 +84,11 @@ leave() {
 # output until 4 KiB accumulates. Events are a few dozen bytes
 # and arrive minutes to hours apart, so in the *live* pass that
 # buffer never fills and every notification is stranded — the
-# unit sits `active (running)`, journalctl keeps flushing into
-# it (verified: journalctl -f flushes per entry), and nothing is
-# ever posted. The replay pass hid it, because EOF flushes: the
-# roster rebuilt correctly, which is exactly why the unit looked
-# healthy while announcing nothing from 09-14 through 09-15.
-# `valheim-joincode-notify` dodges this with `sed -u`
-# — the same flag on the same tool. (It used
-# `grep --line-buffered` when this comment was written; #661
-# moved it to sed and this cross-reference went stale.) Cost
-# is nil — journalctl's --grep means sed only ever sees the
-# handful of matching lines, not the raw journal.
+# unit sits `active (running)` and nothing is ever posted. The
+# replay pass hides it, because EOF flushes: the roster rebuilds
+# correctly and the unit looks healthy. `valheim-joincode-notify`
+# uses `sed -u` for the same reason. Cost is nil — journalctl's
+# --grep means sed only ever sees the handful of matching lines.
 normalize() {
   "$sed" -u -nE \
     -e 's/.*Got character ZDOID from (.+) : (-?[0-9]+):[0-9]+[[:space:]]*$/J\t\2\t\1/p' \
@@ -136,22 +130,19 @@ pattern='Got character ZDOID from|Destroying abandoned non persistent zdo|\[Disc
 # the notification would be *lost*, so the boundary has to be
 # exact.)
 #
-# The `if !` is load-bearing, not style (#640). NixOS emits
-# this script with `set -e` in the generated wrapper — the
-# script's own `set -uo pipefail` deliberately omits `-e`,
-# which is moot — so combined with pipefail a non-zero
-# journalctl aborts the unit outright, before even the
-# "roster rebuilt" line below. journalctl exits 1 both for
-# "no entries matched" and for a real error, and *no entries
+# The `if !` is load-bearing, not style. NixOS emits this
+# script with `set -e` in the generated wrapper (the script's
+# own `set -uo pipefail` omitting `-e` does not undo that), so
+# combined with pipefail a non-zero journalctl aborts the unit
+# outright. With --grep, journalctl exits 1 both for "no
+# entries matched" and for a real error, and *no entries
 # matched is the normal state for the first ~60s of a boot*:
-# the container has not logged a session line yet. So this
-# raced the container on every boot and fail-looped both
-# notify units until it happened to win — 4 failed starts on
-# 2026-09-15, 10 on 09-14, each recovering ~2s after the
-# first matching line appeared. An empty backlog is a fine
-# starting state; the live follow below catches everything
-# after it. A genuine journalctl error stays visible because
-# stderr is still not suppressed.
+# the container has not logged a session line yet. Without the
+# guard the unit fail-loops on every boot until the first
+# matching line appears. An empty backlog is a fine starting
+# state; the live follow below catches everything after it. A
+# genuine journalctl error stays visible because stderr is not
+# suppressed.
 if ! "$journalctl" -u podman-valheim.service -b --lines=all -o cat \
   --show-cursor --grep="$pattern" | normalize | dispatch; then
   echo "no matching entries for this boot yet (or journalctl failed — check stderr above); starting from an empty roster"
@@ -160,9 +151,9 @@ fi
 echo "roster rebuilt from journal: $(online) player(s) online"
 
 # Only now is the roster an answer rather than a half-filled
-# file. valheim-metrics keys its gauge on this marker; see the
-# `playerRosterReady` note at the top of this file for why the
-# roster file's own existence is not enough.
+# file. valheim-metrics keys its gauge on this marker; see
+# `playerRosterReady` in paths.nix for why the roster file's
+# own existence is not enough.
 : >"$ready"
 
 quiet=0

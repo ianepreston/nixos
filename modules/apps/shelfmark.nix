@@ -10,7 +10,7 @@
 #
 # Admin rights come from authentik group membership rather than a
 # database role: `OIDC_ADMIN_GROUP = Infrastructure` promotes anyone in
-# that group (only ian) to shelfmark admin on each login, while the
+# that group to shelfmark admin on each login, while the
 # application's policy binding admits the whole Users group as
 # non-admins. Non-admins see only their own downloads and submit
 # requests for approval, which is the point of running it with real
@@ -151,11 +151,8 @@
           # plain HTTP, so the session cookie can be Secure-only.
           SESSION_COOKIE_SECURE = "true";
 
-          # Prowlarr is the indexer source and sabnzbd the usenet
-          # download client; the matching API keys arrive via the
-          # credentials env file below. Both sabnzbd categories already
-          # exist on the host and land under complete_dir, i.e. inside
-          # the /mnt/content/Downloads mount above — which is what makes
+          # Both sabnzbd categories land under complete_dir, i.e. inside
+          # the /mnt/content/Downloads mount above, which is what makes
           # the identical-path trick work end to end. The audiobook
           # category has to be named explicitly; left empty, audiobooks
           # would be filed under `books`.
@@ -184,9 +181,8 @@
           # `organize` keeps each release in its own folder with zero-padded
           # part numbers, which is also the one-folder-per-audiobook layout
           # bookorbit's scanner merges into a single book. Organize mode
-          # warns against ingest folders, and that is why ebooks stay on
-          # `rename` below; for audiobooks the per-book folder is the lesser
-          # evil.
+          # warns against ingest folders (see FILE_ORGANIZATION below); for
+          # audiobooks the per-book folder is the lesser evil.
           FILE_ORGANIZATION_AUDIOBOOK = "organize";
           # `{ (Year)}` and `{ - Part }{PartNumber}` are conditional blocks —
           # a brace block whose token resolves empty renders as nothing at
@@ -195,14 +191,12 @@
           # than `Title ()`.
           TEMPLATE_AUDIOBOOK_ORGANIZE = "{Author}/{Title}{ (Year)}/{Title}{ - Part }{PartNumber}";
 
-          # Ebooks stay on `rename`. Their destination is bookorbit's
-          # book-dock, and organize mode explicitly warns against ingest
-          # folders — bookorbit wants files to ingest, not a managed tree to
-          # walk. Pinned rather than left to the UI so it can't drift into
+          # Ebooks stay on `rename`: organize mode warns against ingest
+          # folders, and bookorbit wants files to ingest, not a managed tree
+          # to walk. Pinned rather than left to the UI so it can't drift into
           # organize and quietly break the hand-off.
           FILE_ORGANIZATION = "rename";
 
-          # Header shortcut to the library the downloads feed.
           AUDIOBOOK_LIBRARY_URL = "https://bookorbit.${hostSpec.serverDomain}";
         };
         environmentFiles = [
@@ -222,10 +216,8 @@
         '';
       };
 
-      # Prowlarr's and sabnzbd's self-generated API keys, rendered into
-      # /run/shelfmark-credentials/env at boot. The readers themselves
-      # are declared in prowlarr.nix / sabnzbd.nix next to the services
-      # that write the keys.
+      # The readers are declared in prowlarr.nix / sabnzbd.nix next to the
+      # services that write the keys.
       myRuntimeCredentials.consumers.shelfmark = {
         vars = [
           "PROWLARR_API_KEY"

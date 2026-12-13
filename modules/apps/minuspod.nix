@@ -1,7 +1,7 @@
 # MinusPod - podcast ad stripper (ttlequals0/MinusPod)
 # Subscribes to podcast feeds, transcribes each episode with Whisper,
 # has an LLM find the ad reads, cuts them with ffmpeg, and republishes a
-# re-cut RSS feed per show (#654). Container; there is no nixpkgs package
+# re-cut RSS feed per show. Container; there is no nixpkgs package
 # and faster-whisper isn't packaged either.
 #
 # Upstream: "intended for personal use only … only with podcasts you have
@@ -12,8 +12,7 @@
 # and amos1's 8 GB card is already fully allocated between llama-server
 # and Jellyfin's NVENC path (#517). `small` rather than the CPU image's
 # `tiny` default: sponsor names and promo codes are exactly what tiny
-# mangles, and wall-clock per episode on the host's cores is the number
-# #654 asks to measure before choosing a home for this.
+# mangles.
 #
 # LLM routing. The primary slot (`llm-a`, seeded from the OPENAI_* env
 # below) points at terra's llama-server `text` alias over its
@@ -66,8 +65,10 @@
 # login, so the UI sits behind authentik forward-auth, which is the only
 # login. It is single-tenant, and the binding is the Users group so every
 # user can subscribe to and listen to their own shows; the cost is that
-# each of them also gets the full settings UI. Accepted on purpose. The app password stays unset and MINUSPOD_REQUIRE_AUTH stays off:
-# with it on, all of /api/v1 returns 503 until a first password is set,
+# each of them also gets the full settings UI. Accepted on purpose.
+#
+# The app password stays unset and MINUSPOD_REQUIRE_AUTH stays off: with
+# it on, all of /api/v1 returns 503 until a first password is set,
 # which only loopback or a setup token can do, and a second login behind
 # authentik buys nothing while the host port binds 127.0.0.1 only. Serving
 # this without forward-auth in front would leave it fully open; set a

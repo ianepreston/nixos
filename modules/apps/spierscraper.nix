@@ -1,8 +1,7 @@
 # Spier & Mackay clearance scraper (https://github.com/ianepreston/spierscraper).
 # Container is a oneshot run on a nightly timer that scrapes the
 # clearance/odds-and-ends collections and posts Discord embeds for new
-# matches; previously ran as a kubernetes CronJob in the old homelab
-# repo. No web UI, so no caddy / authentik wiring.
+# matches. No web UI, so no caddy / authentik wiring.
 _: {
   flake.modules.nixos.spierscraper =
     {
@@ -83,7 +82,7 @@ _: {
           ];
           wants = [
             "network-online.target"
-            # S&M now sit behind Cloudflare, which 403s plain HTTP clients.
+            # S&M sit behind Cloudflare, which 403s plain HTTP clients.
             # The scraper primes its session (cookies + UA) through
             # FlareSolverr's headless browser; want it up first.
             "flaresolverr.service"

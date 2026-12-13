@@ -3,62 +3,44 @@
 # in this flake.
 #
 # Removing an app module stops rendering its blueprint, but blueprint
-# applies are upserts — they never delete. Every app that has ever been
-# retired or renamed therefore left its provider, application and policy
-# binding sitting in authentik's database, invisible to the flake and
-# un-managed by anything.
+# applies are upserts — they never delete — so a retired or renamed app
+# leaves its provider, application and policy binding in authentik's
+# database. Add its objects here (`state: absent`) when retiring an app.
 #
 # Mostly that is harmless clutter (a dead tile on the user's
-# applications page). It stops being harmless the moment a name gets
-# reclaimed: a leftover ProxyProvider is an OAuth2Provider subclass under
-# Django multi-table inheritance, so a new OIDC provider blueprint with
-# the same `name:` merges into the corpse instead of creating a clean
-# object, and authentik's proxy save logic then rewrites redirect_uris to
-# the outpost callbacks on every save. That is exactly how shelfmark's
-# first login failed with "missing, invalid, or mismatching redirection
-# URI" — see the migration-cleanup stanza at the top of
-# shelfmark-blueprints/shelfmark.yaml, and manyfold's in PR #428.
+# applications page). It stops being harmless when a name is reclaimed:
+# a leftover ProxyProvider is an OAuth2Provider subclass under Django
+# multi-table inheritance (one row, same id), so a new OIDC provider
+# blueprint with the same `name:` merges into the leftover instead of
+# creating a clean object, and authentik's proxy save logic then rewrites
+# redirect_uris to the outpost callbacks on every save. Deleting the
+# proxy provider removes the whole MTI object. (Application.provider is
+# on_delete=SET_NULL, so an application survives a provider delete.)
 #
-# Everything listed here must be dead on BOTH servers — absent from
-# `myCaddy.apps`, `myAuthentik.forwardAuthApps` and `myAuthentik.oidcApps`
-# on hpp-1 and amos1 alike. That matters because this blueprint applies
-# everywhere: a name that is retired on one host but live on the other
-# must NOT be listed, or the deletion would break the host where it still
-# runs. One name is in that (excluded) state today — omada is prod-only
-# and so orphaned on hpp-1, where the dev authentik still holds its proxy
-# provider and application tile. That orphan is the tolerable half of the
-# tradeoff described above: it only becomes a hazard if the same name is
-# later reclaimed by an *OIDC* provider on that host, and a forward-auth
-# app coming back re-upserts the object it left.
-#
-# The usual discipline is to verify a name dead on both hosts *before*
-# adding it here. kapowarr, readeck and ytdlp-web-player (dev-only
-# forward-auth apps, #700) are the sanctioned exception: their objects
-# are added in the very same change that removes their modules, so the
-# forward-auth creation blueprint leaves `blueprints_dir` in the same
-# closure that ships these `absent` entries — nothing can re-upsert them.
-# kapowarr and ytdlp-web-player only ever ran on dev (hpp-1), so `absent`
-# is a live delete there and a no-op on amos1. readeck additionally has an
-# old orphan on amos1 from when it was a common app, which could not be
-# reaped while it still ran on hpp-1; this change clears it too.
+# This blueprint applies on every host, so a name may only be listed once
+# it is dead on BOTH servers — absent from `myCaddy.apps`,
+# `myAuthentik.forwardAuthApps` and `myAuthentik.oidcApps` on hpp-1 and
+# amos1 alike — or the deletion breaks the host where it still runs.
+# Adding the entries in the same change that removes the app's module is
+# also safe: its creation blueprint leaves `blueprints_dir` in the same
+# closure, so nothing can re-upsert it. omada is prod-only and so
+# orphaned on hpp-1; it must not be listed while it runs on amos1.
 #
 # `state: absent` is idempotent — once an object is gone the identifier
-# matches nothing and the entry is a no-op — so entries can stay
-# indefinitely. Add to this file when retiring an app rather than
-# leaving the objects behind.
+# matches nothing — so entries can stay indefinitely.
 #
-#   kapowarr     retired dev-only comics manager (#700)
-#   maintainerr  retired *arr-adjacent media-request janitor
-#   metube       retired yt-dlp frontend, replaced by pinchflat
-#   readeck      retired dev-only read-it-later / bookmark archive (#700)
-#   mylar3       renamed: the live forward-auth app is now `mylar`
-#   prometheus   retired, replaced by victoriametrics + vmalert
-#   watchstate   retired play-state sync
-#   ytdlp-web-player  retired dev-only yt-dlp streaming player (#700)
-#   shelfarr     retired book request system, replaced by shelfmark (manual
-#                search) + bindery (monitoring). Unlike the others this one
-#                spoke OIDC directly, so it leaves an oauth2provider rather
-#                than a proxyprovider.
+#   kapowarr          retired dev-only comics manager
+#   maintainerr       retired *arr-adjacent media-request janitor
+#   metube            retired yt-dlp frontend
+#   readeck           retired read-it-later / bookmark archive
+#   mylar3            renamed: the live forward-auth app is `mylar`
+#   prometheus        retired
+#   watchstate        retired play-state sync
+#   ytdlp-web-player  retired dev-only yt-dlp streaming player
+#   unifi             retired network controller
+#   shelfarr          retired book request system. It spoke OIDC
+#                     directly, so it leaves an oauth2provider rather
+#                     than a proxyprovider.
 version: 1
 metadata:
   name: stale-objects
@@ -133,8 +115,6 @@ entries:
     identifiers:
       name: unifi
 
-  # kapowarr, readeck and ytdlp-web-player — dev-only forward-auth apps
-  # removed in #700. All three left ProxyProviders (forward_single).
   - model: authentik_core.application
     state: absent
     identifiers:

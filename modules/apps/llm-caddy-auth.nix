@@ -6,16 +6,16 @@
 # in caddy's environment — and amos1 imports both at once, which is why
 # this can't just live in one of them.
 #
-# One key covers both instances: `myLlamaCpp` reads `llama-cpp/api_key`
-# from llm.yaml wherever it runs, so terra's llama-server and amos1's
-# enforce the same token and caddy injects the same value for either
+# One key covers both instances: `myLlamaCpp` (amos1) and Basalt (terra)
+# both read `llama-cpp/api_key` from llm.yaml, so they enforce the same
+# token and caddy injects the same value for either
 # route. Worth knowing before assuming the two endpoints are isolated —
 # a client holding the key can reach both. The coding sandbox has its own
 # key (`llama-cpp/sandbox_api_key`, #998). amos1's llama-server accepts it
 # itself, so on `llm` caddy only checks that a header is present. terra's
 # Basalt takes one key, so the `llm-terra` route checks both tokens and
-# forwards the primary one (#1232); that is what LLAMA_SANDBOX_API_KEY is
-# for here.
+# forwards the primary one; that is what LLAMA_SANDBOX_API_KEY is for
+# here.
 #
 # Stacked as a second EnvironmentFile rather than merged into caddy.nix's
 # own template: this belongs to the llm modules, and `EnvironmentFile` is
