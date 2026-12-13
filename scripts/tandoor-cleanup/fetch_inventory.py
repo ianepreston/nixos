@@ -6,7 +6,7 @@ Host header so we don't depend on caddy/TLS. Follows pagination by reading
 `next` and rewriting the netloc back to localhost.
 
 `--target` selects the instance (default amos1 — the production cleanup
-target). hpp-1 is a dev playground and no longer mirrors prod, so don't
+target). hpp-1 is a dev playground, not a prod mirror, so don't
 point inventory collection at it expecting prod data.
 
 The bearer token is read from ~/.config/tandoor-cleanup/<target>.token, so

@@ -4,7 +4,7 @@
 # Driven by `task hashes` locally and by
 # .github/workflows/renovate-hashes.yml on every `renovate/**` and
 # `automated/flake-update` branch, which commits whatever this script rewrites.
-# See #625 for the failure it exists to prevent.
+# Pin-update requirements: docs/agents/fetch-hashes.md.
 #
 # Usage: regen-fetch-hashes.sh [--check] [file...]
 #
@@ -24,10 +24,8 @@
 # which Renovate has no way to compute — so it stays whatever it was. Nothing
 # downstream necessarily notices: a rev-only change leaves the FOD's output
 # path byte-identical to one already in the store, so nix skips the fetch
-# entirely and builds the *old* source. That is how ha_blueair v1.56.4 merged
-# green and ran v1.56.3 code on two hosts for two months (#606, fixed in
-# #622) — the CI runner is hpp-1, whose warm store always holds the stale
-# path, so only a cold store ever fails.
+# entirely and builds the *old* source. A warm CI store can therefore pass
+# while hosts keep running stale code; only a cold store exposes the mismatch.
 #
 # Regenerating the hash here makes it correct by construction rather than
 # merely loud.
@@ -62,8 +60,7 @@ set -euo pipefail
 
 # Every external tool below, checked up front. The parsers are consumed
 # through process substitution and `|| true`, where a missing binary reads
-# exactly like a file with nothing to regenerate — which is how CI ran this
-# for two weeks without awk, reporting success every time (#773).
+# exactly like a file with nothing to regenerate.
 missing=()
 for tool in awk sed grep git mktemp nix nix-prefetch-url; do
   command -v "$tool" >/dev/null || missing+=("$tool")

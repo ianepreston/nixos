@@ -2,14 +2,12 @@
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
 #
 # VM lifecycle — workstation-side quickemu VM for local testing of any
-# VM-compatible flake host (`tests-server`, `tests-desktop`). Replaces
-# the host-specific tests-server:* tasks that used to live in
-# recovery.yaml.
+# VM-compatible flake host (`tests-server`, `tests-desktop`).
 #
-# Single VM at a time, fixed port 22322, state under ~/vms/nixos-vm/.
+# Single VM at a time, default port 22322, state under ~/vms/nixos-vm/.
 # The SSH host key under ~/vms/nixos-vm/ssh_host_ed25519_key is the
 # persistent identity — derives a stable age key (`tests-vm`). It is never a
-# committed sops recipient (#510): `vm:sops-authorize HOST=<flake-host>`
+# committed sops recipient: `vm:sops-authorize HOST=<flake-host>`
 # grants it, as an uncommitted edit, every file that host reads, and
 # `vm:sops-revoke` takes the grant out again.
 #
@@ -37,10 +35,8 @@ set: [pipefail]
 shopt: [globstar]
 
 vars:
-  # Single canonical VM state dir. Path is hardcoded into VM_DIR rather
-  # than parameterized — "one VM at a time" was an explicit design
-  # decision; concurrent runs require concurrent state dirs which we
-  # are not supporting. Use {{.HOME}} rather than ~ so the value works
+  # Concurrent VM runs are unsupported. VM_DIR and VM_CONF can override
+  # the default state paths. Use {{.HOME}} rather than ~ so the value works
   # both as a shell path (in this file's cmd bodies) and as a template
   # var passed into bootstrap:install (which doesn't shell-expand it).
   #
@@ -81,7 +77,7 @@ tasks:
           (cd "$(git rev-parse --show-toplevel)" && task iso)
         fi
 
-        # Stable SSH host key (persisted across teardowns)
+        # Persist across teardowns so reinstalls keep the same age identity.
         key="$vm_dir/ssh_host_ed25519_key"
         if [ ! -f "$key" ]; then
           echo -e "\x1B[32m[+] Generating stable SSH host key at $key\x1B[0m"
@@ -89,7 +85,6 @@ tasks:
           chmod 600 "$key"
         fi
 
-        # Disk
         disk="$vm_dir/nixos-vm.qcow2"
         if [ ! -f "$disk" ]; then
           echo -e "\x1B[32m[+] Creating qcow2 at $disk ({{.DISK_SIZE}})\x1B[0m"
@@ -111,7 +106,6 @@ tasks:
         cpu_cores="{{.CPU_CORES}}"
         EOF
 
-        # Already running?
         if [ -f "$vm_dir/nixos-vm.pid" ] && kill -0 "$(cat "$vm_dir/nixos-vm.pid")" 2>/dev/null; then
           echo -e "\x1B[33m[~] VM appears to be running already (pid $(cat "$vm_dir/nixos-vm.pid"))\x1B[0m"
         else
@@ -173,9 +167,8 @@ tasks:
       # LOCAL_SECRETS=true the install pre-builds the toplevel locally
       # with any uncommitted ../nix-secrets/ edits already folded in, so
       # the post-install sync+rebuild that bootstrap:reinstall would run
-      # is redundant. It is also actively harmful for tests-server: a
-      # full server-apps rebuild OOMs the 8G VM (exit 247). If you need
-      # to iterate on the installed system, run `task bootstrap:sync` +
+      # is redundant and a full server-apps rebuild can exhaust the VM's
+      # memory. To iterate on the installed system, run `task bootstrap:sync` +
       # `task bootstrap:rebuild` manually with whatever flags suit.
       - task: :bootstrap:install
         vars:
@@ -187,8 +180,7 @@ tasks:
           LOCAL_SECRETS: '{{.LOCAL_SECRETS}}'
       - |
         set -euo pipefail
-        # 12 min: tests-server's first boot (server-apps stack) takes
-        # 4-8 min; 6 min isn't enough.
+        # Allow for the server-apps stack's 4-8 minute first boot.
         ./scripts/wait-for-boot.sh {{.TARGET_USER}} 127.0.0.1 {{.SSH_PORT}} 12
 
   down:

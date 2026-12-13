@@ -11,26 +11,17 @@
 #
 # ## Readiness
 #
-# Ready means `multi-user.target` is active, NOT `systemctl
-# is-system-running` returning running|degraded. That state is effectively
-# unreachable on a freshly installed tests-server: radarr cannot start
-# without the NFS content paths a VM does not have, decluttarr's pre-start
-# polls radarr and fails, and its Restart= loop keeps a start job queued
-# every ~30s. `is-system-running` reports `starting` until the job queue
-# goes idle *for the first time*, so it only flips during the brief gap
-# between one decluttarr attempt exiting and the next being queued — a gap
-# a 3s poll routinely steps over. Measured on 2026-09-23: multi-user.target
-# active at 2min36 and stable thereafter, while the old loop polled for a
-# full 12 min without once catching an idle window (#720, #727).
+# Ready means `multi-user.target` is active. Do not require
+# `is-system-running` to return running|degraded: services waiting for NFS
+# content absent from a VM can keep queuing restarts, leaving that state at
+# `starting` even though sshd is ready for bootstrap:sync.
 #
 # running|degraded is still accepted as an early exit for hosts whose units
 # all settle — it just isn't required. multi-user.target active means
 # sshd.service (which it wants) has started, which is what bootstrap:sync's
-# rsync needs next. The older reinstall loop also waited out `starting` so
-# sysinit-reactivation couldn't flap sshd mid-handshake; that target is only
-# started by switch-to-configuration on a live switch (see its definition in
-# nixos/modules/system/boot/systemd.nix), never on a first boot, so it is no
-# reason to hold out for an idle job queue here.
+# rsync needs next. sysinit-reactivation runs during a live switch, not a
+# first boot (nixos/modules/system/boot/systemd.nix), so its potential sshd
+# restart does not require waiting for an idle job queue here.
 #
 # ## ssh options
 #
@@ -47,8 +38,7 @@
 # the first attempt comes back SSH_SK_ERR_PIN_REQUIRED and ssh then retries
 # `with-pin`, prompting for the FIDO2 PIN. That prompt is written to
 # /dev/tty by the sk helper, not through the stdio BatchMode governs, so
-# BatchMode does not suppress it — verified against a cold token (unplugged
-# and replugged to clear the cached pinUvAuthToken) on 2026-09-03.
+# BatchMode does not suppress it.
 #
 # Worth stating because the intermediate failure looks fatal and names the
 # wrong cause:
@@ -59,10 +49,8 @@
 #
 # That is a normal step on the way to a successful signature, not a
 # passphrase problem. What genuinely does fail is sk auth with no tty *and*
-# no warm UV cache — nothing here runs that way, since bootstrap is
-# interactive by nature. #547 removed BatchMode on the mistaken reading that
-# it blocked the prompt; reverted, because failing fast on *any* prompt is
-# exactly what a poll loop wants.
+# no warm UV cache. Bootstrap needs an interactive terminal for that case;
+# BatchMode keeps other authentication prompts from blocking the poll loop.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then

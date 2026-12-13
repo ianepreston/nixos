@@ -190,7 +190,6 @@ class CanonicalMetadataTest(Fixture):
     }
 
     def test_valid_yaml_shapes_pass_when_copied(self):
-        # Each was rejected by the previous hand-written YAML validation.
         for i, (label, desc) in enumerate(self.VALID.items()):
             with self.subTest(label):
                 name = f"v{i}"
@@ -384,7 +383,6 @@ class NameRuleTest(Fixture):
     }
 
     def test_forms_matching_the_directory_pass(self):
-        # Each byte-identical adapter failed against the previous rule.
         for i, (label, line) in enumerate(self.SAME.items()):
             with self.subTest(label):
                 n = f"s{i}"

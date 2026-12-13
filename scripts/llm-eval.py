@@ -720,7 +720,7 @@ def gpu_usage(nvidia_csv: str, ps_out: str, model_id: str) -> int | None:
     """MiB held by the process serving model_id, or None.
 
     llama.cpp's router spawns one child per loaded model with
-    `--alias <id>`. Basalt (#1232) runs one engine process at a time, the
+    `--alias <id>`. Basalt runs one engine process at a time, the
     `basalt` executable without the `serve` subcommand its server was
     started with, so whichever one is running serves the loaded model;
     the caller has already checked that model_id is the loaded one.
@@ -878,10 +878,8 @@ def cmd_gate(ns: argparse.Namespace) -> int:
         )
 
     if "image" in target["modalities"]:
-        # 256 px, not smaller: at 64 px the image is ~16 tokens and
-        # Qwen3-VL-4B answered "Black" for solid red (2026-11-20, #986),
-        # failing a deployment that reads handwriting fine. 256 px costs
-        # 85 prompt tokens and both vision incumbents answer "Red".
+        # Use 256 px: a 64 px image is only ~16 tokens and can produce false
+        # color failures even on a deployment that reads handwriting correctly.
         image = (
             "data:image/png;base64,"
             + base64.b64encode(solid_png((220, 20, 20), size=256)).decode()
@@ -995,7 +993,6 @@ def cmd_gate(ns: argparse.Namespace) -> int:
 
 def render_gates(result: dict) -> str:
     passed = sum(g["pass"] for g in result["gates"])
-    # Results saved before #1221 lack incumbent_resolved.
     incumbent = result.get("incumbent_resolved") or result["incumbent"]
     role = "incumbent" if result["resolved_model"] == incumbent else "challenger"
     speed = result["speed_at_context"]

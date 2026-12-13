@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared flake validation driver (#1021). `task check` and the CI stages in
+# Shared flake validation driver. `task check` and the CI stages in
 # .github/workflows/check.yml run the same modes, so local and CI validation
 # follow one implementation. Scheduling, fork/trust guards, runner selection
 # and the split between lint (no private inputs) and private-input evaluation
@@ -14,13 +14,13 @@
 # Modes (compose them; each is one CI step):
 #   lock           assert flake.lock matches flake.nix without re-locking
 #   eval-configs   evaluate the drvPath of every nixos/darwin configuration
-#                  toplevel and home activationPackage, one at a time (as CI
-#                  did); names are discovered, never listed here, and each of
+#                  toplevel and home activationPackage, one at a time;
+#                  names are discovered, never listed here, and each of
 #                  the three kinds must exist and be non-empty
 #   eval-outputs   `nix flake check --no-build --all-systems`: nix's own
 #                  output-shape, derivation, overlay, module and app checks
 #                  for every system, evaluated but not built (local only; its
-#                  parallel evaluation is what raced on the CI runner)
+#                  parallel evaluation can race on the CI runner)
 #   lint           build checks.<system>.pre-commit (git-hooks.nix settings)
 #   build-checks   build every checks.<system>.*, one at a time; the selected
 #                  system must have at least one check after --exclude
@@ -44,9 +44,8 @@
 #
 # Every nix call passes --no-update-lock-file: the committed lock is what is
 # checked, and nothing here writes flake.lock. Every build requests all of a
-# derivation's outputs (`^*`), as `nix flake check` did. Configurations and
-# checks are evaluated/built sequentially: parallel `nix flake check`
-# evaluation raced on concurrent addToStore on the Linux runner (check.yml).
+# derivation's outputs (`^*`). Configurations and checks run sequentially to
+# avoid concurrent addToStore races on the Linux runner.
 # Every attribute name passes one validator (read_names): a whole-string match
 # of [A-Za-z0-9_][A-Za-z0-9_+.-]*, decoded from JSON without rewriting;
 # anything else fails the whole list. A result is recorded only after the exit
@@ -169,7 +168,6 @@ split_on() {
   set +f
 }
 
-# trim TEXT — sets TRIMMED to TEXT without leading/trailing whitespace.
 trim() {
   TRIMMED=${1#"${1%%[![:space:]]*}"}
   TRIMMED=${TRIMMED%"${TRIMMED##*[![:space:]]}"}
@@ -303,7 +301,6 @@ builder_entries() {
   return 0
 }
 
-# in_list WORD ITEMS... — status 0 if WORD equals one of ITEMS.
 in_list() {
   local word=$1 item
   shift

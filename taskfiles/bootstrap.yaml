@@ -262,7 +262,6 @@ tasks:
         secrets_dir="$git_root/../nix-secrets"
         host="{{.HOST}}"
 
-        # Derive age key from the live host
         echo -e "\x1B[32m[+] Deriving age key from {{.DEST}}\x1B[0m"
         host_age_key=$(ssh-keyscan -4 -p {{.SSH_PORT}} -t ed25519 {{.DEST}} 2>/dev/null \
           | grep ssh-ed25519 | cut -f2- -d" " | ssh-to-age)
@@ -273,9 +272,9 @@ tasks:
         fi
         echo "  Age key: $host_age_key"
 
-        # Record the key and regenerate .sops.yaml (scripts/sops-config.py,
-        # #508): the host becomes a recipient of exactly the files its
-        # evaluated config reads, <host>.yaml included, and nothing else.
+        # Regenerate .sops.yaml with scripts/sops-config.py: the host becomes
+        # a recipient of exactly the files its evaluated config reads,
+        # <host>.yaml included, and nothing else.
         # The same pass rekeys every existing file whose envelope no
         # longer matches. On a reinstall the host key is new, so that is
         # every file listing the host, <host>.yaml first among them:
@@ -285,7 +284,7 @@ tasks:
         bash "$git_root/scripts/sops-config-apply.sh" "$secrets_dir" --set-host "${host}=${host_age_key}"
 
         # Create the host secrets file with a generated SSH key. Its rule
-        # exists now, so sops encrypts it for exactly that rule.
+        # exists before encryption, so sops encrypts it for exactly that rule.
         host_secrets="$secrets_dir/sops/${host}.yaml"
         if [ -f "$host_secrets" ]; then
           echo -e "\x1B[33m[~] $host_secrets already exists — kept, rekeyed above if its recipients changed\x1B[0m"
@@ -301,12 +300,9 @@ tasks:
           # The public half deliberately does NOT land in
           # modules/profiles/_ssh-keys/. base.nix authorizes every key
           # in that directory for the primary user on every host, and
-          # wheel is passwordless — so writing a *machine* key there
-          # made it a fleet-wide login credential, which is how a
-          # server's key ended up trusted by every workstation. This
-          # key's only consumer is GitHub, as a deploy key for the
-          # nix-secrets input, and it stays recoverable from sops, so
-          # nothing is lost by not committing it. See #498.
+          # wheel is passwordless, so a machine key there would grant
+          # fleet-wide root access. This key is only a GitHub deploy key
+          # for nix-secrets; its public half is recoverable from sops.
           echo -e "\x1B[32m[+] Host machine key — add to GitHub as a nix-secrets deploy key:\x1B[0m"
           cat "$temp/id_ed25519.pub"
           echo -e "\x1B[33m[~] To recover this public key later, either:\x1B[0m"
@@ -314,7 +310,6 @@ tasks:
           echo "      ssh ipreston@${host} 'sudo ssh-keygen -y -f /run/secrets/ssh/ed25519'"
         fi
 
-        # Commit
         cd "$secrets_dir"
         echo -e "\x1B[32m[+] Committing nix-secrets changes\x1B[0m"
         git add -A
@@ -384,7 +379,7 @@ tasks:
         esac
         # HOST is the identity the target must report; DEST is only where to
         # connect. The helper builds in the synced checkout on the target and
-        # activates through one ssh that re-checks both (#1018).
+        # activates through one ssh that re-checks both.
         {{.ROOT_DIR | shellQuote}}/scripts/activate-nixos.sh \
           --host "$host" --dest "$dest" --user "$user" --port "$port" \
           --target-ssh-opt=-oForwardAgent=yes --remote-flake src/nixos \

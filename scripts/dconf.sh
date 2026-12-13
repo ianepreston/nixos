@@ -2,13 +2,13 @@
 
 def parse_dump [] {
 	lines
-	| split list --split before --regex '^\[.*\]$' # split into multiple lists, each containing all lines of a single section, including the header.
+	| split list --split before --regex '^\[.*\]$'
 	| skip 1 # we assume there's no global section.
 	| each { |group| {
-		name:     ($group | first | parse '[{name}]' | get 0.name), # unwrap the section name.
-		contents: ($group | skip 1 | parse '{key}={value}' | transpose --header-row --as-record) # parse the individual KV pairs.
+		name:     ($group | first | parse '[{name}]' | get 0.name),
+		contents: ($group | skip 1 | parse '{key}={value}' | transpose --header-row --as-record)
 	} }
-	| transpose --header-row --as-record # construct a single record with section names as keys.
+	| transpose --header-row --as-record
 }
 
 def format_dump [] {
@@ -24,23 +24,12 @@ dconf dump /
 	| parse_dump
 	# filter out state & automatically inferred stuff.
 	| (reject
-    # 'apps/seahorse/windows/key-manager'
-    # 'apps/seahorse/listing'
     'org/gnome/Console'
-    # 'org/gnome/TextEditor'
     'org/gnome/control-center'
     "org/gnome/desktop/background"
     "org/gnome/desktop/input-sources"
-    # "org/gnome/eog/view"
-    # "org/gnome/mutter"
-    # "org/gnome/nautilus/window-state"
-    # "org/gnome/shell/extensions/paperwm/workspaces"
-    # 'org/gnome/shell/extensions/quicksettings-audio-devices-renamer'
-    # 'org/gnome/shell/extensions/quicksettings-audio-devices-hider'
     'org/gnome/software'
 		'org/gnome/desktop/interface'
-		# 'org/gnome/desktop/sound'
-		# 'org/gnome/desktop/wm/preferences'
 		'org/gtk/settings/file-chooser'
 	)
 	| upsert 'com/github/wwmm/easyeffects/streamoutputs' { default {} | reject --ignore-errors 'output-device' }

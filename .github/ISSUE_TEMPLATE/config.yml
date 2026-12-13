@@ -1,4 +1,2 @@
-# Blank issues stay enabled on purpose: some issues are genuinely hybrid (a
-# defect report that also carries two enhancement asks, e.g. #643), and forcing
-# those into one template loses the structure rather than adding it.
+# Blank issues allow hybrid reports that do not fit a single template.
 blank_issues_enabled: true

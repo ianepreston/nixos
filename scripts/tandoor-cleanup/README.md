@@ -1,9 +1,8 @@
 # Tandoor cleanup tooling
 
-Operator tooling for the Tandoor foods/units/supermarkets consolidation
-tracked in [#280](https://github.com/ianepreston/nixos/issues/280). Not part
-of the NixOS deploy — these are throwaway-ish scripts you run by hand from a
-workstation that can `ssh` to the server hosts.
+Operator tooling for Tandoor foods/units/supermarkets consolidation. Run by
+hand from a workstation that can `ssh` to the server hosts; not part of the
+NixOS deploy.
 
 ## Script vs. output split
 
@@ -16,12 +15,12 @@ tree — the scripts hardcode `~/src/tandoor-cleanup/` as the output dir:
 | `fetch_inventory.py` | `inventory/*.json` (foods, units, recipes, …) |
 | `build_usage.py` | `usage.json`, `inventory/recipe-detail.json` |
 | `build_mapping.py` | `mapping.yaml` |
+| `recommend.py` | annotations in `mapping.yaml` |
 | `apply.py` | — |
 
 So you can re-clone this repo anywhere and the scripts run; they read/write the
 working data under `~/src/tandoor-cleanup/` regardless of where the scripts sit.
-Create that dir (and an `inventory/` subdir is made automatically) before the
-first run.
+`fetch_inventory.py` creates that directory and its `inventory/` subdirectory.
 
 ## How they reach Tandoor
 
@@ -30,30 +29,25 @@ There is no direct TCP path to Tandoor's API from a workstation (it binds
 `curl` on the host with the right `Host:` header, so they bypass caddy/TLS and
 hit the container loopback directly.
 
-Auth is a Tandoor API token, operator-local (not in sops). Every script reads
-it from `~/.config/tandoor-cleanup/<target>.token`, so each target it talks to
-needs its own token file. Tokens live in Tandoor's postgres DB, so a token is
-only valid against the instance whose DB contains it.
+Auth is a Tandoor API token, operator-local (not in sops). The online scripts
+(`fetch_inventory.py`, `build_usage.py`, `apply.py`) read it from
+`~/.config/tandoor-cleanup/<target>.token`. Tokens live in Tandoor's postgres
+DB, so each target needs a token valid for its own instance.
 
-## Targets and the chosen workflow
+## Targets and workflow
 
-All four scripts take `--target {hpp-1,amos1}`, **defaulting to `amos1`** (prod).
+`fetch_inventory.py` and `build_usage.py` accept `--target {hpp-1,amos1}`,
+**defaulting to `amos1`** (prod). `apply.py` requires an explicit `--target`.
+`build_mapping.py` and `recommend.py` are offline and take no target argument.
 
-We originally planned to mirror prod onto `hpp-1` (dev) and validate there
-before touching prod, but `hpp-1`'s tandoor uses a *separate* authentik
-(`authentik.dnix`) from prod's (`authentik.amos`). Copying prod's DB onto
-`hpp-1` breaks OIDC login there (allauth "username already exists", because the
-dev authentik issues a different OIDC subject for the same user). So the UI on a
-prod-mirrored `hpp-1` is unusable for visual validation.
+Do not mirror prod's DB onto `hpp-1` for UI validation: the two environments
+use separate authentik instances and issue different OIDC subjects, breaking
+allauth login with "username already exists". `hpp-1` is a dev playground,
+not a prod mirror; its inventory is not prod data.
 
-The workflow we settled on instead:
-
-- **Operate directly on `amos1`**, taking a named pre-pass `pg_dump` as a
-  rollback point before each destructive pass, and verifying in the working prod
-  UI. API-level operations (merges/deletes/aliases) are reversible via that dump.
-- `hpp-1` is kept as a **dev playground** restored from its own pre-mirror
-  snapshot — *not* a prod mirror. Don't point inventory collection at it
-  expecting prod data.
+For an authorized cleanup on `amos1`, take a named pre-pass `pg_dump` as a
+rollback point before each destructive pass and verify in the prod UI.
+API-level operations (merges/deletes/aliases) are reversible via that dump.
 
 Take a rollback dump before a destructive pass on prod:
 
