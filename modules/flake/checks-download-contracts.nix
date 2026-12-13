@@ -3,12 +3,12 @@
 # endpoints those apps publish in `myServiceEndpoints`, and decluttarr reads
 # API keys only through their `myRuntimeCredentials.readers`.
 #
-# `download-contracts` extends tests-server, which imports every one of these
-# apps, with synthetic producer changes (the services' real listening ports
-# as well as the published endpoints, units and readers) and compares what
-# both consumers render: container env, decluttarr's base URLs and ordering,
-# and the endpoint/consumer assertion messages. `baseline` pins today's
-# values.
+# Each `download-contracts-<case>` check extends tests-server, which imports
+# every one of these apps, with synthetic producer changes (the services' real
+# listening ports as well as the published endpoints, units and readers) and
+# compares what both consumers render: container env, decluttarr's base URLs
+# and ordering, and the endpoint/consumer assertion messages. `baseline` pins
+# today's values.
 #
 # `download-contracts-decluttarr-runtime` runs decluttarr's real preStart
 # against fixture key files (paths rewritten into the build directory, with a
@@ -321,18 +321,33 @@
         };
       };
 
-      problems = lib.concatLists (
-        lib.mapAttrsToList (
-          name: c:
-          let
-            got = observe (extend c.module);
-          in
-          lib.optional (got != c.want) ''
+      # One derivation per case (#1308): each `extend` is a full evaluation of
+      # tests-server, so one aggregate derivation was one long serial eval.
+      # Split, the cases evaluate (and fail) independently and CI spreads them
+      # across shards. The report is empty when the case matched.
+      caseCheck =
+        name: c:
+        let
+          got = observe (extend c.module);
+          report = lib.optionalString (got != c.want) ''
             ${name}: consumer configuration differs
               want: ${builtins.toJSON c.want}
-              got:  ${builtins.toJSON got}''
-        ) cases
-      );
+              got:  ${builtins.toJSON got}'';
+        in
+        pkgs.runCommand "download-contracts-${name}"
+          {
+            passAsFile = [ "report" ];
+            inherit report;
+          }
+          ''
+            ${
+              if report == "" then
+                ''echo "download-contract composition ${name} passed"''
+              else
+                ''cat "$reportPath"; exit 1''
+            }
+            touch "$out"
+          '';
 
       # Runtime cases share one /run/decluttarr, in order, so a later start
       # sees what an earlier one left. `keys` writes fixture key files
@@ -551,47 +566,39 @@
     {
       # Evaluates a full host configuration, so only once, for the system
       # the servers run.
-      checks = lib.optionalAttrs (system == "x86_64-linux") {
-        download-contracts =
-          pkgs.runCommand "download-contracts"
-            {
-              passAsFile = [ "report" ];
-              report = lib.concatStringsSep "\n\n" problems;
-            }
-            ''
-              ${
-                if problems == [ ] then
-                  ''echo "${toString (lib.length (lib.attrNames cases))} download-contract compositions passed"''
-                else
-                  ''cat "$reportPath"; exit 1''
-              }
-              touch "$out"
-            '';
-
-        download-contracts-decluttarr-runtime =
-          pkgs.runCommand "download-contracts-decluttarr-runtime" { nativeBuildInputs = [ pkgs.diffutils ]; }
-            ''
-              FX="$PWD/fx"
-              LATE="$PWD/late"
-              RUN="$PWD/run/decluttarr"
-              SLEEPS="$PWD/sleeps"
-              STUB=${sleepStub}/bin
-              export FX LATE SLEEPS
-              mkdir -p "$RUN"
-              rewrite() { sed -e "s|/run/decluttarr|$RUN|g" -e "s|/var/lib/|$FX/var/lib/|g" -e "s|/srv/moved/|$FX/srv/moved/|g"; }
-              : > failures
-              fail() {
-                echo "$1" >> failures
-                if [ -n "''${2:-}" ]; then cat "$2" >> failures; fi
-              }
-              ${lib.concatMapStrings runtimeCase runtimeCases}
-              if [ -s failures ]; then
-                cat failures
-                exit 1
-              fi
-              echo "${toString (lib.length runtimeCases)} decluttarr start cases passed"
-              touch "$out"
-            '';
-      };
+      # `download-contracts-<case>` per composition case, beside the runtime
+      # check; a case may not take the runtime check's name.
+      checks =
+        assert lib.assertMsg (!(cases ? decluttarr-runtime))
+          "download-contracts: case `decluttarr-runtime` would shadow download-contracts-decluttarr-runtime";
+        lib.optionalAttrs (system == "x86_64-linux") (
+          lib.mapAttrs' (name: c: lib.nameValuePair "download-contracts-${name}" (caseCheck name c)) cases
+          // {
+            download-contracts-decluttarr-runtime =
+              pkgs.runCommand "download-contracts-decluttarr-runtime" { nativeBuildInputs = [ pkgs.diffutils ]; }
+                ''
+                  FX="$PWD/fx"
+                  LATE="$PWD/late"
+                  RUN="$PWD/run/decluttarr"
+                  SLEEPS="$PWD/sleeps"
+                  STUB=${sleepStub}/bin
+                  export FX LATE SLEEPS
+                  mkdir -p "$RUN"
+                  rewrite() { sed -e "s|/run/decluttarr|$RUN|g" -e "s|/var/lib/|$FX/var/lib/|g" -e "s|/srv/moved/|$FX/srv/moved/|g"; }
+                  : > failures
+                  fail() {
+                    echo "$1" >> failures
+                    if [ -n "''${2:-}" ]; then cat "$2" >> failures; fi
+                  }
+                  ${lib.concatMapStrings runtimeCase runtimeCases}
+                  if [ -s failures ]; then
+                    cat failures
+                    exit 1
+                  fi
+                  echo "${toString (lib.length runtimeCases)} decluttarr start cases passed"
+                  touch "$out"
+                '';
+          }
+        );
     };
 }
