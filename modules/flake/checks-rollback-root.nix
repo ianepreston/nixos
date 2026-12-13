@@ -6,9 +6,8 @@
 # a scratch btrfs exposed under the by-partlabel path the script mounts,
 # and asserts the two properties that matter:
 #   1. happy path  - a >keepDays old root WITH nested subvolumes is
-#      pruned (proving `btrfs subvolume delete --recursive`, the awk-free
-#      replacement, works), a stale @root-new is cleared, and @root is
-#      recreated.
+#      pruned (`btrfs subvolume delete --recursive`), a stale @root-new is
+#      cleared, and @root is recreated.
 #   2. failure path - even when `btrfs subvolume delete` fails, @root is
 #      still recreated (the host stays bootable) and a prune-failed
 #      marker is written.
@@ -70,8 +69,8 @@ _: {
                 machine.succeed("btrfs subvolume create /mnt/@root")
                 machine.succeed("btrfs subvolume create /mnt/@root/srv")
                 machine.succeed("mkdir -p /mnt/@old_roots /mnt/@persist/var/lib")
-                # An old root WITH nested subvolumes - the shape that
-                # bricked the host when awk was missing.
+                # An old root WITH nested subvolumes: the prune must
+                # delete recursively or the host fails to boot.
                 machine.succeed("btrfs subvolume create /mnt/@old_roots/oldroot")
                 machine.succeed("btrfs subvolume create /mnt/@old_roots/oldroot/srv")
                 machine.succeed("mkdir -p /mnt/@old_roots/oldroot/var/lib")

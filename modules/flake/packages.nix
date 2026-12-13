@@ -20,8 +20,7 @@
       # the build compiles two architectures rather than the default nine.
       #
       # CUDA is unfree and no binary cache serves it: the first build is
-      # local and slow. The heavy CUDA inputs are shared with the llama-cpp
-      # build already in both hosts' stores.
+      # local and slow.
       pkgsCuda = import inputs.nixpkgs {
         inherit (pkgs.stdenv.hostPlatform) system;
         config = {

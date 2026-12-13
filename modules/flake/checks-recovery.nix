@@ -102,7 +102,7 @@
                   caps = bookorbitCaps;
                   successExitStatus = bookorbit.cleanStopExitStatus;
                 };
-                # bookorbit before #1122: stop returns 0, unit ends failed.
+                # bookorbit without CAP_KILL (#1122): stop returns 0, unit ends failed.
                 recovery-init-nokill = containerInit {
                   caps = lib.remove "CAP_KILL" bookorbitCaps;
                   successExitStatus = [ ];

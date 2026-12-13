@@ -5,20 +5,19 @@ _: {
     {
       devShells.default = pkgs.mkShell {
         # Wire up the git hooks on shell entry. The hook runner is prek (see
-        # git-hooks.nix), a lightweight Rust binary that — unlike upstream
-        # `pre-commit` — doesn't drag in a costly Darwin build.
+        # git-hooks.nix).
         #
         # On Linux, use git-hooks.nix's installation script as-is: it installs
         # a prek shim into .git/hooks and points core.hooksPath at it.
         #
-        # On this Darwin machine a global `core.hooksPath` already owns the
+        # On Darwin a global `core.hooksPath` already owns the
         # hooks dir, and its managed hook chains to prek itself whenever a repo
         # has a .pre-commit-config.yaml. So we must NOT install a .git/hooks
         # shim or set a local core.hooksPath — either would shadow that global
         # hook, and `prek install` refuses outright while a global hooksPath is
         # active. We only materialize the generated config so the global hook
-        # picks prek up, and drop any stale local override a previous
-        # `pre-commit` install left behind.
+        # picks prek up, and drop any local core.hooksPath override (an
+        # upstream `pre-commit install` sets one).
         shellHook =
           if pkgs.stdenv.hostPlatform.isDarwin then
             ''

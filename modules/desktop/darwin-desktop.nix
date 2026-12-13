@@ -83,15 +83,12 @@ _: {
           NSAutomaticWindowAnimationsEnabled = false;
         };
 
-        # Mission Control hot corner (top-left) + fast animation
-        # corner values: 0=disabled, 2=Mission Control, 4=Desktop, 5=Screen Saver
         CustomUserPreferences."com.apple.dock" = {
           # Speed up Mission Control / space-switch animation
           expose-animation-duration = "0.1";
           # Auto-switch to a Space when an app receives focus (e.g. clicking
-          # launcher icons, opening links from Slack). Disabled briefly but
-          # re-enabled — the real culprit for unwanted switches is Obsidian CLI
-          # stealing focus; see note in workflows.md.
+          # launcher icons, opening links from Slack). Keep it on: unwanted
+          # Space switches come from Obsidian CLI stealing focus, not this.
           workspaces-auto-swoosh = true;
         };
 
@@ -103,14 +100,14 @@ _: {
           minimize-to-application = true; # keep dock tidy
           show-recents = false; # hide recent apps section
           mru-spaces = false; # don't rearrange Spaces based on most recent use
+          # Hot corner values: 0=disabled, 2=Mission Control, 4=Desktop, 5=Screen Saver
           wvous-tl-corner = 2; # Mission Control
         };
 
       };
 
       # Merge the hotkeys above into the user's existing set, then apply them
-      # immediately. activateSettings re-reads the
-      # global preferences of whichever user runs it, and darwin-rebuild
+      # immediately. activateSettings re-reads the global preferences of whichever user runs it, and darwin-rebuild
       # activates as root: run bare, it reloads root's prefs (where e.g.
       # com.apple.swipescrolldirection is absent) and macOS applies its defaults
       # live, flipping the user's scrolling to natural while the stored pref

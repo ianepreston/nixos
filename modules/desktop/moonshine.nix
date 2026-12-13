@@ -37,7 +37,7 @@
               # /launch request is capped by the hardcoded
               # APP_LAUNCH_HTTP_TIMEOUT_SECS = 60. So a value at or above 60
               # makes *every* launch fail at exactly 60s, no matter what the
-              # app does — which is what 90 did here. Keep it well under 60;
+              # app does. Keep it well under 60;
               # it only needs to be long enough to catch a Steam that bails
               # out immediately.
               #
@@ -58,12 +58,10 @@
               # workaround (moonshine issue #134, TIPS.md).
               #
               # Asking is not enough on its own, so escalate: a Steam wedged
-              # on a depot download ignores `-shutdown` outright and only
-              # died ~128s later by segfaulting (#649). The old
-              # ask-and-wait-30s loop ran to exhaustion and then launched
-              # into the still-live instance — exactly the failure the guard
-              # exists to prevent. Raising the bound can't fix that: the
-              # whole thing has to fit the ~48s left of the 60s launch budget
+              # on a depot download ignores `-shutdown` outright and can
+              # outlive any wait (#649), and launching into the still-live
+              # instance is exactly the failure the guard exists to prevent.
+              # A longer wait can't fix that: the whole thing has to fit the ~48s left of the 60s launch budget
               # after the dwell above, and no wait that fits is long enough
               # for a Steam that never intends to exit. SIGTERM then SIGKILL
               # is what makes the guard a guarantee rather than a request.
@@ -128,7 +126,7 @@
       ];
     };
 
-  # GNOME-specific: never suspend on idle. Screen blanking no longer matters
+  # GNOME-specific: never suspend on idle. Screen blanking doesn't matter
   # (moonshine doesn't capture the desktop's output), but a suspended host
   # can't answer a Moonlight client at all.
   flake.modules.homeManager.moonshine = _: {

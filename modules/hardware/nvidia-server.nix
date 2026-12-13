@@ -9,8 +9,8 @@
 # required. In the jellyfin UI, pick "NVIDIA NVENC" as the hardware
 # accelerator.
 #
-# The R555+ stable drivers (2024) lifted the consumer-card NVENC
-# session cap, so the nvidia-patch overlay is no longer needed.
+# No nvidia-patch overlay: R555+ drivers have no consumer-card NVENC
+# session cap.
 #
 # `open = false` keeps the proprietary kernel module — works across
 # every supported NVIDIA generation. Flip to `true` in the host

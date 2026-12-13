@@ -13,8 +13,9 @@
 #   - nix-darwin: a stub aarch64-darwin system with only the Darwin
 #     `llama-cpp` module, for the Darwin-only `myLlamaCpp` options. Reading
 #     options needs no Darwin build or host, so it evaluates on Linux CI.
-# Only declarations, descriptions and declared defaults are read. Nothing is built for a host, no secret is
-# decrypted and no host is contacted: an options walk forces no service
+# Only declarations, descriptions and declared defaults are read. Nothing is
+# built for a host, no secret is decrypted and no host is contacted: an
+# options walk forces no service
 # package, and a default that depends on host settings is rendered from its
 # `defaultText`. The renderer refuses input or output containing an email
 # address, a store path, a private or tailnet address, or a name under one of
