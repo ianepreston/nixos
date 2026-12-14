@@ -73,12 +73,15 @@ and store.
 
 hpp-1 has no remote `builders`, so every derivation a CI job builds runs
 locally, in `nix-daemon.service`'s cgroup rather than the runner unit's. With
-more than one runner, the same guard therefore also sets
-`nix.settings.cores = 2` (each build gets two threads) and `CPUWeight = 50` on
-`nix-daemon`, so concurrent cold builds from several jobs share the 4 cores instead of each
-asking for all of them, and dev services keep twice a build's CPU share under
-contention. `max-jobs` stays at its default: it bounds one `nix build`, not the
-daemon, so it cannot cap several runners together.
+more than one runner, the same guard therefore also sets `CPUWeight = 50` on
+`nix-daemon`, so under contention a dev service (weight 100) gets twice the
+share of the whole daemon cgroup, all its builds together. It also sets
+`nix.settings.cores = 2`, the default thread count per build: builders that
+honour `NIX_BUILD_CORES` then ask for two threads instead of all four, but any
+client can override it with `--cores`, so it is a hint, not a bound. The
+`CPUWeight` is the part a client cannot override. `max-jobs` stays at its
+default: it bounds one `nix build`, not the daemon, so it cannot cap several
+runners together.
 
 That store stays warm across hpp-1's weekly `nix-gc` because each successful
 `build <host>` job records its toplevel as a new generation of the profile
