@@ -22,7 +22,7 @@
 #                  for every system, evaluated but not built (local only; its
 #                  parallel evaluation can race on the CI runner)
 #   lint           build checks.<system>.pre-commit (git-hooks.nix settings)
-#   build-checks   build every checks.<system>.*, one at a time; the selected
+#   build-checks   build the selected checks.<system>.* in one invocation; the
 #                  system must have at least one check after --exclude
 #   local          the `task check` preset: lock, eval-configs, eval-outputs,
 #                  lint and build-checks for THIS machine's system; checks of
@@ -59,9 +59,8 @@
 #
 # Every nix call passes --no-update-lock-file: the committed lock is what is
 # checked, and nothing here writes flake.lock. Every build requests all of a
-# derivation's outputs (`^*`). Configurations and checks run sequentially
-# within one invocation to avoid the concurrent addToStore race seen inside a
-# single parallel-evaluating nix process on the Linux runner. Separate
+# derivation's outputs (`^*`). Configurations are evaluated one at a time;
+# check installables are evaluated in one nix build. Separate
 # invocations in separate CI jobs are a different case: several ran at once on
 # hpp-1's runner pool on 2026-12-14 (build jobs alongside checks shards) with
 # no addToStore error, an observation for those jobs rather than a guarantee.
@@ -447,8 +446,8 @@ stage_lint() {
 # stage_build_checks SYSTEM SHARD LIST [EXCLUDED...] — SHARD is I/N (1/1 for
 # all), LIST is true to print the selection instead of building it.
 stage_build_checks() {
-  local system=$1 shard=$2 list=$3 name index count total=0 built=0
-  local -a names selected=()
+  local system=$1 shard=$2 list=$3 name index count total=0 failed=0
+  local -a names selected=() installables=()
   shift 3
   index=${shard%/*}
   count=${shard#*/}
@@ -473,28 +472,47 @@ stage_build_checks() {
   if [ "$count" -ne 1 ]; then
     echo "flake-checks: shard $shard of checks.$system: ${#selected[@]} of $total checks"
   fi
-  for name in ${selected[@]+"${selected[@]}"}; do
-    built=$((built + 1))
-    if [ "$list" = true ]; then
-      printf '%s\n' "$name"
-      continue
-    fi
-    group_start "build checks.$system.$name"
-    if nix build --no-link --print-build-logs "$FLAKE#checks.$system.\"$name\"^*" "${NIX_FLAGS[@]}"; then
-      record PASS "build checks.$system.$name"
-    else
-      record FAIL "build checks.$system.$name"
-    fi
-    group_end
-  done
-  if [ "$built" -eq 0 ]; then
+  if [ "${#selected[@]}" -eq 0 ]; then
     if [ "$count" -ne 1 ]; then
       record FAIL "build checks.$system" "nothing left to build after exclusions in shard $shard"
     else
       record FAIL "build checks.$system" "nothing left to build after exclusions"
     fi
-  elif [ "$list" = true ]; then
-    record PASS "list checks.$system" "$built selected, nothing built"
+    return
+  fi
+  if [ "$list" = true ]; then
+    printf '%s\n' "${selected[@]}"
+    record PASS "list checks.$system" "${#selected[@]} selected, nothing built"
+    return
+  fi
+  for name in "${selected[@]}"; do
+    installables+=("$FLAKE#checks.$system.\"$name\"^*")
+  done
+  group_start "build checks.$system (shard $shard)"
+  if nix build --keep-going --no-link --print-build-logs "${installables[@]}" "${NIX_FLAGS[@]}"; then
+    group_end
+    for name in "${selected[@]}"; do
+      record PASS "build checks.$system.$name"
+    done
+    return
+  fi
+  group_end
+  # Nix evaluates every installable before building and emits neither JSON
+  # results nor out-links if evaluation or any build fails. Retry separately
+  # to attribute the failure, including checks skipped by an evaluation error.
+  echo "flake-checks: combined build failed; retrying checks individually to identify failures" >&2
+  for name in "${selected[@]}"; do
+    group_start "build checks.$system.$name"
+    if nix build --keep-going --no-link --print-build-logs "$FLAKE#checks.$system.\"$name\"^*" "${NIX_FLAGS[@]}"; then
+      record PASS "build checks.$system.$name"
+    else
+      record FAIL "build checks.$system.$name"
+      failed=1
+    fi
+    group_end
+  done
+  if [ "$failed" -eq 0 ]; then
+    record FAIL "build checks.$system" "combined build failed but individual retries passed"
   fi
 }
 
