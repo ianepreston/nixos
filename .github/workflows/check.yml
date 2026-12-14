@@ -21,8 +21,8 @@ name: check
 # PRs only, no run on push to main. Branch protection requires the branch to
 # be up to date with main (`strict`) and requires every job below, so the tree
 # that lands on main is the one the PR run already built. A main run would
-# rebuild only etc/activate/the toplevel, and it would hold the single
-# self-hosted runner, queueing PR checks behind it. Note the PR run builds
+# rebuild only etc/activate/the toplevel, and it would hold self-hosted
+# runners from the pool, queueing PR checks behind it. Note the PR run builds
 # GitHub's test-merge commit, so its toplevel differs from the one a host
 # evaluates from main (the config embeds the commit). Every heavy path is
 # shared, and that's what hosts pull from hpp-1's cache
@@ -40,18 +40,18 @@ jobs:
     # Self-hosted on hpp-1 — eval walks every NixOS config's drvPath,
     # which pulls every flake input. Warm /nix/store on hpp-1 makes
     # this seconds instead of minutes. Same fork-PR guard as the
-    # build job: workflow YAML can be edited by fork PRs and would
-    # otherwise run on our host.
+    # build job (see there for what it does and does not protect).
     if: >-
       github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, nixos]
-    # Bounds a wedged job on the single self-hosted runner. This does
-    # NOT cover the #736 stall shape -- jobs that never get picked up
-    # sit `queued`, and GitHub's separate 24h queue limit governs those
-    # (SystemdUnitFailed / GithubRunnerStuckActivating are what catch
-    # that now). What it does replace is the 360m default, which is
-    # long enough for a hung build to hold the one ephemeral runner for
-    # most of a working day and stall every job behind it.
+    # Bounds a wedged job on one of hpp-1's self-hosted runners (a pool
+    # sized by `myGithubRunner.instances`). This does NOT cover the #736
+    # stall shape -- jobs that never get picked up sit `queued`, and
+    # GitHub's separate 24h queue limit governs those (GithubRunnerDown,
+    # one rule per runner instance, is what catches that now). What it
+    # does replace is the 360m default, which is long enough for a hung
+    # build to hold one of the ephemeral runners for most of a working
+    # day and shrink the pool for every job queued behind it.
     # Observed 4-9m; 45 is ample headroom for a cold input fetch.
     timeout-minutes: 45
     steps:
@@ -75,9 +75,15 @@ jobs:
       - name: Check flake.lock matches flake.nix
         run: bash ./scripts/flake-checks.sh lock
       # Evaluate NixOS, Darwin, and Home Manager configurations sequentially.
-      # Parallel evaluation in `nix flake check --all-systems` raced on
-      # addToStore for filtered input subpaths on this runner. Darwin and
-      # Home Manager evaluation also use the private input (see #349).
+      # Parallel evaluation inside one `nix flake check --all-systems`
+      # process raced on addToStore for filtered input subpaths on this
+      # runner. Separate jobs on separate runner instances are separate nix
+      # processes sharing the daemon, a different case: on hpp-1 on
+      # 2026-12-14, `build luna`, `build amos1` and shards 2 and 3 were
+      # observed running at once with no addToStore error. That is an
+      # observation for this workflow's jobs, not a guarantee for parallel
+      # evaluation in general. Darwin and Home Manager evaluation also use
+      # the private input (see #349).
       # The hosts in the build matrix below are skipped here (reported
       # DEFERRED): `build <host>` evaluates the same toplevel before building
       # it, so evaluating it here too cost ~2m per run for nothing (#1308). An
@@ -97,21 +103,27 @@ jobs:
     # Self-hosted runner on hpp-1 shares its warm /nix/store with CI,
     # so unchanged closures rebuild in seconds. See #180 for the design.
     #
-    # PR-from-fork guard: a fork PR can edit this workflow and run
-    # arbitrary code on our host. Restrict the build job to PRs whose head
-    # branch lives in this repo; the `event_name` clause only matters if a
+    # PR-from-fork guard, defence in depth only: skip the job unless the
+    # PR's head branch lives in this repo. On `pull_request` the workflow
+    # runs from the PR's merge ref, so a fork PR can edit or delete this
+    # `if:` along with the rest of the YAML. The control that actually
+    # keeps fork code off our host is the repo's Actions approval policy
+    # (`approval_policy: all_external_contributors`): a run for an outside
+    # contributor's PR waits for a maintainer's approval, which is when to
+    # read the workflow diff. The `event_name` clause only matters if a
     # non-PR trigger is ever added back. Fork PRs still get the `lint`
     # job (cloud runner, no host access, no deploy key).
     if: >-
       github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, nixos]
-    # Bounds a wedged job on the single self-hosted runner. This does
-    # NOT cover the #736 stall shape -- jobs that never get picked up
-    # sit `queued`, and GitHub's separate 24h queue limit governs those
-    # (SystemdUnitFailed / GithubRunnerStuckActivating are what catch
-    # that now). What it does replace is the 360m default, which is
-    # long enough for a hung build to hold the one ephemeral runner for
-    # most of a working day and stall every job behind it.
+    # Bounds a wedged job on one of hpp-1's self-hosted runners (a pool
+    # sized by `myGithubRunner.instances`). This does NOT cover the #736
+    # stall shape -- jobs that never get picked up sit `queued`, and
+    # GitHub's separate 24h queue limit governs those (GithubRunnerDown,
+    # one rule per runner instance, is what catches that now). What it
+    # does replace is the 360m default, which is long enough for a hung
+    # build to hold one of the ephemeral runners for most of a working
+    # day and shrink the pool for every job queued behind it.
     # Observed up to 20m on a nixpkgs bump that rebuilds broadly; 90
     # leaves room for a worse one without ever bounding a real build.
     timeout-minutes: 90
@@ -175,21 +187,26 @@ jobs:
     # `nix flake check` to avoid the parallel evaluation race described
     # in flake-check above.
     #
-    # Same fork-PR guard as build: the workflow YAML can be edited by
-    # fork PRs, which would otherwise run arbitrary code on our host.
+    # Same fork-PR guard as build, and the same caveat: defence in depth
+    # behind the approval policy, since a fork PR can edit it away.
     if: >-
       github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, nixos]
-    # Bounds a wedged job on the single self-hosted runner. This does
-    # NOT cover the #736 stall shape -- jobs that never get picked up
-    # sit `queued`, and GitHub's separate 24h queue limit governs those
-    # (SystemdUnitFailed / GithubRunnerStuckActivating are what catch
-    # that now). What it does replace is the 360m default, which is
-    # long enough for a hung build to hold the one ephemeral runner for
-    # most of a working day and stall every job behind it.
+    # Bounds a wedged job on one of hpp-1's self-hosted runners (a pool
+    # sized by `myGithubRunner.instances`). This does NOT cover the #736
+    # stall shape -- jobs that never get picked up sit `queued`, and
+    # GitHub's separate 24h queue limit governs those (GithubRunnerDown,
+    # one rule per runner instance, is what catches that now). What it
+    # does replace is the 360m default, which is long enough for a hung
+    # build to hold one of the ephemeral runners for most of a working
+    # day and shrink the pool for every job queued behind it.
     # VM tests boot real guests; 90 matches the build matrix above.
     timeout-minutes: 90
-    needs: flake-check
+    # No `needs: flake-check`: the shards start at once on their own
+    # runners instead of waiting ~4m for eval-configs. A PR that fails eval
+    # therefore also spends shard time it did not need, the accepted trade
+    # for a shorter critical path; coverage is unchanged, since every check
+    # still builds and `checks` still requires every shard (#1307).
     strategy:
       # Report every shard's failures, not just the first shard's.
       fail-fast: false
@@ -211,8 +228,8 @@ jobs:
     # Branch protection requires this exact name; it was the single checks
     # job before the shards. Keeping it on an aggregate means a reshard never
     # needs a branch-protection edit. `always()` makes it report even when a
-    # shard failed, was cancelled or was skipped (flake-check failed); a
-    # skipped required check would otherwise count as passing. It passes only
+    # shard failed, was cancelled or was skipped; a skipped required check
+    # would otherwise count as passing. It passes only
     # if every shard succeeded AND the run was not cancelled: under
     # `always()` it still runs after a cancel that came once the shards were
     # green, so a step gated on `cancelled()` fails it (the function is only

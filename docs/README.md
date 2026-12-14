@@ -72,7 +72,8 @@ secret, a live host or a heavy package:
 
 - the `tests-server` module set plus the `llama-cpp`, `llm-metrics` and
   `bambuddy` modules the server profiles do not import (the NixOS surfaces,
-  including `myBambuddy`);
+  including `myBambuddy`), and the declaration-only `github-runner-options`
+  for `myGithubRunner` (the runner module itself is live on import);
 - a stub home-manager user with only the `vibes` module (which imports `pi`),
   for the home-manager `myPi` and `myVibes`;
 - a stub `aarch64-darwin` nix-darwin system with only the `llama-cpp` module,

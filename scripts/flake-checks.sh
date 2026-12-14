@@ -59,8 +59,12 @@
 #
 # Every nix call passes --no-update-lock-file: the committed lock is what is
 # checked, and nothing here writes flake.lock. Every build requests all of a
-# derivation's outputs (`^*`). Configurations and checks run sequentially to
-# avoid concurrent addToStore races on the Linux runner.
+# derivation's outputs (`^*`). Configurations and checks run sequentially
+# within one invocation to avoid the concurrent addToStore race seen inside a
+# single parallel-evaluating nix process on the Linux runner. Separate
+# invocations in separate CI jobs are a different case: several ran at once on
+# hpp-1's runner pool on 2026-12-14 (build jobs alongside checks shards) with
+# no addToStore error, an observation for those jobs rather than a guarantee.
 # Every attribute name passes one validator (read_names): a whole-string match
 # of [A-Za-z0-9_][A-Za-z0-9_+.-]*, decoded from JSON without rewriting;
 # anything else fails the whole list. A result is recorded only after the exit

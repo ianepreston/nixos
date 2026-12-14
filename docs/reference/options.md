@@ -31,6 +31,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Observability](#observability): `myObservability`
 - [Coding-sandbox SSH observation](#coding-sandbox-ssh-observation): `mySandboxObserve`
 - [Local LLM inference](#local-llm-inference): `myLlamaCpp`, `myBasalt`, `myLlmMetrics`
+- [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
 - [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myVibes`
@@ -2153,6 +2154,23 @@ Port the llama-server router listens on.
 - **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
 - **Default:** none (required)
 - **Declared in:** [`modules/apps/llm-metrics.nix`](../../modules/apps/llm-metrics.nix)
+
+## CI runners
+
+The self-hosted GitHub Actions runner pool a host runs (`modules/system/github-runner.nix`); see the CI section of [testing-and-bootstrap.md](../agents/testing-and-bootstrap.md#flake-checks-task-check-and-ci).
+
+### `myGithubRunner.instances`
+
+Number of ephemeral GitHub Actions runners to run on this host,
+side by side. Instance 1 is `github-runner-<host>` (runner name
+`<host>`); instance i &gt;= 2 is `github-runner-<host>-<i>`, with its
+own user, state directory and registration. All instances share
+one PAT and the same labels. Above 1, each instance is capped
+with `MemoryMax` and a lowered `CPUWeight`.
+
+- **Type:** `positive integer, meaning >0`
+- **Default:** `1`
+- **Declared in:** [`modules/system/github-runner.nix`](../../modules/system/github-runner.nix)
 
 ## Messaging
 
