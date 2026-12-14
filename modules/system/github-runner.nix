@@ -118,10 +118,9 @@ _: {
         # wiped state directory.
         #
         # This is what stops a compromised workflow from leaving anything
-        # behind. Previously the state dir persisted between jobs *and*
-        # across the impermanence wipe (see the preservation entry this
-        # replaced), so a foothold planted by a malicious action survived
-        # reboots indefinitely.
+        # behind: a foothold planted by a malicious action is wiped with
+        # the job. Don't preserve the state dir across the impermanence
+        # wipe either.
         #
         # It does NOT cost us the warm /nix/store that this runner exists
         # for (#180). Ephemeral wipes the runner's own StateDirectory
@@ -147,14 +146,12 @@ _: {
         #   NIX_SECRETS_DEPLOY_KEY for fetching the private flake input.
         # - jq: the flake-check job pipes `nix eval --json` through it.
         # - gawk: renovate-hashes.yml's scripts/regen-fetch-hashes.sh
-        #   parses fetchFromGitHub blocks with awk. Without it every run
-        #   no-op'd while reporting success, and #678 merged a stale hash
-        #   (#773).
+        #   parses fetchFromGitHub blocks with awk; without it the script
+        #   no-ops while reporting success (#773).
         # - diffutils, curl: renovate-hashes.yml's HA requirement
-        #   reconciler (and its self-test) need `cmp` and `curl`. Without
-        #   them the job died on its first step on every Renovate branch,
-        #   so the SparkyFitness lock sync never ran and #865 merged a
-        #   flake.nix ref with no matching flake.lock (#866).
+        #   reconciler (and its self-test) need `cmp` and `curl`; without
+        #   them the job dies on its first step on every Renovate branch
+        #   (#866).
         extraPackages = [
           pkgs.openssh
           pkgs.jq
@@ -167,12 +164,10 @@ _: {
         #   Restart = if cfg.ephemeral then "on-success" else "no";
         #
         # which is correct for the success path above and leaves the
-        # failure path with no recovery at all. On 2026-09-24 the
-        # registration call to api.github.com hung (660B out, nothing
-        # back), systemd killed ExecStartPre at the 90s
-        # DefaultTimeoutStartSec, the unit latched `failed`, and CI was
-        # dead for 56 minutes until someone started it by hand — with
-        # two PRs queued behind it the whole time (#736).
+        # failure path with no recovery at all: a hung registration call
+        # to api.github.com gets ExecStartPre killed at the 90s
+        # DefaultTimeoutStartSec, the unit latches `failed`, and CI stays
+        # dead until someone starts it by hand (#736).
         #
         # `Restart` is a plain assignment inside upstream's `mkMerge`
         # list and `serviceOverrides` merges last but at the same
@@ -184,7 +179,7 @@ _: {
         # StartLimitIntervalUSec=10s). The consequence, measured on
         # hpp-1 by blocking the runner's egress to api.github.com:
         #
-        # - Slow hang (the 09-24 shape, egress DROPped): each attempt
+        # - Slow hang (egress DROPped): each attempt
         #   burns the full 90s start timeout, so attempts are 90s apart
         #   and the 10s window never accumulates. Observed 8 restarts
         #   over 12m, `activating` throughout, never `failed`; the unit
@@ -207,9 +202,8 @@ _: {
         # Do NOT widen StartLimitIntervalSec to make either path reach
         # `failed`. systemd's rate limiting counts *every* start,
         # including the ~96/day successful ephemeral re-registrations,
-        # and widening it reintroduces exactly #736's defect — a
-        # transient fault latching the unit off until someone starts it
-        # by hand. Measured 7d on hpp-1 (694 normal starts): minimum gap
+        # and widening it reintroduces the latch-off above — a transient
+        # fault leaving the unit off until someone starts it by hand. Measured 7d on hpp-1 (694 normal starts): minimum gap
         # 20s, p05 23s, median 62s, and max starts per rolling window of
         # 1 (10s) / 2 (30s) / 3 (60s) / 5 (120s). A 60s window with
         # burst 6 would separate normal (3) from fast-fail (11) cleanly
@@ -222,12 +216,9 @@ _: {
         serviceOverrides.Restart = lib.mkForce "always";
       };
 
-      # Nothing watched this unit until #736 — a failed start was both
-      # terminal *and* invisible, and the outage was found only by a
-      # human noticing a stalled Actions queue. Keyed off `runnerName`
-      # rather than hardcoded, so it follows the module to another host
-      # exactly like the unit name does. Entries omit the `.service`
-      # suffix (modules/system/observability-options.nix).
+      # Keyed off `runnerName` rather than hardcoded, so it follows the
+      # module to another host exactly like the unit name does. Entries
+      # omit the `.service` suffix (modules/system/observability-options.nix).
       myObservability.monitoredSystemdUnits = [ "github-runner-${runnerName}" ];
 
       myObservability.metricRuleGroups.github-runner.groups = [

@@ -1,28 +1,15 @@
 # App state - single source of truth for server-owned on-disk state
 # and its backup policy.
 #
-# Before this module, every native server-app with persistent state
-# declared the SAME path in three-to-four hand-synced places:
-#   1. `preservation.preserveAt."/persist".directories` (so the state
-#      survives a reboot under impermanence),
-#   2. `services.restic.backups.server.paths` (so it lands in the
-#      nightly snapshot),
-#   3. `expectedPreservedDirs` in modules/profiles/server-apps.nix (the
-#      structural guard).
-#
-# #136 was exactly this class of bug: the native arrs shipped on
-# hpp-1 with impermanence enabled but no preservation entry, and only
-# the lack of a reboot between deploy and audit kept it from silently
-# wiping state. The `expectedPreservedDirs` guard made that structural,
-# but it was itself a fourth edit and could not catch a missing restic
-# path or a stale entry left behind after removal.
-#
-# `myAppState.<app>` collapses all of that into one declaration. From a
-# single entry this module derives the preservation entry and, unless
-# explicitly opted out, the restic path; the two server-apps profiles
-# derive their `expectedPreservedDirs` guard from `config.myAppState` (see the
-# comment there). Adding owned state now means one `myAppState.<name>`
-# block in its module and no profile edit.
+# Persistent server-app state needs a preservation entry (to survive the
+# impermanence rollback), a restic path, and coverage by the
+# `expectedPreservedDirs` guard in modules/profiles/server-apps.nix.
+# `myAppState.<app>` is the one declaration all three derive from: this
+# module renders the preservation entry and, unless opted out, the restic
+# path; the profile derives its guard from `config.myAppState`. Adding
+# owned state is one `myAppState.<name>` block in its module and no
+# profile edit. Don't hand-write those paths separately: a missed
+# preservation entry silently wipes state on the next reboot (#136).
 #
 # That guard can only see state somebody declared. `myAppStateAudit`
 # (below) is the independent check (#1024): on a preservation host it
@@ -226,7 +213,7 @@ _: {
             # Catch the same mistake from any preservation entry, not only
             # myAppState ones: everything under /var/lib/private is a
             # DynamicUser StateDirectory, and preservation's root default
-            # re-creates #949 for it.
+            # breaks it the same way (#949).
             ++
               map
                 (d: {

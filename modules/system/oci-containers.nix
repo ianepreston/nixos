@@ -183,9 +183,7 @@ _: {
           # Guard the port-bind emitter above: it builds
           # "127.0.0.1:${port}:${containerPort}" whenever `port` is set, so a
           # null `containerPort` would emit a malformed bind ending in a bare
-          # colon. `containerPort` defaults to `config.port`, so nothing trips
-          # this today — it's a latent guard against a future app decoupling
-          # the two.
+          # colon.
           assertions = lib.mapAttrsToList (name: app: {
             assertion = app.port == null || app.containerPort != null;
             message = "myContainerApp.${name}: containerPort must not be null when port is set";
@@ -240,16 +238,12 @@ _: {
           # analogue of what `myAppState` does for native apps
           # (modules/system/app-state.nix).
           #
-          # This deliberately replaces the old blanket `/var/lib/containers`
-          # backup path (#567). That path swept in podman's image store at
-          # /var/lib/containers/storage, which was 75 GB of amos1's 102 GB
-          # snapshot — layers a `podman pull` reproduces for free. Enumerating
-          # the app dirs instead keeps the intent legible at the declaration
-          # site: back up app state, not the image cache. Also dropped as a
-          # side effect, all reproducible: /var/lib/containers/cache (podman's
-          # blob-info sqlite), apprise's config dir (re-rendered from sops by
-          # each consumer's oneshot), and orphaned dirs left on disk by apps
-          # removed in #425.
+          # Don't back up `/var/lib/containers` wholesale: that sweeps in
+          # podman's image store at /var/lib/containers/storage (75 GB of
+          # amos1's 102 GB snapshot, #567) — layers a `podman pull` reproduces
+          # for free — plus podman's blob-info cache and orphaned dirs.
+          # Enumerating the app dirs keeps the intent legible at the
+          # declaration site: back up app state, not the image cache.
           #
           # An app with nothing worth persisting sets `stateDirs = [ ]` and so
           # contributes no path.
@@ -285,10 +279,9 @@ _: {
 
             # ---- Image store garbage collection ------------------------------
             #
-            # Nothing reclaimed podman's image store before #570: renovate
-            # bumps image tags continuously and every superseded layer set
-            # stayed forever (92 GB of /var/lib/containers/storage on hpp-1,
-            # 88% of it unreferenced).
+            # Renovate bumps image tags continuously; without this every
+            # superseded layer set stays in podman's image store forever
+            # (#570).
             #
             # Upstream's `virtualisation.podman.autoPrune` is deliberately not
             # used. It runs `podman system prune`, which has two properties

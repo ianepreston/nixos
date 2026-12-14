@@ -1,12 +1,9 @@
-# Alertmanager — Discord receiver (via Discord's Slack-compatible
-# `/slack` endpoint) + a Watchdog → healthchecks.io heartbeat receiver.
-# Config rendered through envsubst so webhook URLs never hit /nix/store.
+# Alertmanager — Discord receiver (native `discord_configs`) + a
+# Watchdog → healthchecks.io heartbeat receiver. Config rendered through
+# envsubst so webhook URLs never hit /nix/store.
 #
-# Note: services.prometheus.alertmanager (the nixpkgs option) lives
-# under the prometheus module namespace, but the runtime alertmanager
-# unit is independent from the prometheus unit. Keeping the config
-# next to its sops template + forward-auth registration here, even
-# though the actual option lives under `services.prometheus.alertmanager`.
+# The nixpkgs option lives under `services.prometheus.alertmanager`, but
+# the alertmanager unit is independent of any prometheus unit.
 _: {
   flake.modules.nixos.alertmanager =
     {
@@ -19,8 +16,8 @@ _: {
       alertmanagerPort = 9093;
     in
     {
-      # Silences + notification log, persisted so a silence survives the
-      # nightly upgrade reboot; not backed up. DynamicUser state at the
+      # Silences + notification log, persisted so a silence survives a
+      # reboot; not backed up. DynamicUser state at the
       # private path, systemd's default StateDirectoryMode (0755) (#949).
       myAppState.alertmanager = {
         stateDir = "/var/lib/private/alertmanager";

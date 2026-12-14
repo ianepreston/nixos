@@ -159,8 +159,9 @@ in
     # llm-metrics. The router itself is a normal service worth monitoring.
     myObservability.monitoredSystemdUnits = [ "llama-cpp" ];
     # At llama-server's default verbosity its journal is load/serve
-    # diagnostics (model, slot, timing, auth failures), never prompt text, so a sandbox with this host's observation grant may
-    # read it (#782).
+    # diagnostics (model, slot, timing, auth failures), never prompt
+    # text, so a sandbox with this host's observation grant may read it
+    # (#782).
     myObservability.sandboxInspectableUnits = [ "llama-cpp.service" ];
 
     assertions = [
@@ -237,12 +238,11 @@ in
       requires = [ "sops-install-secrets.service" ];
 
       serviceConfig = {
-        # nixpkgs 26.11 replaced `extraFlags` and `modelsPreset` with a
-        # freeform `settings` attrset rendered in sorted key order. That
-        # cannot carry `myLlamaCpp.extraFlags`: raw argv tokens that must
-        # come last so they override the flags built here. So this module
-        # keeps owning the command line, the same argv the 26.05 module
-        # rendered, and upstream contributes only the hardening around it.
+        # Upstream's freeform `settings` attrset renders in sorted key
+        # order, so it cannot carry `myLlamaCpp.extraFlags`: raw argv
+        # tokens that must come last so they override the flags built
+        # here. So this module owns the command line, and upstream
+        # contributes only the hardening around it.
         ExecStart = lib.mkForce (
           lib.escapeShellArgs (
             [

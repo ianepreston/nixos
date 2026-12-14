@@ -1,33 +1,28 @@
 # VictoriaMetrics + vmalert — metrics storage / scrape / rule evaluation,
 # plus the Prometheus exporter modules and cAdvisor (container metrics).
 #
-# Replaces the Prometheus storage + rule evaluator from #126. The
-# `services.prometheus.exporters.*` namespace is kept (it does not
-# depend on `services.prometheus.enable`; each exporter sub-option
-# creates its own systemd unit). No top-level alias exists for
-# `prometheus-node-exporter` etc. in nixpkgs, so the option path stays
-# under the prometheus namespace even though there is no prometheus
+# Exporters use the `services.prometheus.exporters.*` namespace: it does
+# not depend on `services.prometheus.enable` (each exporter sub-option
+# creates its own systemd unit) and nixpkgs has no top-level alias, so
+# the option path stays there even though there is no prometheus
 # storage on the host.
 #
 # Components:
 #   victoriametrics — scrapes node/postgres/mysqld/redis/caddy/cadvisor/
-#                     vector/itself; 45d retention (see `retentionPeriod`
-#                     below, raised from 15d for #458), ephemeral on-disk.
-#                     The vector job exists so a silent pfSense syslog
-#                     feed is alertable — see PfsenseLogsAbsent.
-#   vmalert         — evaluates the rule YAML and emits to alertmanager.
-#                     MetricsQL is a strict PromQL superset, so the
-#                     existing rule expressions move over unchanged.
+#                     vector/itself; retention is `retentionPeriod`
+#                     below. The vector job exists so a silent pfSense
+#                     syslog feed is alertable — see PfsenseLogsAbsent.
+#   vmalert         — evaluates the rule YAML (MetricsQL, a PromQL
+#                     superset) and emits to alertmanager.
 #   cAdvisor        — per-container cgroups metrics (podman containers).
-#   Prometheus exporters — node/postgres/mysqld/redis, all unchanged.
+#   Prometheus exporters — node/postgres/mysqld/redis.
 #
-# Data is ephemeral by design (#65 / #126) *for host-failure DR* —
-# there is no restic hook. If the host dies, rules, exporters,
-# dashboards recreate themselves declaratively; only the historical
-# timeseries is lost. Routine reboots are a different case: the
-# storage dir is preserved across the impermanence rollback (see
-# modules/system/preservation-server.nix) so `retentionPeriod` below
-# means what it says. Closes #578.
+# No restic hook, by design: data is ephemeral *for host-failure DR*.
+# If the host dies, rules, exporters, dashboards recreate themselves
+# declaratively; only the historical timeseries is lost. Routine
+# reboots are a different case: the storage dir is preserved across the
+# impermanence rollback (`myAppState` below) so `retentionPeriod` means
+# what it says.
 _: {
   flake.modules.nixos.victoriametrics =
     {
@@ -42,17 +37,14 @@ _: {
       vmalertHost = "vmalert.${hostSpec.serverDomain}";
 
       # Textfile collector — writable by root oneshots, scraped by
-      # node_exporter's textfile collector. Used by server-backups.nix
-      # to publish per-snapshot restic stats once per nightly backup.
-      # This stack owns the directory's creation (tmpfiles below) and the
+      # node_exporter's textfile collector. This stack owns the directory's creation (tmpfiles below) and the
       # node_exporter flag; the path itself is the shared contract in
       # modules/system/observability-options.nix, which every producer
       # reads too.
       textfileDir = config.myObservability.nodeExporterTextfileDirectory;
 
       vmPort = 8428;
-      # The retired controller only displaced this default on amos1. Keep the
-      # dev host's existing loopback endpoint unchanged (#714).
+      # Per-environment loopback port (#714).
       vmalertPort = if hostSpec.serverEnvironment == "prod" then 8880 else 8881;
       alertmanagerPort = 9093;
       caddyMetricsPort = 2019;
@@ -84,16 +76,15 @@ _: {
       # that tracks CPU load: 1331 rpm at 42°C idle, ~1650 at the
       # 70-76°C the host sits at under its normal Jellyfin/Valheim
       # background, and 2109 after 45s of all-core load with Tctl
-      # pinned at 90°C. That last number answers the open question in
-      # #637 — the BIOS curve does reach the ARCTIC Alpine 23 CO
-      # fan's rated 2000 rpm ceiling, so there is no headroom left to
-      # reclaim from a BIOS setting.
+      # pinned at 90°C — the BIOS curve already reaches the ARCTIC
+      # Alpine 23 CO fan's rated 2000 rpm ceiling, so there is no
+      # headroom left to reclaim from a BIOS setting.
       #
       # `pwm1` is deliberately unused: it read a constant 51 across
       # that entire ramp, so the chip's PWM registers do not reflect
-      # the duty the firmware's fan curve is actually applying. The
-      # "same duty, falling RPM" bearing-wear rule #637 sketches
-      # cannot be built on it, and building it off a temperature band
+      # the duty the firmware's fan curve is actually applying. A
+      # "same duty, falling RPM" bearing-wear rule cannot be built on
+      # it, and building it off a temperature band
       # instead needs a baseline this host has no history for yet.
       cpuFanRpm = ''max by (instance) (node_hwmon_fan_rpm{chip=~"platform_it87.*",sensor="fan1"})'';
 
@@ -101,10 +92,9 @@ _: {
         lib.attrValues config.myObservability.metricRuleGroups
       );
 
-      # Same alert content as the prior prometheus.ruleFiles; vmalert
-      # accepts the Prometheus rule YAML verbatim. Watchdog stays in
-      # its own group so the route in alertmanager.nix
-      # (alertname="Watchdog" → heartbeat) still matches.
+      # Prometheus rule YAML, which vmalert accepts verbatim. Watchdog
+      # stays in its own group so the route in alertmanager.nix
+      # (alertname="Watchdog" → heartbeat) matches.
       ruleGroups = {
         groups = [
           {
@@ -123,10 +113,8 @@ _: {
             rules = [
               {
                 # `job="nut"` is excluded because the power group below
-                # owns that job's up-ness with far better runbooks, and
-                # firing both gave two pages for one fault (#643). The
-                # `instance` label there is a loopback exporter port,
-                # which told a human nothing anyway.
+                # owns that job's up-ness with far better runbooks;
+                # firing both would page twice for one fault (#643).
                 alert = "InstanceDown";
                 expr = ''up{job!="nut"} == 0'';
                 for = "5m";
@@ -162,18 +150,11 @@ _: {
                 # looks exactly like a quiet network, so nothing short of
                 # an absence rule can see it.
                 #
-                # It used to also be non-self-healing: a datagram arriving
-                # while vector was down hit a closed port (the firewall
-                # rule accepts it), the kernel answered ICMP
-                # port-unreachable, and FreeBSD syslogd treated that
-                # ECONNREFUSED as fatal and detached the target for good.
-                # vector.nix now drops outbound port-unreachable toward
-                # the router, so a vector bounce loses only the datagrams
-                # sent during it and the feed resumes on its own. This
-                # rule stays because the feed can still go quiet for
-                # reasons that fix does not cover — the router's syslog
-                # config being changed or disabled, syslogd dying on the
-                # box, or the mgmt path between the two breaking.
+                # vector.nix keeps a vector bounce from detaching the
+                # router (see its header), but the feed can still go quiet
+                # for other reasons — the router's syslog config being
+                # changed or disabled, syslogd dying on the box, or the
+                # mgmt path between the two breaking.
                 #
                 # The `and on() sum(up{job="vector"}) == 1` guard keeps
                 # this distinct from vector simply being down, which
@@ -182,27 +163,21 @@ _: {
                 # stopped talking to it", which is the case nothing else
                 # can see.
                 #
-                # The `absent(...)` branch is load-bearing and was
-                # missing: vector only publishes a component's
-                # `received_events_total` after that component has
-                # handled its first event, so a vector restart while the
-                # router is detached leaves the series *absent*, not
-                # zero — and `rate(...) == 0` over a series that does not
-                # exist matches nothing and never fires. That is exactly
-                # the shape this rule is meant to catch, and exactly how
-                # it was missed: on 2026-08-31 an auto-upgrade bounced
-                # vector on both servers, syslogd detached both targets
-                # with `sendto: Connection refused`, and the feed stayed
-                # dead with no alert until someone looked. `absent()`
-                # covers the restarted-and-never-fed case; the rate
-                # branch still covers the went-quiet-while-running one.
+                # The `absent(...)` branch is load-bearing: vector only
+                # publishes a component's `received_events_total` after
+                # that component has handled its first event, so a vector
+                # restart while the router is detached leaves the series
+                # *absent*, not zero — and `rate(...) == 0` over a series
+                # that does not exist matches nothing and never fires.
+                # `absent()` covers the restarted-and-never-fed case; the
+                # rate branch covers the went-quiet-while-running one.
                 #
                 # `on()` rather than `on(instance)`: the `absent()`
                 # branch synthesises a series carrying only the matcher's
                 # own labels, with no `instance` to join on. Each host
                 # scrapes exactly one vector (127.0.0.1:9598, see the
-                # scrape config below), so the instance join was never
-                # doing anything anyway.
+                # scrape config below), so an instance join would add
+                # nothing.
                 #
                 # 15m window with a 10m confirmation. Measured over a 30m
                 # sample of the live feed, the largest gap between
@@ -211,19 +186,11 @@ _: {
                 # carries better than a 20x margin over observed silence.
                 #
                 # Keyed on the `pfsense_filterlog` *transform*, not the
-                # `pfsense` source. pfSense forwards under three separate
-                # `syslog.conf` entries, and syslogd's fatal
-                # ECONNREFUSED detach is per entry — so on 2026-09-08 the
-                # `!filterlog` entries died on both hosts while the
-                # `!dhcpd` ones lived, and a WAN lease renewal every ~2h
-                # kept the source counter non-zero and this rule quiet
-                # while the feed the ingest exists for was dead (#581).
-                # The transform receives only filterlog events (see the
-                # `pfsense_route` split in vector.nix), so its counter is
-                # the specific thing worth watching. It strictly dominates
-                # the old source-wide expression — the whole source dying
-                # kills filterlog too — hence a retarget rather than a
-                # second alert.
+                # `pfsense` source: syslogd's fatal detach is per
+                # `syslog.conf` entry, so a dead `!filterlog` entry can hide
+                # behind dhcpd's ~2h WAN lease renewals (#581; see the
+                # `pfsense_route` split in vector.nix). The whole source
+                # dying kills filterlog too, so this one rule covers both.
                 alert = "PfsenseLogsAbsent";
                 expr = ''(absent(vector_component_received_events_total{component_id="pfsense_filterlog",component_kind="transform"}) or sum(rate(vector_component_received_events_total{component_id="pfsense_filterlog",component_kind="transform"}[15m])) == 0) and on() sum(up{job="vector"}) == 1'';
                 for = "10m";
@@ -237,27 +204,19 @@ _: {
                 # Log-rate runaway — "something on this host is flooding
                 # the journal", deliberately not scoped to a unit (#590).
                 #
-                # The gap this fills: on 2026-09-08 the Valheim container
-                # wedged into a 68/s logging loop after a single transient
-                # HTTP failure (see the GetPublicIP block in
-                # modules/apps/valheim.nix) and wrote 1.04 GB of journal —
-                # ~96% of hpp-1's 24h volume — in under four hours. Not one
-                # existing rule fired, and each was correct to stay silent:
-                # the unit never failed (SystemdUnitFailed), systemd never
-                # restarted it (ServiceRestartLoop, NRestarts=0), the game
-                # server was up and serving throughout (ValheimServerDown),
-                # its exporter kept publishing (ValheimMetricsStale), and
-                # journald's rotation absorbed the gigabyte without going
-                # near a disk threshold (FilesystemAlmostFull). journald's
-                # own rate limiter did not engage either — the NixOS default
-                # (RateLimitInterval=30s, RateLimitBurst=10000) permits
-                # 333 msg/s per service, and the loop sat well under it.
+                # The gap this fills: a healthy service wedged into a
+                # logging loop (e.g. Valheim at 68/s after one transient
+                # HTTP failure, 1.04 GB of journal in under four hours; see
+                # the GetPublicIP block in modules/apps/valheim.nix) trips
+                # no other rule — the unit doesn't fail or restart, the app
+                # keeps serving, journald rotation keeps the disk clear, and
+                # journald's own rate limiter (NixOS default 333 msg/s per
+                # service) doesn't engage.
                 #
                 # A healthy service logging itself into the ground is a
                 # whole class of failure with no signal of its own, so this
                 # names no unit: it fires on the aggregate and the operator
-                # finds the culprit. A per-unit rule would only ever have
-                # caught the one instance already seen.
+                # finds the culprit.
                 #
                 # No new exporter — vector's `internal_metrics` source
                 # (modules/system/vector.nix) already counts every event its
@@ -283,7 +242,7 @@ _: {
                 # on a runaway that has no reason to ever stop. Do not trade
                 # the `for` down without re-measuring — a burst threshold
                 # high enough to reject nix-gc on its own (>140/s) would
-                # have to sit above the 68/s loop this rule exists for.
+                # sit above the 68/s loop this rule exists for.
                 #
                 # Caveat when it does fire: vector reads the journal from a
                 # persisted cursor, so a vector outage long enough to build
@@ -328,12 +287,10 @@ _: {
               {
                 # Retention drift. `restic forget` groups snapshots
                 # before applying the policy, and its default grouping
-                # (`host,paths`) fragmented ours into one frozen,
-                # never-expiring budget per paths-set — so the repo held
-                # ~4x the intended snapshots for months with nothing
-                # watching (#568). `--group-by host` in
-                # modules/system/server-backups.nix fixes the cause;
-                # this watches the effect. 7 daily + 4 weekly + 6
+                # (`host,paths`) fragments ours into one frozen,
+                # never-expiring budget per paths-set (#568).
+                # `--group-by host` in modules/system/server-backups.nix
+                # prevents the cause; this watches the effect. 7 daily + 4 weekly + 6
                 # monthly is ~17 in steady state, so 25 leaves room for
                 # a manual snapshot or two without flapping. Metric is
                 # rewritten once per nightly backup, hence the long
@@ -350,19 +307,15 @@ _: {
               {
                 # Liveness check for the metric ResticSnapshotCountHigh
                 # above depends on — same role as ValheimMetricsStale /
-                # LlamaMetricsStale / PodmanImageMetricsStale, and
+                # LlamaMetricsStale (app modules) / PodmanImageMetricsStale, and
                 # restic-metrics-server.service is left out of the
                 # unit-include regex below for the same reason.
                 #
-                # Two branches, because for restic "gone" is the failure
-                # mode that actually happened (#579) and a bare
-                # `time() - mtime` cannot see it. textfileDir lives on
-                # the rolled-back @root subvolume, so restic.prom is
-                # destroyed on every boot; until #579 nothing rewrote it
-                # until the next 03:00 backup, leaving
-                # ResticSnapshotCountHigh evaluating an empty vector for
-                # ~22h a day with no complaint from anything. A missing
-                # file means *no* node_textfile_mtime_seconds series to
+                # Two branches, because for restic "gone" is a real
+                # failure mode (#579) and a bare `time() - mtime` cannot
+                # see it: textfileDir lives on the rolled-back @root
+                # subvolume, so restic.prom is destroyed on every boot. A
+                # missing file means *no* node_textfile_mtime_seconds series to
                 # subtract from, so the staleness branch alone is silent
                 # in precisely the case worth alerting on.
                 #
@@ -456,18 +409,13 @@ _: {
                 };
               }
               {
-                # Was ContainerRestartLoop, keyed on
-                # `container_start_time_seconds{name!=""}`. That selector
-                # matched nothing and the alert could never fire for any
-                # container on any host: cAdvisor discovers podman
-                # containers by cgroup and never populates a `name` label,
-                # so while `count(container_start_time_seconds)` was 141,
-                # `count(container_start_time_seconds{name!=""})` was 0.
-                #
                 # systemd's own NRestarts counter is the honest source —
                 # it is what actually decides a restart happened, it comes
                 # pre-scoped by the unit-include regex above, and it covers
-                # native services too, hence the rename off "Container".
+                # native services too. Don't key this on cAdvisor's
+                # `container_start_time_seconds{name!=""}`: cAdvisor
+                # discovers podman containers by cgroup and never
+                # populates `name`, so that selector matches nothing.
                 #
                 # The github-runner unit is excluded because restarting
                 # is its design, not its failure mode: the ephemeral
@@ -476,12 +424,11 @@ _: {
                 # modules/system/github-runner.nix). Measured over 7d on
                 # hpp-1 that is 670 restarts, and of the 122 fifteen-
                 # minute buckets containing any restart, 95 (78%) are at
-                # or over this threshold, peaking at 12 — so tracking the
-                # unit (#736) without this exclusion would leave the
-                # alert near-permanently firing and train the Discord
-                # channel to ignore it. The runner's own failure shapes
-                # are covered by SystemdUnitFailed and by
-                # GithubRunnerStuckActivating instead. The selector is
+                # or over this threshold, peaking at 12 — so without this
+                # exclusion the alert would fire near-permanently and
+                # train the Discord channel to ignore it. The runner's own
+                # failure shapes are covered by GithubRunnerDown
+                # (modules/system/github-runner.nix) instead. The selector is
                 # the `github-runner-.*` prefix rather than one host's
                 # unit name so it keeps working if the runner moves.
                 alert = "ServiceRestartLoop";
@@ -504,18 +451,17 @@ _: {
                 };
               }
               {
-                # Podman's image store grew unbounded until #570 (92 GB on
-                # hpp-1, 88% of it unreferenced) because nothing pruned
-                # it. FilesystemAlmostFull does eventually catch that, but
+                # Catches podman's image store growing unbounded, e.g. a
+                # prune that stopped reclaiming (#570). FilesystemAlmostFull
+                # does eventually catch that, but
                 # only once / is 80% full and without saying which
                 # directory did it. This fires far earlier and names the
                 # cause.
                 #
                 # 40 GB sits comfortably above the steady state the
-                # daily podman-image-prune leaves behind: hpp-1 settled at
-                # 15 GB over 24 images (the running set plus two weeks of
-                # superseded tags) on the first pass, down from 81 GB over
-                # 125. A legitimate burst of renovate bumps will not trip
+                # daily podman-image-prune leaves behind (hpp-1: ~15 GB
+                # over 24 images, the running set plus two weeks of
+                # superseded tags). A legitimate burst of renovate bumps will not trip
                 # it; a prune that has quietly stopped reclaiming will,
                 # within a few weeks and long before the disk rule would.
                 # Metric comes from modules/system/oci-containers.nix.
@@ -530,7 +476,7 @@ _: {
               }
               {
                 # Same liveness-check-on-the-checker shape as
-                # ValheimMetricsStale / LlamaMetricsStale above, and
+                # ResticMetricsStale above, and
                 # podman-image-metrics.service is left out of the
                 # unit-include regex for the same reason. 1h is roughly
                 # four missed runs of the 15m timer.
@@ -556,7 +502,7 @@ _: {
             ];
           }
           {
-            # Temperature alerts (#240, retuned in #636). CPU package
+            # Temperature alerts (#240, #636). CPU package
             # temps come from node_exporter's hwmon collector; see
             # `cpuPackageTemp` above for the vendor-agnostic match.
             # iGPUs share the CPU package thermal zone, so there is no
@@ -566,14 +512,14 @@ _: {
             # hosts without an NVIDIA GPU.
             #
             # The two CPU rules average over a 30m window instead of
-            # gating an instantaneous threshold behind `for:`. The
-            # original `> 80 for 10m` / `> 90 for 5m` form needs the
+            # gating an instantaneous threshold behind `for:`. A
+            # `> 80 for 10m` / `> 90 for 5m` form needs the
             # temperature to stay above the line for the whole window,
             # which amos1 never does: its cooler is an ARCTIC Alpine
             # 23 CO (95 W rated) on a 105 W / 142 W PPT Ryzen 7 5800X,
             # deliberately undersized to fit the rack case, so it
             # spikes into the 80s and falls back within a minute or
-            # two. Over 15 days both rules only ever reached `pending`
+            # two. Over 15 days that form only ever reached `pending`
             # — 32 hours of them, including a 90.9°C peak — and
             # neither fired. A window average counts the dips, so
             # "hot in bursts all afternoon" and "pinned at 90°C" stop
@@ -626,14 +572,12 @@ _: {
                 # so anything under 500 is a stopped fan, a pulled
                 # header or a dead tach — not a slow one.
                 #
-                # 5m rather than the "couple of minutes" #637
-                # suggests. The CPU defends itself by throttling at
+                # 5m: the CPU defends itself by throttling at
                 # 90°C, so this alert's job is to get a human
                 # looking rather than to prevent damage in seconds,
                 # and the wider window rides out both a tach glitch
                 # and a BIOS fan-stop dip should Q-Fan ever be set
-                # to allow one (it does not today — the fan was
-                # still turning at 42°C).
+                # to allow one (it does not — the fan turns at 42°C).
                 alert = "HostCPUFanStopped";
                 expr = "${cpuFanRpm} < 500";
                 for = "5m";
@@ -763,18 +707,13 @@ _: {
             # without crying wolf. That does mean a slow 10°C
             # degradation stays under the line; catching that needs
             # fan RPM, which HostCPUFanNotRamping in the temperature
-            # group above now supplies (#637) — "hot with the fan
+            # group above supplies (#637) — "hot with the fan
             # slow" is a far sharper statement than any temperature
             # threshold alone.
             #
-            # The alternative — comparing against this host's own
-            # reading two weeks ago — was originally rejected because
-            # retention was 15 days, so `offset 14d` sat on the edge of
-            # the data and would silently evaluate to nothing after any
-            # gap. That reason expired when retention went to 45d (see the
-            # header): 14d is now well inside the window. The comparison is
-            # therefore viable again and simply hasn't been revisited —
-            # treat this as an open option, not a closed one.
+            # Comparing against this host's own reading two weeks ago
+            # (`offset 14d`, well inside `retentionPeriod`) is a viable
+            # alternative that hasn't been tried.
             #
             # Own group with a 5m interval rather than the file-wide
             # 30s: a 24h mean cannot move meaningfully in half a
@@ -878,8 +817,8 @@ _: {
                 # also means the 5-minute pfSense cron watchdog has
                 # already failed twice over.
                 #
-                # Since #728, `snmp_pfsense` is scraped by amos1
-                # only, so this split exists on prod alone. On hpp-1
+                # `snmp_pfsense` is scraped by amos1 only (#728), so
+                # this split exists on prod alone. On hpp-1
                 # the `up{job="snmp_pfsense"}` series is absent, the rule
                 # can never fire, and the router case falls into
                 # UpsNoCommunication's `unless on()` branch below —
@@ -946,9 +885,8 @@ _: {
                 # the same selector CertificateMetricAbsent guards
                 # below, so the absent check covers exactly the series
                 # this rule depends on. A third party's certificate
-                # is not ours to act on: healthchecks.io's once sat
-                # under 21d for ~17 days and re-posted to Discord
-                # every 4h with nothing to do but wait (#770). With
+                # is not ours to act on: one under 21d re-posts to
+                # Discord every 4h with nothing to do but wait (#770). With
                 # public CA lifetimes heading for 47d, a threshold on
                 # someone else's renewal habits would fire every
                 # cycle. An actually-invalid third-party cert still
@@ -967,15 +905,9 @@ _: {
                 # rule correct on its own reading if that ever
                 # changes.
                 #
-                # Alerted per endpoint rather than the old
-                # `min by (group)`. That aggregation existed because
-                # the cert condition sat on all ~37 app probes, so a
-                # per-endpoint rule would have fired ~37 identical
-                # alerts for one wildcard. With one `tls://` endpoint
-                # per certificate there is one series per cert, and
-                # `name` is a finer split than `group` was — it names
-                # the certificate rather than the coarse
-                # ours-vs-theirs bucket.
+                # Alerted per endpoint: with one `tls://` endpoint per
+                # certificate there is one series per cert, and `name`
+                # names the certificate.
                 #
                 # 21d threshold, sitting in a deliberate gap: Caddy
                 # renews a 90d Let's Encrypt cert at ~30d
@@ -996,13 +928,9 @@ _: {
                 };
               }
               {
-                # The companion to CertificateExpiringSoon above, and it
-                # exists because that rule's coverage is now a *single*
-                # series. Cert expiry used to be measured on all ~37 app
-                # probes, so losing one still left 36 watching the same
-                # wildcard; the `tls://` split traded that accidental
-                # redundancy for correctness, and this restores the
-                # loudness it also traded away.
+                # The companion to CertificateExpiringSoon above, which
+                # depends on a *single* series per certificate, so losing
+                # that series must be loud.
                 #
                 # Three ways the signal can vanish silently, none of
                 # which fails anything at build or scrape time:
@@ -1063,7 +991,7 @@ _: {
 
       # Textfile collector directory. World-readable so node_exporter's
       # DynamicUser can traverse it; root-writable for the oneshots that
-      # publish `.prom` files into it (currently just server-backups).
+      # publish `.prom` files into it.
       systemd.tmpfiles.rules = [
         "d ${textfileDir} 0755 root root - -"
       ];
@@ -1103,11 +1031,8 @@ _: {
         '';
 
         # ========== Prometheus exporters ==========
-        # These live under the `services.prometheus.exporters.*`
-        # namespace but do not require `services.prometheus.enable`
-        # — each is an independent systemd unit. No top-level alias
-        # exists in nixpkgs, so the option path stays here even after
-        # the prometheus storage has been retired.
+        # `services.prometheus.exporters.*` without
+        # `services.prometheus.enable`; see the header.
         prometheus.exporters = {
           node = {
             enable = true;
@@ -1135,7 +1060,7 @@ _: {
               # Publishes node_systemd_service_restart_total (systemd's own
               # NRestarts counter) per unit. Off by default in node_exporter.
               # ServiceRestartLoop below is built on it — see the note there
-              # for why the cAdvisor-based predecessor never worked.
+              # for why cAdvisor can't serve.
               # Scoped by the same unit-include regex below, so this adds one
               # series per already-tracked unit rather than per unit on the host.
               "--collector.systemd.enable-restarts-metrics"
@@ -1215,13 +1140,10 @@ _: {
           # Loopback-only — Caddy proxies the UI (vmui) for human
           # access; scraping is local; no need to expose on the LAN.
           listenAddress = "127.0.0.1:${toString vmPort}";
-          # 15d had days to spare against the old daily Valheim restart
-          # cadence. #458 moved that to weekly, and judging its Phase 2
-          # ("restart only on update, reboot or deploy") means comparing
-          # several complete week-long cycles — 15d holds two. 45d holds
-          # six and costs ~350 MB: the whole store measured 116 MB for
-          # 15 days on amos1 (2026-09-14), on a filesystem with 331 GB
-          # free. Still ephemeral by design, see the header.
+          # 45d holds six complete week-long cycles (comparing several is
+          # what judging the weekly Valheim restart cadence needs, #458)
+          # and costs ~350 MB — the store measured ~116 MB per 15 days on
+          # amos1. Not backed up by design, see the header.
           retentionPeriod = "45d";
           prometheusConfig = {
             # 30s scrape gives Grafana enough samples for `rate()` over
@@ -1346,8 +1268,8 @@ _: {
             # exporter and stash the original into __param_target.
             # The `modules` query string (repeatable) selects which
             # generator profiles to walk; `auth` picks the auth name
-            # from snmp.yml (we kept the shipped `public_v2` slot
-            # with its community sed-substituted at build time).
+            # from snmp.yml (the shipped `public_v2` slot, its
+            # community substituted by sops at activation).
             #
             # pfSense bsnmpd only exposes standard mibII (no UCD-SNMP),
             # so we limit it to if_mib + system. Synology gets the
@@ -1357,17 +1279,14 @@ _: {
             # this fleet, so running them on both servers polls the
             # same agent twice for no redundancy — the dev host's
             # alerts are not the notification path. On the Omada
-            # switches that is not merely wasteful: their SNMP agent
-            # serializes concurrent walks, so two pollers doubled every
-            # walk (192.168.15.3 measured 17.6s against a ~8.8s solo
-            # walk) and left less headroom under the 25s
-            # `scrape_timeout` than one more walker costs. A single
-            # extra SNMP client anywhere on the network then pushed it
-            # over, `up` went to 0 and `InstanceDown` paged — observed
-            # 2026-09-22/23 and reproduced on demand. Gating here keeps
+            # switches it is harmful: their SNMP agent serializes
+            # concurrent walks, so two pollers double every walk and
+            # leave too little headroom under the 25s `scrape_timeout`
+            # for one more SNMP client on the network, which then
+            # drops `up` to 0 and pages InstanceDown. Gating here keeps
             # `services.prometheus.exporters.snmp` enabled on both
-            # hosts, so hpp-1 stays the ad-hoc diagnosis path (#629,
-            # #686, #693) while walking nothing on a schedule.
+            # hosts, so hpp-1 stays usable for ad-hoc walks while
+            # walking nothing on a schedule.
             ++ lib.optionals (hostSpec.serverEnvironment == "prod") [
               {
                 job_name = "snmp_pfsense";
@@ -1441,18 +1360,11 @@ _: {
               # modules/apps/omada-metrics.nix).
               #
               # The if_mib walk is ~1,200 PDUs over v3 AuthPriv and
-              # runs past the 10s default scrape_timeout, so every
-              # scrape was cancelled and the target read up=0 (#629).
-              # 25s leaves headroom inside the 30s interval.
-              #
-              # #638 sized that 25s against "~11s per switch (14.1s on
-              # the SG3428X)", but those were two-poller numbers — both
-              # servers walking the same serializing agent at once —
-              # and nothing recorded that they were, so they read as a
-              # property of the switch. Under the prod-only gating
-              # above the same walks measure 6.6s on 192.168.15.2 and
+              # runs past the 10s default scrape_timeout, which cancels
+              # every scrape (#629). 25s leaves headroom inside the 30s
+              # interval; solo walks measure 6.6s on 192.168.15.2 and
               # 9.0s on 192.168.15.3. Size any future timeout change
-              # against a walk you measured, not against a recorded
+              # against a solo walk you measured, not a two-poller
               # scrape_duration_seconds.
               {
                 job_name = "snmp_omada_switches";
@@ -1495,12 +1407,10 @@ _: {
               # `system` supplies sysName/sysUpTime so the two APs are
               # distinguishable in a dashboard.
               #
-              # if_mib was held back until a walk showed the EAPs serve
-              # it; firmware 1.4.3 Build 20260818 does, so #693 took it.
-              # Measured solo on hpp-1 after #728: 37ms, 22 packets,
-              # 463 PDUs, 447 series per AP — three orders of magnitude
-              # off the switches above, so no #629-style scrape_timeout
-              # bump; the 10s default is ample.
+              # if_mib is verified served by AP firmware 1.4.3 Build
+              # 20260818 (#693). A solo walk is 37ms, 463 PDUs, 447 series per
+              # AP — three orders of magnitude off the switches above,
+              # so the 10s default scrape_timeout is ample.
               #
               # Two properties of the EAP if_mib tree to know before
               # writing a query against it:
@@ -1513,8 +1423,7 @@ _: {
               #     octet rate as a floor, not a measurement, and lean
               #     on packets, errors, discards and ifOperStatus for
               #     anything load-bearing. This applies to what is kept
-              #     below as much as to what is dropped: wifi2 was at
-              #     2.5e9 of 4.295e9 when this was written.
+              #     below as much as to what is dropped.
               #   - `ifName` and `ifAlias` are empty on every AP
               #     interface; only `ifDescr` is populated, so ifDescr
               #     is the only label to name an AP interface by. It
@@ -1535,8 +1444,7 @@ _: {
               #     tunnelled-vap stub, and mld-wifi0, plausibly a
               #     Wi-Fi 7 multi-link pseudo-device these EAP77x
               #     would populate if MLO were enabled. Re-check that
-              #     one after the next firmware bump, the same trigger
-              #     that produced #693.
+              #     one after a firmware bump.
               #   - `lo`, which is not zero but is loopback: 5.7 kB
               #     over the life of the AP.
               #   - `eth0`, the uplink, already measured from the
@@ -1558,8 +1466,7 @@ _: {
               # discard them. A `drop` deny-list leaves label-less
               # series untouched. (`up` is synthesized by the scraper
               # and is not subject to metric_relabel_configs either
-              # way, so InstanceDown is unaffected regardless.) This is
-              # the first metric_relabel_configs in this file.
+              # way, so InstanceDown is unaffected regardless.)
               {
                 job_name = "snmp_omada_aps";
                 metrics_path = "/snmp";
@@ -1609,9 +1516,8 @@ _: {
         # Evaluates the rule YAML against VictoriaMetrics and emits to
         # the local Alertmanager. Single instance — the `main` name is
         # cosmetic; the systemd unit ends up `vmalert-main.service`.
-        # Rule format is identical to Prometheus's; MetricsQL is a
-        # strict PromQL superset so every existing expression carries
-        # over verbatim.
+        # Rule format is Prometheus's; MetricsQL is a strict PromQL
+        # superset.
         vmalert.instances.main = {
           enable = true;
           rules = ruleGroups // {
@@ -1622,11 +1528,11 @@ _: {
             "notifier.url" = [ "http://127.0.0.1:${toString alertmanagerPort}" ];
             "httpListenAddr" = "127.0.0.1:${toString vmalertPort}";
             # Match VM's scrape cadence so `rate()` and `for:` windows
-            # behave the same as they did under Prometheus's evaluator.
+            # line up with the samples.
             "evaluationInterval" = "30s";
             # Persist alert state back into VictoriaMetrics. Without this
-            # there's no record of what fired once an alert resolves —
-            # #239's false positive left nothing to query after the fact.
+            # there's no record of what fired once an alert resolves
+            # (#239).
             # remoteWrite emits the `ALERTS` / `ALERTS_FOR_STATE` series
             # (queryable in vmui for post-hoc correlation); remoteRead
             # restores pending-alert state across vmalert restarts so a
@@ -1649,9 +1555,8 @@ _: {
 
       # ========== Forward-auth UIs ==========
       # Both VM (vmui) and vmalert have built-in web UIs but no auth.
-      # Front them with the embedded authentik outpost — same
-      # `authentik_forward_auth` snippet that previously gated the
-      # prometheus UI.
+      # Front them with the embedded authentik outpost's
+      # `authentik_forward_auth` snippet.
       myAuthentik.forwardAuthApps = {
         victoriametrics = {
           host = vmHost;

@@ -9,11 +9,8 @@
 # but mixing v3 here / v2c there isn't worth it when pfSense is the
 # weak link. Defense in depth is the community string and the v3
 # credentials living in encrypted sops rather than plaintext in this
-# repo. There is no device-side source-IP restriction: this comment
-# claimed until #728 that each listener was restricted to hpp-1's IP,
-# and it never was — amos1 scraped every one of these devices for the
-# whole of VictoriaMetrics' retained history. Only amos1 scrapes them
-# now, but that is scrape-job gating in
+# repo. There is no device-side source-IP restriction: only amos1
+# scrapes these devices, but that is scrape-job gating in
 # modules/system/victoriametrics.nix, not an ACL on the device.
 #
 # Shipped snmp.yml: prometheus-snmp-exporter ships a `snmp.yml` with
@@ -44,19 +41,12 @@
 # files, and an auths-only file is valid on its own (verified against
 # 0.30.1 with --dry-run). Keeping them out of upstream's snmp.yml also
 # leaves them readable YAML rather than a replaceStrings target.
-# Nothing to sed here anyway — these credentials are ours, not an
-# upstream default.
 #
-# One Omada auth covers both switches and APs. There were two until
-# 2026-09-21: EAP770/EAP772 firmware 1.3.x did not implement AuthPriv,
-# so saving an AuthPriv site config made the controller warn and
-# silently apply AuthNoPriv + MD5 to the APs alone, and they needed
-# their own weaker `omada_v3_ap` entry. Firmware 1.4.3 Build 20260818
-# implements it: the APs began honouring the site's real
-# authPriv/SHA/AES setting and rejected the weaker requests outright
-# (`incoming packet is not authentic`), which broke the AP job until
-# it was pointed at `omada_v3` (#686). A firmware rollback would be a
-# deliberate act, and the deleted entry is recoverable from history.
+# One Omada auth (`omada_v3`, authPriv/SHA/AES) covers both switches and
+# APs. AuthPriv is verified on AP firmware 1.4.3 Build 20260818, where
+# the APs reject anything weaker than the site setting (`incoming packet
+# is not authentic`, #686); it fails on 1.3.x, which silently downgrades
+# the APs to AuthNoPriv + MD5.
 #
 # Listener is loopback-only; VictoriaMetrics scrapes locally via the
 # multi-target relabel pattern in modules/system/victoriametrics.nix.
@@ -86,8 +76,7 @@ _: {
       # All three secrets come from the shared file: the exporter runs
       # on both servers even though only amos1 carries the scrape jobs
       # (#728). Keeping it enabled on hpp-1 costs nothing while idle
-      # and keeps the dev host usable for ad-hoc walks — it is the
-      # diagnosis path #629, #686 and #693 were worked from.
+      # and keeps the dev host usable for ad-hoc walks.
       sops = {
         secrets = {
           "snmp/community".sopsFile = "${sopsFolder}/server-shared.yaml";
@@ -148,10 +137,7 @@ _: {
         # time dry-run check needs a store path.
         enableConfigCheck = false;
         # The module renders its own --config.file first; this one is
-        # appended after it and merged in. Split out rather than
-        # folded into the rendered snmp.yml above so the Omada
-        # credentials stay readable as YAML instead of a
-        # replaceStrings target.
+        # appended after it and merged in (see the header).
         extraFlags = [
           "--config.file=${config.sops.templates."snmp-omada.yml".path}"
         ];

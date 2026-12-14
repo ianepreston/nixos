@@ -1,17 +1,12 @@
 # Log-derived alert rules — everything alertable that lives in a log
 # line rather than a metric.
 #
-# Started as the security half of the 2026-08-26 monitoring review:
-# of the 34 alert rules on these hosts, none were security rules, and
-# the checklist in "Homelab Audit Scope, Threat Model and Checklist"
-# §5 asks for repeated auth failures, config-change events, and
-# new-device detection. Those rules (`security-auth`,
-# `security-config`) are still the bulk of the file and are why it
-# exists. It is named for the *mechanism* rather than for them
-# because the mechanism — a vmalert instance that can query
-# VictoriaLogs — is the scarce thing, and non-security rules that
-# need it have nowhere else to go: `omada-firmware` is the first
-# (#585).
+# The bulk is security rules (`security-auth`, `security-config`):
+# repeated auth failures and config-change events, per §5 of the
+# "Homelab Audit Scope, Threat Model and Checklist". The file is named
+# for the *mechanism* — a vmalert instance that can query VictoriaLogs —
+# because non-security log rules need it too and have nowhere else to
+# go (e.g. `omada-firmware` via `myObservability.logRuleGroups`, #585).
 #
 # Why a *second* vmalert instance. vmalert takes exactly one
 # `-datasource.url`, and these rules query VictoriaLogs, not
@@ -60,8 +55,7 @@ _: {
       ...
     }:
     let
-      # Reclaim 8881 on production now that vmalert-main returns to 8880.
-      # hpp-1 keeps its existing loopback endpoint unchanged (#714).
+      # Per-environment loopback port (#714).
       vmalertLogsPort = if hostSpec.serverEnvironment == "prod" then 8881 else 8882;
       victorialogsPort = 9428;
       victoriametricsPort = 8428;
@@ -79,9 +73,8 @@ _: {
       # string — the fields are not indexed. `unpack_json fields
       # (...)` parses just the two keys these rules need, at query
       # time, over the handful of lines the preceding word filters
-      # already selected. Parsing at ingest in vector.nix was the
-      # alternative; it was not worth widening every authentik log
-      # line's column set to serve two alert rules.
+      # already selected. Parsing at ingest in vector.nix would widen
+      # every authentik log line's column set to serve two alert rules.
       #
       # Two distinct failures reach this filter, confirmed by
       # driving both against a live authentik:

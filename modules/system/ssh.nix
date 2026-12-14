@@ -2,7 +2,6 @@
 # Consolidates NixOS + home-manager SSH configuration
 { inputs, ... }:
 {
-  # NixOS-level SSH configuration
   flake.modules.nixos.ssh =
     { lib, pkgs, ... }:
     {
@@ -31,13 +30,11 @@
         };
       };
 
-      # Automatically include home-manager SSH config for all users
       home-manager.sharedModules = [
         inputs.self.modules.homeManager.ssh
       ];
     };
 
-  # Home-manager-level SSH configuration
   flake.modules.homeManager.ssh = _: {
     programs.ssh = {
       enable = true;
@@ -50,8 +47,8 @@
           # Non-zero is load-bearing for the `ControlPersist yes` below.
           # A master whose peer rebooted or dropped off the network leaves
           # a stale socket behind, and with no keepalive every subsequent
-          # ssh to that host blocks on it indefinitely. At a 10m persist
-          # the socket aged out on its own; with no bound it doesn't.
+          # ssh to that host blocks on it indefinitely; with no persist
+          # bound nothing else reaps it.
           ServerAliveInterval = 60;
           ServerAliveCountMax = 3;
           HashKnownHosts = false;
@@ -61,8 +58,6 @@
           # unmultiplexed connection costs another touch. The recipes in
           # taskfiles/{recovery,bootstrap}.yaml fire many discrete ssh
           # calls per run; one master collapses them into a single touch.
-          # (`nixos-rebuild` already multiplexes internally over its own
-          # ControlPath, so `task deploy:*` was never the worst offender.)
           #
           # ControlPath deliberately sits directly in ~/.ssh rather than
           # the ~/.ssh/sockets dir base.nix creates: penguin loads this

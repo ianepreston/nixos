@@ -19,7 +19,7 @@
 # here so SQLite-backed app modules can opt into a pre-restic
 # `.backup` oneshot wherever this profile is in effect.
 #
-# Healthchecks.io liveness — closes #138. Prometheus rules catch units
+# Healthchecks.io liveness (#138). Prometheus rules catch units
 # that *failed*, but a timer that never fired (masked dep, disabled
 # unit, etc.) leaves no `state="failed"` sample to alert on. Each
 # backup unit therefore ExecStartPost-curls a per-job healthchecks.io
@@ -149,19 +149,15 @@
           # module that owns it: native apps via `myAppState`
           # (modules/system/app-state.nix), containerized apps via
           # `myContainerApp.<app>.stateDirs`
-          # (modules/system/oci-containers.nix).
-          #
-          # `/var/lib/containers` used to be listed here wholesale, which
-          # also swept in podman's image store — 75 GB of amos1's 102 GB
-          # snapshot, all of it re-pullable from registries (#567).
+          # (modules/system/oci-containers.nix, which explains why
+          # `/var/lib/containers` is not listed wholesale).
           paths = [
             "/var/backup/postgresql"
             "/var/backup/mysql"
           ];
 
-          # Caches inside an app's own state dir. Still needed with the
-          # narrowed paths above: these live under the per-app dirs that
-          # `myContainerApp` contributes, not under the image store.
+          # Caches inside an app's own state dir, under the per-app dirs
+          # that `myContainerApp` contributes.
           #
           # Cross-app glob patterns only. An exclude that carves a
           # single app's state dir belongs in that app's module next to
@@ -233,17 +229,15 @@
           # with a fresh 7/4/6 budget. Once a paths-set stops recurring
           # its group is frozen: no new snapshots arrive to age the old
           # ones out, so its newest ~17 are kept forever and pin their
-          # blobs against dedup. That kept ~4x the intended snapshots
-          # (60 on amos1, 72 on hpp-1, vs the ~17 the policy implies)
-          # until #568. One repo per host (see `repository` above) means
+          # blobs against dedup, keeping ~4x the snapshots the policy
+          # implies (#568). One repo per host (see `repository` above) means
           # grouping by host alone collapses to a single policy.
           #
           # `--retry-lock` is what keeps this unit from failing when the
           # metrics oneshot happens to be mid-walk: prune wants an
           # exclusive lock, the metrics job holds a read lock, and
-          # restic's default of zero retries turned a few seconds of
-          # overlap into exit 11 and a SystemdUnitFailed page — twice in
-          # the week after the metrics timer landed (#676). 10m is ~7x
+          # restic's default of zero retries turns a few seconds of
+          # overlap into exit 11 and a SystemdUnitFailed page (#676). 10m is ~7x
           # the longest hold measured on either side (prune 47s, metrics
           # walk up to 80s), so it absorbs the overlap without masking a
           # genuinely wedged lock for long.
@@ -267,14 +261,14 @@
           # Restic timer fires after the database dumps so each daily
           # snapshot contains the morning's dumps from both engines.
           # ExecStartPost runs only on successful ExecStart, giving us
-          # the "last successful snapshot" liveness the issue asks for.
+          # a "last successful snapshot" liveness signal.
           #
           # That "successful" is per-unit, not per-snapshot: nixpkgs puts
           # `backup`, `unlock` and `forget --prune` in three ExecStart=
           # lines of this one oneshot, so a prune that fails suppresses
           # both the heartbeat and the metrics refresh even though the
           # snapshot itself landed — see `--retry-lock` in `pruneOpts`
-          # above for the concurrency case that used to trigger that.
+          # above for the concurrency case.
           restic-backups-server = {
             after = [
               "mnt-backups.mount"
@@ -337,7 +331,7 @@
           # local pack cache so we don't re-download every pack from the
           # NAS each week. A failed check leaves the unit in `failed`
           # state, which is picked up by the `SystemdUnitFailed`
-          # Prometheus rule in observability.nix and routed to
+          # rule in victoriametrics.nix and routed to
           # Alertmanager → Discord like any other unit failure.
           #
           # `check` is the third exclusive-lock taker in this module, so
@@ -388,15 +382,11 @@
           # ExecStartPost trigger above.
           #
           # `textfileDir` sits on the rolled-back @root subvolume, so
-          # every `.prom` is wiped at boot. Every other producer in the
-          # repo already carries an OnBootSec (mylar3, sabnzbd, valheim,
-          # llama, podman-images, rollback-root) and so repopulates
-          # within minutes; restic was written *only* by the daily
-          # ExecStartPost at ~03:00, and the nixos-upgrade reboot lands
-          # at ~04:45 — destroying it for the remaining ~22h of the day.
-          # ResticSnapshotCountHigh (#568) was therefore evaluating an
-          # absent series almost all the time and had never once had
-          # data. Closes #579.
+          # every `.prom` is wiped at boot, and every producer needs an
+          # OnBootSec to repopulate. Written only by the ~03:00
+          # ExecStartPost, restic.prom would be gone from a ~04:45
+          # nixos-upgrade reboot until the next night, leaving
+          # ResticSnapshotCountHigh evaluating an absent series (#579).
           #
           # 6h rather than boot-only: a run that loses the race with the
           # /mnt/backups automount then self-heals long before the next
@@ -407,14 +397,12 @@
           # "lock-free": `snapshots`, `stats` and `ls` each take a read
           # lock, which conflicts with `forget --prune`'s exclusive one.
           #
-          # Hence a fixed OnCalendar grid rather than the
-          # `OnUnitActiveSec = "6h"` this started as. Relative-to-last-run
-          # meant the ExecStartPost trigger above re-armed the grid every
-          # night at the backup's own completion time, so 24h later a
-          # tick landed back inside the 03:00-03:30 backup window — a ~9%
-          # chance per host-night of overlapping, which collected two
-          # failures in the first week (#676). An absolute grid cannot
-          # drift into the window. 01:15/07:15/13:15/19:15 keeps the same
+          # Hence a fixed OnCalendar grid, not `OnUnitActiveSec = "6h"`:
+          # relative-to-last-run timing is re-armed every night by the
+          # ExecStartPost trigger above at the backup's own completion
+          # time, so 24h later a tick lands back inside the 03:00-03:30
+          # backup window (#676). An absolute grid cannot drift into the
+          # window. 01:15/07:15/13:15/19:15 keeps the same
           # four-a-day cadence and the same 12h ResticMetricsStale
           # budget, and clears both the nightly backup and the Sunday
           # `restic check` window (04:30 + 30m jitter) by over an hour.

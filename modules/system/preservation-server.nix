@@ -10,7 +10,7 @@
 #   - Host identity / system state (this module): SSH host keys,
 #     machine-id, nixos uid/gid db, systemd state, tailscale,
 #     postgres + mariadb data dirs, the /var/backup dumps, caddy ACME
-#     state, observability state.
+#     state.
 #   - Per-app state: each owning module declares `myAppState.<app>`, which
 #     derives its preservation entry and (unless `backup = false`) its restic
 #     path. Keeps the app policy self-contained.
@@ -79,7 +79,7 @@
           # boot's crash recovery fails with "Bad magic header in tc
           # log" and an 11-minute systemd-retry cascade. Pinning owner
           # and mode to match 00-nixos.conf keeps mysql writable through
-          # tmpfiles-resetup. Closes #195.
+          # tmpfiles-resetup (#195).
           {
             directory = "/var/lib/mysql";
             user = "mysql";
@@ -104,39 +104,19 @@
           # `journalctl --list-boots` only sees the current boot.
           # journald's default storage=auto writes here when the dir
           # exists, so persisting it is sufficient — no extra config
-          # needed. Closes #195 (diagnostic gap for the mariadb tc.log
-          # corruption investigation).
+          # needed.
           "/var/log/journal"
 
           # ----- Observability -----
-          # VictoriaMetrics TSDB (15d), VictoriaLogs storage (30d), and
-          # alertmanager's silences + notification log. The
-          # victoriametrics/victorialogs module header comments treat
-          # these as ephemeral *for host-failure DR*, but routine
-          # reboots shouldn't wipe them — persist them so the configured
-          # retention windows actually mean what they say, and so an
-          # active silence isn't cancelled by the nightly upgrade
-          # reboot (alertmanager re-reads silences.log/nflog from the
-          # storage path at start-up; without this a silence set to
-          # cover a maintenance window evaporates mid-window and the
-          # alert it was muting re-fires).
-          #
-          # Until #578 the metrics/logs entries still named the
-          # Prometheus/Loki dirs that #126 retired, so the live stores
-          # were on the rolled-back @root subvolume and every reboot
-          # reset history to zero (which also re-armed every long-`for:`
-          # alert). Alertmanager was never listed at all.
-          #
-          # All three units are DynamicUser + StateDirectory, so the real
-          # storage is the /var/lib/private path. Each is declared as
-          # `myAppState.<unit>` with `dynamicUser = true` and
-          # `backup = false` in its own module (victoriametrics.nix,
-          # victorialogs.nix, alertmanager.nix), so preservation renders
-          # systemd's on-disk owner instead of root. Until #949 these were
-          # bare strings here, rendering root:root; each tmpfiles re-setup
-          # on a switch then left alertmanager unable to write its
-          # nflog/silences snapshots and victoriametrics unable to remove
-          # its unclean-shutdown marker.
+          # VictoriaMetrics, VictoriaLogs and alertmanager state is
+          # preserved (not backed up) so retention windows survive reboots
+          # and an active silence isn't cancelled mid-window. All three are
+          # DynamicUser + StateDirectory, so each declares
+          # `myAppState.<unit>` with `dynamicUser = true` in its own module
+          # (victoriametrics.nix, victorialogs.nix, alertmanager.nix). Don't
+          # list their /var/lib/private paths as bare strings here: that
+          # renders root:root, and tmpfiles re-setup on a switch then leaves
+          # the units unable to write their own state (#949).
         ];
 
         files = [
@@ -154,8 +134,8 @@
           #
           # inInitrd = true on both: sops derives its age key from the
           # ed25519 host key, and the `setupSecretsForUsers` activation
-          # snippet runs in the initrd (systemd initrd, the only kind since
-          # nixpkgs 26.11). Without the bind-mount firing in initrd, sops sees
+          # snippet runs in the (systemd) initrd. Without the bind-mount
+          # firing in initrd, sops sees
           # no usable key, fails to decrypt `passwords/<user>`, and the
           # account boots with shadow set to `!` — console login and
           # `passwd` then reject every input.
