@@ -61,12 +61,9 @@ and resources if you want to build your own.
 ├── Taskfile.yaml          # Task runner for build, rebuild, lint, format, etc.
 ├── hostSpecs/             # Declarative host specifications (hostname, platform, features)
 │   ├── _host-spec.nix     # Schema definition for host specs
-│   ├── luna.nix
-│   ├── terra.nix
-│   ├── work.nix
-│   ├── penguin.nix
-│   ├── toshibachromebook.nix
-│   └── iso.nix
+│   ├── luna.nix / terra.nix / work.nix / penguin.nix / …
+│   ├── amos1.nix / hpp-1.nix / xps13.nix / toshibachromebook.nix / iso.nix
+│   └── tests-server.nix / tests-desktop.nix
 ├── modules/               # All configuration modules, auto-imported by import-tree
 │   ├── flake/             # Flake infrastructure (host-specs, module namespaces, dev shell, git hooks)
 │   ├── profiles/          # Composable profiles (base, darwin-base, server, server-apps, workstation)
@@ -191,6 +188,7 @@ file:
 | [Jellyfin](docs/runbooks/jellyfin.md) | LDAP authentication via authentik, hardware transcoding |
 | [Home Assistant](docs/runbooks/home-assistant.md) | native deployment, adding devices, declarative vs stateful config |
 | [Local LLM inference](docs/runbooks/local-llm.md) | llama.cpp on Apple Silicon and CUDA hosts, sizing, coding agents |
+| [Paperless lookup for agent sessions](docs/runbooks/paperless-lookup.md) | `paperless-lookup` CLI, reader account, moving to prod |
 | [Vault search (QMD)](docs/runbooks/vault-search.md) | keyword and semantic search over the Obsidian vault on terra |
 | [Coding sandboxes](docs/coding-sandbox.md) | the sandboxed coding-agent runtime |
 

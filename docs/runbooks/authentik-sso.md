@@ -122,18 +122,16 @@ entries:
       enabled: true
 ```
 
-**Always set `grant_types` explicitly.** authentik 2026.x added
-`OAuth2Provider.grant_types` (defaults to an empty list) and the authorize view
-now rejects any flow whose grant isn't listed (`Invalid grant_type for provider`
+**Always set `grant_types` explicitly.** On authentik 2026.x,
+`OAuth2Provider.grant_types` defaults to an empty list and the authorize view
+rejects any flow whose grant isn't listed (`Invalid grant_type for provider`
 → the app sees a malformed-request error and bounces back to its login page).
-Providers created under an older authentik were back-filled by the migration, so
-the omission is invisible until a provider is created **fresh** on 2026.x — a
-new app, a new host, or a `recovery:all` / `bootstrap:reinstall` rebuild (which
+Omitting the field looks fine until a provider is created **fresh** — a new
+app, a new host, or a `recovery:all` / `bootstrap:reinstall` rebuild (which
 recreates every provider at once and would otherwise break all SSO
 simultaneously). `[authorization_code, refresh_token]` is authentik's own UI
 default and the right value for every app here, including `public`/PKCE clients
-(grimmory). This bit komga on amos1 — see the blueprint comments for the full
-trace.
+(grimmory). See the blueprint comments for the full constraint.
 
 Reference:
 [model fields](https://docs.goauthentik.io/customize/blueprints/v1/models),

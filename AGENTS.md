@@ -16,8 +16,9 @@ task, so anything needed only for specific work goes in a topic guide below.
 | Editing a version/hash pin, renovate branches                           | [docs/agents/fetch-hashes.md](docs/agents/fetch-hashes.md)                   |
 | VM sandbox, bootstrap/reinstall, `LOCAL_SECRETS`, disko changes         | [docs/agents/testing-and-bootstrap.md](docs/agents/testing-and-bootstrap.md) |
 | Cross-cutting features, option surfaces, refactors                      | [docs/agents/architecture.md](docs/agents/architecture.md)                   |
+| Comments and docs: current-state prose, no history narration            | [docs/agents/comments-and-docs.md](docs/agents/comments-and-docs.md)         |
 | Operator procedures; where docs go; `my*` option types/defaults        | [docs/README.md](docs/README.md) (runbooks, generated option reference)      |
-| LLM model selection, evals, `../nix-eval-fixtures`                      | [local-llm runbook](docs/runbooks/local-llm.md#evaluating-a-model) (tasks), [_llama-cpp README](modules/system/_llama-cpp/README.md) (contract, history), [_basalt README](modules/system/_basalt/README.md) (terra) |
+| LLM model selection, evals, `../nix-eval-fixtures`                      | [local-llm runbook](docs/runbooks/local-llm.md#evaluating-a-model) (tasks), [_llama-cpp README](modules/system/_llama-cpp/README.md) (contract), [_basalt README](modules/system/_basalt/README.md) (terra) |
 | Evaluating an `llm-candidate` issue end to end                          | the `llm-eval` skill ([skills/llm-eval/SKILL.md](skills/llm-eval/SKILL.md))  |
 | Supervising a bounded issue queue with child agents                     | the `software-factory` skill ([skills/software-factory/SKILL.md](skills/software-factory/SKILL.md)) |
 
@@ -154,6 +155,13 @@ Any change touching `modules/hosts/_<host>-disks.nix` must go through
 `fileSystems.*` entries for subvolumes that don't exist, `local-fs.target`
 fails, sshd goes with it, and the host is only recoverable from the console.
 Details in [docs/agents/testing-and-bootstrap.md](docs/agents/testing-and-bootstrap.md).
+
+## Comments and docs
+
+Write for a reader who has only the current tree: describe present behaviour,
+comment the *why* not the *what*, keep one authoritative copy, and update or
+delete prose that the change obsoletes in the same diff. Full rules:
+[docs/agents/comments-and-docs.md](docs/agents/comments-and-docs.md).
 
 ## Architecture in brief
 

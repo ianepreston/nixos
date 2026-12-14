@@ -364,7 +364,9 @@ issue open until the last one is decided.
 
 Once the user has confirmed the verdict, open the config PR from the serving
 worktree (the `resolve-issue` self-review, commit, push and PR conventions
-apply, including its optional attribution footer rule):
+apply, including its optional attribution footer rule and its comments/docs
+sweep — update or delete runbook/agent prose the adopt/peer change makes
+false; see [comments-and-docs.md](../../docs/agents/comments-and-docs.md)):
 
 - **adopt:** move `<alias>` onto the candidate's entry and drop `-next`. The
   old incumbent is deleted or kept as a named peer, whichever the user picks.

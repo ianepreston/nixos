@@ -1,9 +1,9 @@
 # Architecture and authored-source boundaries
 
 These rules decide where behaviour, metadata, contracts, and executable source
-belong when adding or changing a cross-cutting feature. They came out of the
-#687–#700 audit; follow them so a later change doesn't recreate the coupling
-that audit removed.
+belong when adding or changing a cross-cutting feature. Follow them so new
+work does not recreate central app-name lists, parallel inventories, or
+private cross-module reads.
 
 They don't ban the deliberate co-locations already in place — the
 multi-context NixOS/HM aspects in `ssh.nix` / `sops.nix`, the `myAuthentik.*`
@@ -38,8 +38,10 @@ surface hosted beside the IDP. A *new* exception needs a stated reason.
    and unit wiring; a nontrivial, independently understandable Python or shell
    program goes in a colocated tracked file read with `builtins.readFile`
    (`modules/<tier>/_<app>/<script>.py`). Split a large module by concern into
-   a private `_<app>/` directory behind a stable public file, as `valheim.nix`
-   was. Incident history goes in a nearby `README.md`, not atop the module.
+   a private `_<app>/` directory behind a stable public file (see
+   `modules/apps/valheim.nix`). App-local operational notes and active
+   why-nots go in a nearby `README.md`, not atop the module — same
+   current-state rules as [comments-and-docs.md](comments-and-docs.md).
    Judge by boundary and responsibility, not line count.
 6. **Keep an option surface navigable.** Public option declarations and the
    implementation blocks consuming them run in the same order, unless a local

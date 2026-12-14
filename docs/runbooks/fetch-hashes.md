@@ -9,19 +9,17 @@ Renovate rewrites a `version`, `tag` or `rev` and nothing else. The `hash` next
 to it is a fixed-output derivation's _declared_ content address, and a stale one
 does not fail: nix addresses the FOD by that hash, finds the path already in the
 store, and skips the fetch — building the old source under the new label. That
-is not a hole in the checks. It is structural, and it happened: a ha_blueair
-bump merged with the previous hash in place, six checks green, and two hosts ran
-the old code for two months (#625). The `check` jobs run on hpp-1, whose warm
-`/nix/store` is precisely the store that cannot notice; only a store that has
-never built the component fails, with `hash mismatch in fixed-output
-derivation`.
+is not a hole in the checks; it is structural (#625). The `check` jobs run on
+hpp-1, whose warm `/nix/store` is precisely the store that cannot notice; only
+a store that has never built the component fails, with `hash mismatch in
+fixed-output derivation`.
 
 **Hosts don't catch a stale hash either.** amos1, terra and luna substitute
 from hpp-1's store (`modules/system/nix-cache.nix`, #936), and that's the store
 CI just built into. A host that doesn't already hold the stale path (newly
-enabled app, GC'd store) used to fail loudly fetching a mismatched source. Now
-it pulls hpp-1's validly signed copy of the old content. The regen workflow and
-`task hashes -- --check` are the only guard, so don't count on a host-side
+enabled app, GC'd store) still pulls hpp-1's validly signed copy of the old
+content rather than failing on a hash mismatch. The regen workflow and
+`task hashes -- --check` are the only guard; don't count on a host-side
 mismatch to notice.
 
 ## How they are regenerated

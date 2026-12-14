@@ -68,9 +68,9 @@ sees it (`lib.mkIf (config.systemd.services.<unit>.enable or false)`), not on
 the options that usually produce the unit, or turning the unit off another way
 leaves a stale exemption. `checks.x86_64-linux.state-directory-audit-hosts`
 exercises this for the dhcpcd and NetworkManager exemptions on hpp-1. Eval also fails on an exemption with an empty `reason`, on one
-that no longer names an uncovered directory of that unit (renamed, removed or
-since preserved), and when two owners claim the same unit and directory, so
-exemptions cannot outlive or duplicate what they excuse.
+that names a directory that unit no longer leaves uncovered (renamed, removed
+or already preserved), and when two owners claim the same unit and directory,
+so exemptions cannot outlive or duplicate what they excuse.
 
 Current exemptions (`rg -n 'myAppStateAudit.exemptions' modules`) are all
 `pending` from the #1024 audit: the redis instances (`authentik.nix`,
