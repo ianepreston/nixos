@@ -105,25 +105,18 @@ in
       # OpenSSH appends its built-in identity list only when no
       # IdentityFile was configured at all (readconf.c), so naming the sk
       # keys here would otherwise silently drop the sops-provisioned
-      # software key — removing the fallback that keeps a host reachable
-      # when no token is plugged in.
+      # software key.
       #
-      # Order matters, and the software key goes *first* on purpose. A
-      # resident credential only exists on its own token, so an sk key
-      # listed ahead of it makes every connection attempt a hardware
-      # signature: with the other YubiKey in the slot (or none) ssh burns
-      # the attempt on `signing failed ... invalid format`, and with the
-      # right one it demands a PIN + touch. That breaks unattended ssh —
-      # `task deploy:*`'s nix-copy-closure died exactly this way, and the
-      # recovery/bootstrap taskfiles fire many discrete ssh calls each.
-      #
-      # Software-first costs nothing in migration terms: `task
-      # ssh:verify-keys` is what deliberately exercises the hardware keys,
-      # and once #500 prunes the per-host software keys out of
-      # `_ssh-keys/` the servers stop accepting id_ed25519 and these
-      # entries take over on their own. At that point drop it from this
-      # list (#501). GitHub is the one host that cannot be promoted that
-      # way — see the `github.com` block below.
+      # The software key goes *first*. A resident credential only exists
+      # on its own token, so an sk key listed ahead of it makes every
+      # connection attempt a hardware signature: with the other YubiKey in
+      # the slot (or none) ssh burns the attempt on `signing failed ...
+      # invalid format`, and with the right one it demands a PIN + touch.
+      # Fleet hosts authorize only the sk keys plus `id_penguin.pub` (see
+      # `_ssh-keys/README.md`), so they refuse id_ed25519 and the sk
+      # entries take over; `task ssh:verify-keys` exercises them
+      # deliberately. GitHub is the one host where offering id_ed25519 is
+      # harmful — see the `github.com` block below.
       #
       # Only IdentityFile lives in this `Host * !github.com` block. Every
       # other shared setting (ControlPersist, keepalives, …) stays in

@@ -3,7 +3,6 @@
 # When a host imports flake.modules.nixos.gnome, the HM config is automatically included
 { inputs, ... }:
 {
-  # NixOS-level GNOME configuration
   flake.modules.nixos.gnome =
     { pkgs, ... }:
     {
@@ -45,13 +44,11 @@
         yelp
       ];
 
-      # Automatically include home-manager GNOME config for all users
       home-manager.sharedModules = [
         inputs.self.modules.homeManager.gnome
       ];
     };
 
-  # Home-manager-level GNOME configuration
   flake.modules.homeManager.gnome = _: {
     imports = [
       ./_gnome/dconf.nix

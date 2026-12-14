@@ -4,12 +4,10 @@ _: {
   flake.modules.darwin.yubikey =
     { pkgs, ... }:
     {
-      # Ensure the PAM module is installed on the system
       environment.systemPackages = with pkgs; [
         pam_u2f
       ];
 
-      # Declaratively configure the sudo_local file
       security.pam.services.sudo_local = {
         enable = true;
         text = ''

@@ -6,11 +6,10 @@
 # mainline branch — a 595 driver loads, prints "The NVIDIA GeForce GTX 1060
 # GPU installed in this system is supported through the NVIDIA 580.xx Legacy
 # drivers", refuses the card, and unloads. Nothing fails: the desktop stays
-# up and every GL/Vulkan client silently renders on the Intel iGPU instead.
-# That is exactly what a `nvidiaPackages.latest` pin did here for 12 boots
-# over 47 days (#767).
+# up and every GL/Vulkan client silently renders on the Intel iGPU instead
+# (#767).
 #
-# So do not "helpfully" restore `latest`/`stable`/`production`: those are
+# So do not switch to `latest`/`stable`/`production`: those are
 # moving selectors, and this card's architecture is fixed. 580 is an LTSB
 # branch supported until Aug 2028; after that the card needs nouveau/NVK or
 # replacing.

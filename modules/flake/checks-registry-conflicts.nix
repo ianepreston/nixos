@@ -328,9 +328,9 @@
       # rewritten into the build directory before the unit runs. `setup`
       # creates the source databases (each recording its unrewritten path);
       # `previous` names a staged copy left by an earlier run, a real database
-      # (recording `previous`) so that an overwrite would succeed silently; `stderr` and `staged` are the complete
-      # expected error output and staging directory listing (hidden files
-      # included) afterwards.
+      # (recording `previous`) so that an overwrite would succeed silently;
+      # `stderr` and `staged` are the complete expected error output and
+      # staging directory listing (hidden files included) afterwards.
       fx = "/quiesce-fixture";
       runtimeCases = {
         distinct-names-stage-all = {
