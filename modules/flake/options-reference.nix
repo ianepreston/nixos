@@ -5,7 +5,9 @@
 # classified by its own guard:
 #   - tests-server: the server configuration that imports every shared
 #     surface, plus the modules the server profiles omit (llama-cpp, basalt,
-#     llm-metrics, bambuddy), re-evaluated with a placeholder hostSpec and a
+#     llm-metrics, bambuddy) and the declaration-only `github-runner-options`
+#     (the runner module itself is live on import, so only its options are
+#     added), re-evaluated with a placeholder hostSpec and a
 #     stub `nix-secrets` input, so no private value can reach a default and
 #     generation needs no access to the private secrets flake;
 #   - home-manager: a stub user with only the `vibes` module (which imports
@@ -49,12 +51,16 @@ let
   };
   fixture = inputs.self.nixosConfigurations.${fixtureName}.extendModules {
     # Surfaces the server profiles do not import: only their declarations are
-    # read, and each module is inert until enabled, so no package is forced.
+    # read, and each module is inert until enabled (or, for the runner,
+    # declares options only), so no package is forced.
     modules = [
       inputs.self.modules.nixos.llama-cpp
       inputs.self.modules.nixos.basalt
       inputs.self.modules.nixos.llm-metrics
       inputs.self.modules.nixos.bambuddy
+      # Declarations only: `github-runner` configures a live runner on
+      # import, so the fixture takes just its options module.
+      inputs.self.modules.nixos.github-runner-options
     ];
     specialArgs = {
       hostSpec = fixtureSpec;
@@ -164,6 +170,11 @@ let
         "myLlmMetrics"
       ];
       intro = "The llama.cpp router or Basalt server a host serves and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
+    }
+    {
+      title = "CI runners";
+      roots = [ "myGithubRunner" ];
+      intro = "The self-hosted GitHub Actions runner pool a host runs (`modules/system/github-runner.nix`); see the CI section of [testing-and-bootstrap.md](../agents/testing-and-bootstrap.md#flake-checks-task-check-and-ci).";
     }
     {
       title = "Messaging";
