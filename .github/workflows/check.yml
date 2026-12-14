@@ -211,10 +211,16 @@ jobs:
     # Branch protection requires this exact name; it was the single checks
     # job before the shards. Keeping it on an aggregate means a reshard never
     # needs a branch-protection edit. `always()` makes it report even when a
-    # shard failed, was cancelled or was skipped (flake-check failed), and it
-    # passes only if every shard succeeded; a skipped required check would
-    # otherwise count as passing. Same fork-PR guard as the shards, so a fork
-    # PR sees it skipped exactly as before.
+    # shard failed, was cancelled or was skipped (flake-check failed); a
+    # skipped required check would otherwise count as passing. It passes only
+    # if every shard succeeded AND the run was not cancelled: under
+    # `always()` it still runs after a cancel that came once the shards were
+    # green, so a step gated on `cancelled()` fails it (the function is only
+    # allowed in `if:`, not in a step's env). The result step runs under
+    # `always()` too; a cancel would otherwise skip it and leave the job
+    # green.
+    # Same fork-PR guard as the shards, so a fork PR sees it skipped exactly
+    # as before.
     name: build Linux flake checks
     if: >-
       always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -224,7 +230,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Fail a cancelled run
+        if: cancelled()
+        run: |
+          echo "the workflow run was cancelled; not reporting the shards as passed"
+          exit 1
       - name: Require every shard to pass
+        if: always()
         env:
           SHARDS: ${{ needs.checks-shard.result }}
         run: |
