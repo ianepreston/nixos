@@ -139,21 +139,24 @@
       # (19.6G during a `build Linux flake checks` job); swap use reached
       # 7.9G; load1 peaked at 22.7.
       #
-      # - MemoryMax 4G is ~1.7x the 2.33G peak, so a normal job never
-      #   reaches it, while at N = 3 the two added instances can take at
-      #   most 8G out of the 15.3G MemAvailable floor rather than pushing
-      #   dev apps into swap.
+      # - MemoryMax 6G. Measured on hpp-1 with three runners, 2026-12-14:
+      #   a `checks` shard peaked at 4.4G uncapped, and under an earlier 4G
+      #   cap it was pushed ~1G into swap (its state-directory audit went
+      #   from 85s to 168s), with no OOM kill; build-job runners peaked at
+      #   ~2.2G; MemAvailable stayed at or above 16.2G of 32G for the run.
+      #   6G clears the 4.4G peak with margin and still bounds a runaway job.
       #   It bounds the runner cgroup: the job's own processes, which
-      #   includes `nix eval` / `nix flake check` evaluation (the 2.33G).
-      #   Builds run in nix-daemon's cgroup and are not limited by it. A
-      #   job over the limit is OOM-killed inside its own cgroup and the
-      #   unit restarts (`Restart = always` below).
+      #   includes `nix eval` / `nix flake check` evaluation. Builds run in
+      #   nix-daemon's cgroup and are not limited by it. A job at the limit
+      #   is reclaimed into swap first (slower, as above); only if that
+      #   fails is it OOM-killed inside its own cgroup, and the unit
+      #   restarts (`Restart = always` below).
       # - CPUWeight 50 (systemd default 100) only matters under contention:
       #   on 4 cores with load1 at 22.7, dev apps get twice the runners'
       #   share of a saturated CPU; an idle host gives the runners all of
       #   it. Daemon builds are likewise outside this cgroup.
       resourceGuard = lib.optionalAttrs (cfg.instances > 1) {
-        MemoryMax = "4G";
+        MemoryMax = "6G";
         CPUWeight = 50;
       };
     in
