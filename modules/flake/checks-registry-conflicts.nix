@@ -5,7 +5,8 @@
 # Each case extends tests-server, a real server with every registry already
 # populated, with synthetic contributions and compares the complete set of
 # registry assertion messages with the expected ones. `baseline` proves the
-# real host is clean, so a case sees only its own conflicts.
+# real host is clean, so a case sees only its own conflicts. Every case is its
+# own check, `registry-conflicts-<case>`, so a failure names its case.
 #
 # The runtime check renders units whose staged names are only known once a
 # glob is resolved, rewrites their fixed paths into the build directory and
@@ -309,20 +310,35 @@
         };
       };
 
-      problems = lib.concatLists (
-        lib.mapAttrsToList (
-          name: c:
-          let
-            got = failures (extend c.module);
-            want = lib.sort lib.lessThan (c.fail or [ ]);
-            show = ls: lib.concatMapStrings (l: "\n    ${l}") ls;
-          in
-          lib.optional (got != want) ''
+      # One derivation per case (#1308): each `extend` is a full evaluation of
+      # tests-server, so one aggregate derivation was one long serial eval.
+      # Split, the cases evaluate (and fail) independently and CI spreads them
+      # across shards. The report is empty when the case matched.
+      caseCheck =
+        name: c:
+        let
+          got = failures (extend c.module);
+          want = lib.sort lib.lessThan (c.fail or [ ]);
+          show = ls: lib.concatMapStrings (l: "\n    ${l}") ls;
+          report = lib.optionalString (got != want) ''
             ${name}: registry assertion messages differ
               want:${show want}
-              got:${show got}''
-        ) cases
-      );
+              got:${show got}'';
+        in
+        pkgs.runCommand "registry-conflicts-${name}"
+          {
+            passAsFile = [ "report" ];
+            inherit report;
+          }
+          ''
+            ${
+              if report == "" then
+                ''echo "registry composition ${name} passed"''
+              else
+                ''cat "$reportPath"; exit 1''
+            }
+            touch "$out"
+          '';
 
       # Runtime cases. Paths under /quiesce-fixture and the staging root are
       # rewritten into the build directory before the unit runs. `setup`
@@ -518,43 +534,35 @@
     in
     {
       # Evaluates a full host configuration, so only once, for the system
-      # the servers run.
-      checks = lib.optionalAttrs (system == "x86_64-linux") {
-        registry-conflicts =
-          pkgs.runCommand "registry-conflicts"
-            {
-              passAsFile = [ "report" ];
-              report = lib.concatStringsSep "\n\n" problems;
-            }
-            ''
-              ${
-                if problems == [ ] then
-                  ''echo "${toString (lib.length (lib.attrNames cases))} registry compositions passed"''
-                else
-                  ''cat "$reportPath"; exit 1''
-              }
-              touch "$out"
-            '';
-
-        registry-conflicts-sqlite-runtime =
-          pkgs.runCommand "registry-conflicts-sqlite-runtime" { nativeBuildInputs = [ pkgs.sqlite ]; }
-            ''
-              FX="$PWD/fx"
-              ST="$PWD/staging"
-              rewrite() { sed -e "s|${fx}|$FX|g" -e "s|/var/backup/sqlite|$ST|g"; }
-              : > failures
-              fail() {
-                echo "$1" >> failures
-                if [ -n "''${2:-}" ]; then cat "$2" >> failures; fi
-              }
-              ${lib.concatStrings (lib.mapAttrsToList runtimeCase runtimeCases)}
-              if [ -s failures ]; then
-                cat failures
-                exit 1
-              fi
-              echo "${toString (lib.length (lib.attrNames runtimeCases))} runtime staging cases passed"
-              touch "$out"
-            '';
-      };
+      # the servers run. `registry-conflicts-<case>` per composition case,
+      # beside the runtime check; a case may not take the runtime check's name.
+      checks =
+        assert lib.assertMsg (
+          !(cases ? sqlite-runtime)
+        ) "registry-conflicts: case `sqlite-runtime` would shadow registry-conflicts-sqlite-runtime";
+        lib.optionalAttrs (system == "x86_64-linux") (
+          lib.mapAttrs' (name: c: lib.nameValuePair "registry-conflicts-${name}" (caseCheck name c)) cases
+          // {
+            registry-conflicts-sqlite-runtime =
+              pkgs.runCommand "registry-conflicts-sqlite-runtime" { nativeBuildInputs = [ pkgs.sqlite ]; }
+                ''
+                  FX="$PWD/fx"
+                  ST="$PWD/staging"
+                  rewrite() { sed -e "s|${fx}|$FX|g" -e "s|/var/backup/sqlite|$ST|g"; }
+                  : > failures
+                  fail() {
+                    echo "$1" >> failures
+                    if [ -n "''${2:-}" ]; then cat "$2" >> failures; fi
+                  }
+                  ${lib.concatStrings (lib.mapAttrsToList runtimeCase runtimeCases)}
+                  if [ -s failures ]; then
+                    cat failures
+                    exit 1
+                  fi
+                  echo "${toString (lib.length (lib.attrNames runtimeCases))} runtime staging cases passed"
+                  touch "$out"
+                '';
+          }
+        );
     };
 }

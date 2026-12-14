@@ -41,6 +41,21 @@
 #                     in the store or a substituter is not rebuilt.
 #   --exclude NAME    build-checks: skip this check (repeatable), e.g. pre-commit
 #                     when the lint stage builds it
+#   --shard I/N       build-checks: build only shard I of N (1 <= I <= N). The
+#                     checks left after --exclude, in attrNames order, are dealt
+#                     round-robin: the k-th (from 0) goes to shard k mod N + 1.
+#                     Deterministic, every check lands in exactly one shard, and
+#                     a family of adjacent heavy checks (registry-conflicts-*,
+#                     download-contracts-*) is spread evenly across shards. An
+#                     empty shard fails, like an empty selection.
+#   --list            build-checks: print the selected check names (after
+#                     --exclude and --shard) and build nothing; the platform
+#                     gate is skipped, since nothing is built
+#   --exclude-config NAME
+#                     eval-configs: do not evaluate nixosConfigurations.NAME
+#                     (repeatable); it is reported DEFERRED, never PASS. For CI,
+#                     where the build matrix evaluates those hosts anyway. Every
+#                     NAME must be a discovered nixosConfiguration, or it FAILs.
 #
 # Every nix call passes --no-update-lock-file: the committed lock is what is
 # checked, and nothing here writes flake.lock. Every build requests all of a
@@ -84,7 +99,7 @@ TRIMMED=""
 
 die_usage() {
   echo "flake-checks: $*" >&2
-  echo "usage: flake-checks.sh [--flake REF] {lock|eval-configs|eval-outputs|lint|build-checks|local} [--system S] [--remote-builder] [--exclude NAME]..." >&2
+  echo "usage: flake-checks.sh [--flake REF] {lock|eval-configs|eval-outputs|lint|build-checks|local} [--system S] [--remote-builder] [--exclude NAME]... [--shard I/N] [--list] [--exclude-config NAME]..." >&2
   exit 2
 }
 
@@ -363,6 +378,7 @@ stage_lock() {
   group_end
 }
 
+# stage_eval_configs [EXCLUDED_NIXOS_NAMES...]
 stage_eval_configs() {
   local kind_spec kind path name drv
   local -a names
@@ -378,7 +394,17 @@ stage_eval_configs() {
       continue
     fi
     names=("${NAMES[@]}")
+    if [ "$kind" = nixosConfigurations ]; then
+      for name in "$@"; do
+        in_list "$name" "${names[@]}" ||
+          record FAIL "eval $kind.$name" "--exclude-config names no such configuration"
+      done
+    fi
     for name in "${names[@]}"; do
+      if [ "$kind" = nixosConfigurations ] && in_list "$name" "$@"; then
+        record DEFERRED "eval $kind.$name" "--exclude-config: not evaluated here"
+        continue
+      fi
       group_start "eval $kind.$name"
       if drv=$(nix eval --raw "$FLAKE#$kind.\"$name\".$path.drvPath" "${NIX_FLAGS[@]}") &&
         [ -n "$drv" ] && printf '%s\n' "$drv"; then
@@ -414,11 +440,14 @@ stage_lint() {
   group_end
 }
 
-# stage_build_checks SYSTEM [EXCLUDED...]
+# stage_build_checks SYSTEM SHARD LIST [EXCLUDED...] — SHARD is I/N (1/1 for
+# all), LIST is true to print the selection instead of building it.
 stage_build_checks() {
-  local system=$1 name built=0
-  local -a names
-  shift
+  local system=$1 shard=$2 list=$3 name index count total=0 built=0
+  local -a names selected=()
+  shift 3
+  index=${shard%/*}
+  count=${shard#*/}
   if ! read_names "$FLAKE#checks.$system" "build checks.$system"; then
     record NOT-RUN "build checks.$system" "check names could not be enumerated and validated"
     return
@@ -432,7 +461,20 @@ stage_build_checks() {
     if in_list "$name" "$@"; then
       continue
     fi
+    if [ $((total % count + 1)) -eq "$index" ]; then
+      selected+=("$name")
+    fi
+    total=$((total + 1))
+  done
+  if [ "$count" -ne 1 ]; then
+    echo "flake-checks: shard $shard of checks.$system: ${#selected[@]} of $total checks"
+  fi
+  for name in ${selected[@]+"${selected[@]}"}; do
     built=$((built + 1))
+    if [ "$list" = true ]; then
+      printf '%s\n' "$name"
+      continue
+    fi
     group_start "build checks.$system.$name"
     if nix build --no-link --print-build-logs "$FLAKE#checks.$system.\"$name\"^*" "${NIX_FLAGS[@]}"; then
       record PASS "build checks.$system.$name"
@@ -442,7 +484,13 @@ stage_build_checks() {
     group_end
   done
   if [ "$built" -eq 0 ]; then
-    record FAIL "build checks.$system" "nothing left to build after exclusions"
+    if [ "$count" -ne 1 ]; then
+      record FAIL "build checks.$system" "nothing left to build after exclusions in shard $shard"
+    else
+      record FAIL "build checks.$system" "nothing left to build after exclusions"
+    fi
+  elif [ "$list" = true ]; then
+    record PASS "list checks.$system" "$built selected, nothing built"
   fi
 }
 
@@ -460,7 +508,7 @@ stage_local() {
   stage_eval_configs
   stage_eval_outputs
   stage_lint "$native"
-  stage_build_checks "$native" pre-commit
+  stage_build_checks "$native" 1/1 false pre-commit
   if read_names "$FLAKE#checks" "enumerate checks systems"; then
     systems=(${NAMES[@]+"${NAMES[@]}"})
   else
@@ -499,7 +547,7 @@ flake-checks: $system checks were evaluated but NOT built; they remain deferred 
 # ---- argument parsing ------------------------------------------------------
 
 main() {
-  local mode="" system="" remote=false excludes=()
+  local mode="" system="" remote=false shard="" list=false excludes=() config_excludes=()
   while [ $# -gt 0 ]; do
     case $1 in
       --flake)
@@ -519,6 +567,24 @@ main() {
       --exclude)
         [ $# -ge 2 ] || die_usage "--exclude needs a value"
         excludes+=("$2")
+        shift 2
+        ;;
+      --shard)
+        [ $# -ge 2 ] || die_usage "--shard needs a value"
+        [ -z "$shard" ] || die_usage "--shard given twice"
+        [[ $2 =~ ^[1-9][0-9]{0,3}/[1-9][0-9]{0,3}$ ]] || die_usage "--shard needs I/N with 1 <= I <= N (got $2)"
+        [ "${2%/*}" -le "${2#*/}" ] || die_usage "--shard needs I/N with 1 <= I <= N (got $2)"
+        shard=$2
+        shift 2
+        ;;
+      --list)
+        list=true
+        shift
+        ;;
+      --exclude-config)
+        [ $# -ge 2 ] || die_usage "--exclude-config needs a value"
+        [[ $2 =~ $NAME_RE ]] || die_usage "invalid configuration name: $2"
+        config_excludes+=("$2")
         shift 2
         ;;
       -h | --help)
@@ -542,6 +608,8 @@ main() {
       ;;
   esac
   [ "$mode" = build-checks ] || [ ${#excludes[@]} -eq 0 ] || die_usage "--exclude applies to build-checks only"
+  [ "$mode" = build-checks ] || { [ -z "$shard" ] && [ "$list" = false ]; } || die_usage "--shard/--list apply to build-checks only"
+  [ "$mode" = eval-configs ] || [ ${#config_excludes[@]} -eq 0 ] || die_usage "--exclude-config applies to eval-configs only"
   command -v jq >/dev/null || refuse "jq is required on PATH"
 
   if [ "$mode" = lint ] || [ "$mode" = build-checks ] || [ "$mode" = local ]; then
@@ -549,15 +617,16 @@ main() {
       system=$(nix config show system) || refuse "could not read \`nix config show system\`"
     fi
     [[ $system =~ $SYSTEM_RE ]] || die_usage "invalid system name: $system"
-    require_buildable "$system" "$remote"
+    # --list builds nothing, so it needs no builder for the system.
+    [ "$list" = true ] || require_buildable "$system" "$remote"
   fi
 
   case $mode in
     lock) stage_lock ;;
-    eval-configs) stage_eval_configs ;;
+    eval-configs) stage_eval_configs ${config_excludes[@]+"${config_excludes[@]}"} ;;
     eval-outputs) stage_eval_outputs ;;
     lint) stage_lint "$system" ;;
-    build-checks) stage_build_checks "$system" ${excludes[@]+"${excludes[@]}"} ;;
+    build-checks) stage_build_checks "$system" "${shard:-1/1}" "$list" ${excludes[@]+"${excludes[@]}"} ;;
     local) stage_local "$system" ;;
   esac
   finish
