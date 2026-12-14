@@ -74,14 +74,13 @@ and store.
 hpp-1 has no remote `builders`, so every derivation a CI job builds runs
 locally, in `nix-daemon.service`'s cgroup rather than the runner unit's. With
 more than one runner, the same guard therefore also sets `CPUWeight = 50` on
-`nix-daemon`, so under contention a dev service (weight 100) gets twice the
-share of the whole daemon cgroup, all its builds together. It also sets
-`nix.settings.cores = 2`, the default thread count per build: builders that
-honour `NIX_BUILD_CORES` then ask for two threads instead of all four, but any
-client can override it with `--cores`, so it is a hint, not a bound. The
-`CPUWeight` is the part a client cannot override. `max-jobs` stays at its
-default: it bounds one `nix build`, not the daemon, so it cannot cap several
-runners together.
+`nix-daemon`, which no Nix client can override: under contention a dev service
+(weight 100) gets twice the share of the whole daemon cgroup, all its builds
+together. `cores` and `max-jobs` stay at their defaults. Two threads per build
+cost about 9% on the CI critical path, close to the build job's 90-minute
+timeout, without improving app latency; `max-jobs` bounds one `nix build`, not
+the daemon, so it cannot cap several runners together. The measurements are in
+the daemon guard note in `modules/system/github-runner.nix`.
 
 That store stays warm across hpp-1's weekly `nix-gc` because each successful
 `build <host>` job records its toplevel as a new generation of the profile

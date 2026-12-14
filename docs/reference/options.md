@@ -2167,9 +2167,7 @@ side by side. Instance 1 is `github-runner-<host>` (runner name
 own user, state directory and registration. All instances share
 one PAT and the same labels. Above 1, each instance is capped
 with `MemoryMax` and a lowered `CPUWeight`, and the host's
-nix-daemon gets a lowered `CPUWeight` and a default of
-`cores = 2` (threads per build, a hint builders may honour and
-clients may override).
+nix-daemon gets a lowered `CPUWeight`.
 
 - **Type:** `positive integer, meaning >0`
 - **Default:** `1`

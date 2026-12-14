@@ -91,9 +91,7 @@
               own user, state directory and registration. All instances share
               one PAT and the same labels. Above 1, each instance is capped
               with `MemoryMax` and a lowered `CPUWeight`, and the host's
-              nix-daemon gets a lowered `CPUWeight` and a default of
-              `cores = 2` (threads per build, a hint builders may honour and
-              clients may override).
+              nix-daemon gets a lowered `CPUWeight`.
             '';
           };
         }
@@ -163,7 +161,7 @@
       #   on 4 cores with load1 at 22.7, dev apps get twice the runners'
       #   share of a saturated CPU; an idle host gives the runners all of
       #   it. Daemon builds are likewise outside this cgroup; the daemon
-      #   guard below (`nix.settings.cores`) covers those.
+      #   guard below (nix-daemon's `CPUWeight`) covers those.
       resourceGuard = lib.optionalAttrs (cfg.instances > 1) {
         MemoryMax = "6G";
         CPUWeight = 50;
@@ -402,41 +400,29 @@
 
         # Daemon guard, under the same condition as `resourceGuard`: builds
         # run in nix-daemon.service's cgroup, which the runner caps never
-        # reach. Measured on hpp-1 with three runners in run 49288251716
-        # (cold store, 2026-12-14): every build was local (hpp-1 has no
-        # `builders`), and amos1's CUDA llama-cpp and terra's basalt and
-        # moonshine compiled side by side for about 19 minutes, each with
-        # NIX_BUILD_CORES = 4 (`cores = 0`), on 4 cores. CPU was 97% busy,
-        # load1 averaged 11.5 and CPU pressure (some) averaged 72%.
+        # reach, and hpp-1 has no `builders`, so every CI build runs there.
         #
-        # - `cores = 2` is the default thread count per build: Nix passes it
-        #   as NIX_BUILD_CORES and each builder decides whether to honour it.
-        #   It is a hint, not a bound: any client, trusted or not, can
-        #   override it with `--cores`. For the measured builds it is
-        #   expected to halve their threads (12 to 6 while all three
-        #   overlap) at little cost to throughput in that phase, since they
-        #   share 4 cores either way, and to leave a build running alone on
-        #   an idle host about half the cores. Both are expectations for
-        #   live validation to confirm, not guarantees.
+        # - `CPUWeight = 50` matches the runner units and is the guard: it is
+        #   a unit property, so no Nix client can override it. Under
+        #   contention a dev service in system.slice (weight 100) gets twice
+        #   the share of the whole daemon cgroup, all its builds together;
+        #   idle CPU still goes to builds. Containers sit in machine.slice,
+        #   which competes with system.slice as a whole.
+        # - `cores` stays at its default (0, all cores per build). Measured on
+        #   hpp-1 with three runners, cold rebuilds of amos1's CUDA llama-cpp
+        #   and terra's basalt and moonshine side by side: with `cores = 2`
+        #   and this weight, CPU pressure (some, avg10) averaged 26.5% (max
+        #   66.9%) and load1 5.2, but the critical path (`build amos1`) took
+        #   80.6 min against 73.9 min with the defaults (pressure 70.1%, max
+        #   95.8%, load1 9.5). That 9% is close to the build job's 90-min
+        #   timeout, and app latency through Gatus was the same either way
+        #   (~5 ms mean, ~14 ms p95).
         # - `max-jobs` stays at its default (the core count). It bounds the
         #   builds of one daemon client (one `nix build`), not the daemon's
-        #   total, so it cannot cap three runners together. Lowering it would
-        #   queue a job's small derivations behind its heavy ones: the terra
-        #   job built 194 derivations, two of which held a slot for over 20
-        #   minutes.
-        # - `CPUWeight = 50` matches the runner units, and is the part no
-        #   client can override. Under contention a dev service in
-        #   system.slice (weight 100) gets twice the share of the whole
-        #   daemon cgroup, all its builds together; idle CPU still goes to
-        #   builds. Containers sit in machine.slice, which competes with
-        #   system.slice as a whole.
+        #   total, so it cannot cap three runners together.
         #
-        # Neither setting enters a derivation, so derivation hashes and store
-        # paths are unchanged, outputs already in the store keep their
-        # signatures, and nix-cache's signing configuration is unchanged. A
-        # non-reproducible derivation rebuilt with different parallelism can
-        # produce different bytes, and so a different signed NAR hash.
-        nix.settings.cores = lib.mkIf (cfg.instances > 1) 2;
+        # This leaves nix.conf, every derivation and the nix-cache signing
+        # configuration untouched.
         systemd.services.nix-daemon.serviceConfig.CPUWeight = lib.mkIf (cfg.instances > 1) 50;
 
         # Keyed off the hostname rather than hardcoded, so it follows the
