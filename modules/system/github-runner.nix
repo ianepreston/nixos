@@ -90,7 +90,8 @@
               `<host>`); instance i >= 2 is `github-runner-<host>-<i>`, with its
               own user, state directory and registration. All instances share
               one PAT and the same labels. Above 1, each instance is capped
-              with `MemoryMax` and a lowered `CPUWeight`.
+              with `MemoryMax` and a lowered `CPUWeight`, and the host's
+              nix-daemon gets a lowered `CPUWeight`.
             '';
           };
         }
@@ -159,7 +160,8 @@
       # - CPUWeight 50 (systemd default 100) only matters under contention:
       #   on 4 cores with load1 at 22.7, dev apps get twice the runners'
       #   share of a saturated CPU; an idle host gives the runners all of
-      #   it. Daemon builds are likewise outside this cgroup.
+      #   it. Daemon builds are likewise outside this cgroup; the daemon
+      #   guard below (nix-daemon's `CPUWeight`) covers those.
       resourceGuard = lib.optionalAttrs (cfg.instances > 1) {
         MemoryMax = "6G";
         CPUWeight = 50;
@@ -395,6 +397,33 @@
             // resourceGuard;
           }
         );
+
+        # Daemon guard, under the same condition as `resourceGuard`: builds
+        # run in nix-daemon.service's cgroup, which the runner caps never
+        # reach, and hpp-1 has no `builders`, so every CI build runs there.
+        #
+        # - `CPUWeight = 50` matches the runner units and is the guard: it is
+        #   a unit property, so no Nix client can override it. Under
+        #   contention a dev service in system.slice (weight 100) gets twice
+        #   the share of the whole daemon cgroup, all its builds together;
+        #   idle CPU still goes to builds. Containers sit in machine.slice,
+        #   which competes with system.slice as a whole.
+        # - `cores` stays at its default (0, all cores per build). Measured on
+        #   hpp-1 with three runners, cold rebuilds of amos1's CUDA llama-cpp
+        #   and terra's basalt and moonshine side by side: with `cores = 2`
+        #   and this weight, CPU pressure (some, avg10) averaged 26.5% (max
+        #   66.9%) and load1 5.2, but the critical path (`build amos1`) took
+        #   80.6 min against 73.9 min with the defaults (pressure 70.1%, max
+        #   95.8%, load1 9.5). That 9% is close to the build job's 90-min
+        #   timeout, and app latency through Gatus was the same either way
+        #   (~5 ms mean, ~14 ms p95).
+        # - `max-jobs` stays at its default (the core count). It bounds the
+        #   builds of one daemon client (one `nix build`), not the daemon's
+        #   total, so it cannot cap three runners together.
+        #
+        # This leaves nix.conf, every derivation and the nix-cache signing
+        # configuration untouched.
+        systemd.services.nix-daemon.serviceConfig.CPUWeight = lib.mkIf (cfg.instances > 1) 50;
 
         # Keyed off the hostname rather than hardcoded, so it follows the
         # module to another host exactly like the unit names do. Entries
