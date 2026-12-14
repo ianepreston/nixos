@@ -71,6 +71,32 @@ and `GithubRunnerDown` fires per instance. Jobs from one run, and from
 concurrent runs, therefore execute side by side against the same nix daemon
 and store.
 
+That store stays warm across hpp-1's weekly `nix-gc` because each successful
+`build <host>` job records its toplevel as a new generation of the profile
+`$CI_PROFILE_DIR/ci-<host>` (#1349). Each runner unit exports `CI_PROFILE_DIR`,
+its own directory `/nix/var/nix/profiles/per-user/<runner user>` (declared in
+`modules/system/github-runner.nix`, writable through the unit's
+`ProtectSystem = "strict"` and nothing else), so one host's history is spread
+across the instances' profiles. Profiles under `/nix/var/nix/profiles` are GC
+roots. A `nix-gc` run (`--delete-older-than 30d`,
+`modules/system/nix-maintenance.nix`) deletes a generation only if it is older
+than 30 days, is not the profile's current one and is not the newest one older
+than 30 days. That is no age cap: a generation survives until the profile's
+next one is also older than 30 days, however long that takes, and the current
+one survives indefinitely. An unchanged expensive package therefore stays in
+the store while any generation the rule keeps still contains it. Successive generations share
+almost every path: a run whose packages are unchanged adds only the per-commit
+paths (the flake source, about 5 MiB, plus at most ~1.3 MiB of toplevel, `etc`
+and unit files per host). The real cost is package churn: a lock bump or an
+abandoned branch's changed packages stay at least 30 days, and longer in a
+profile whose later generations are sparse. Inspect a profile with
+`nix-env -p /nix/var/nix/profiles/per-user/github-runner/ci-hpp-1 --list-generations`.
+The directory persists across ephemeral jobs, and a job can leave any files
+there, including symlinks that root store paths until someone removes them;
+see the CI closure roots note in `modules/system/github-runner.nix` for why
+that costs disk but not trust. On a runner without `CI_PROFILE_DIR` the step
+warns and roots nothing; with it set, a failed write fails the job.
+
 Rules the driver enforces:
 
 - **One flake identity**: every stage passes the `--flake` reference to nix
