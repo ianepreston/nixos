@@ -71,6 +71,15 @@ and `GithubRunnerDown` fires per instance. Jobs from one run, and from
 concurrent runs, therefore execute side by side against the same nix daemon
 and store.
 
+hpp-1 has no remote `builders`, so every derivation a CI job builds runs
+locally, in `nix-daemon.service`'s cgroup rather than the runner unit's. With
+more than one runner, the same guard therefore also sets
+`nix.settings.cores = 2` (each build gets two threads) and `CPUWeight = 50` on
+`nix-daemon`, so concurrent cold builds from several jobs share the 4 cores instead of each
+asking for all of them, and dev services keep twice a build's CPU share under
+contention. `max-jobs` stays at its default: it bounds one `nix build`, not the
+daemon, so it cannot cap several runners together.
+
 That store stays warm across hpp-1's weekly `nix-gc` because each successful
 `build <host>` job records its toplevel as a new generation of the profile
 `$CI_PROFILE_DIR/ci-<host>` (#1349). Each runner unit exports `CI_PROFILE_DIR`,

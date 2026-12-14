@@ -2166,7 +2166,8 @@ side by side. Instance 1 is `github-runner-<host>` (runner name
 `<host>`); instance i &gt;= 2 is `github-runner-<host>-<i>`, with its
 own user, state directory and registration. All instances share
 one PAT and the same labels. Above 1, each instance is capped
-with `MemoryMax` and a lowered `CPUWeight`.
+with `MemoryMax` and a lowered `CPUWeight`, and the host's
+nix-daemon builds get `cores = 2` and a lowered `CPUWeight`.
 
 - **Type:** `positive integer, meaning >0`
 - **Default:** `1`
