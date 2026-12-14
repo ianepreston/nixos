@@ -72,23 +72,31 @@
   # The option declarations alone, so the generated options reference
   # (modules/flake/options-reference.nix) can read them without importing
   # the runner itself, which is live on import. Hosts import
-  # `github-runner`, which imports this.
-  flake.modules.nixos.github-runner-options =
-    { lib, ... }:
-    {
-      options.myGithubRunner.instances = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 1;
-        description = ''
-          Number of ephemeral GitHub Actions runners to run on this host,
-          side by side. Instance 1 is `github-runner-<host>` (runner name
-          `<host>`); instance i >= 2 is `github-runner-<host>-<i>`, with its
-          own user, state directory and registration. All instances share
-          one PAT and the same labels. Above 1, each instance is capped
-          with `MemoryMax` and a lowered `CPUWeight`.
-        '';
-      };
-    };
+  # `github-runner`, which imports this. `key` makes the module system
+  # dedupe it when a configuration imports both (as the reference fixture
+  # could); without it the option would be declared twice and fail.
+  flake.modules.nixos.github-runner-options = {
+    key = "github-runner-options";
+    imports = [
+      (
+        { lib, ... }:
+        {
+          options.myGithubRunner.instances = lib.mkOption {
+            type = lib.types.ints.positive;
+            default = 1;
+            description = ''
+              Number of ephemeral GitHub Actions runners to run on this host,
+              side by side. Instance 1 is `github-runner-<host>` (runner name
+              `<host>`); instance i >= 2 is `github-runner-<host>-<i>`, with its
+              own user, state directory and registration. All instances share
+              one PAT and the same labels. Above 1, each instance is capped
+              with `MemoryMax` and a lowered `CPUWeight`.
+            '';
+          };
+        }
+      )
+    ];
+  };
 
   flake.modules.nixos.github-runner =
     {
