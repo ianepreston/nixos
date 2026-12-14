@@ -141,12 +141,23 @@ elif args[0] == "eval":
     else:
         sys.exit(f"stub nix: unexpected eval {args}")
 elif args[0] == "build":
-    installable = next(a for a in args[1:] if "#" in a)
-    if not installable.endswith("^*"):
-        sys.exit(f"stub nix: build without ^* {installable}")
-    parts = attr_path(installable[:-2])
-    lookup(parts)
-    failing("fail_build", parts)
+    installables = [a for a in args[1:] if "#" in a]
+    assert installables, args
+    paths = []
+    for installable in installables:
+        if not installable.endswith("^*"):
+            sys.exit(f"stub nix: build without ^* {installable}")
+        parts = attr_path(installable[:-2])
+        lookup(parts)
+        failing("fail_build_eval", parts)
+        paths.append(parts)
+    failed = False
+    for parts in paths:
+        if any(".".join(parts).startswith(p) for p in fx.get("fail_build", [])):
+            print(f"error: injected build failure for {'.'.join(parts)}", file=sys.stderr)
+            failed = True
+    if failed:
+        sys.exit(1)
 else:
     sys.exit(f"stub nix: unexpected command {args}")
 """
@@ -235,10 +246,15 @@ class Harness(unittest.TestCase):
 
     def built(self):
         return [
-            next(a for a in c if "#" in a).split("#", 1)[1]
+            a.split("#", 1)[1]
             for c in self.calls()
             if c[0] == "build"
+            for a in c
+            if "#" in a
         ]
+
+    def build_calls(self):
+        return [c for c in self.calls() if c[0] == "build"]
 
     def evaluated_configs(self):
         return [
@@ -310,6 +326,11 @@ class Discovery(Harness):
                 'checks.x86_64-linux."vm-test"^*',
             ],
         )
+        self.assertEqual(len(self.build_calls()), 1)
+        self.assertIn("--keep-going", self.build_calls()[0])
+        self.assertIn("--no-link", self.build_calls()[0])
+        for name in ("brand-new", "doc-links", "dotted.name", "vm-test"):
+            self.assertIn(f"PASS     build checks.x86_64-linux.{name}", r.stdout)
         self.assert_lock_preserved()
 
     def test_eval_outputs_is_nix_flake_check_no_build_all_systems(self):
@@ -589,6 +610,7 @@ class RequiredSets(Harness):
         self.set_fixture(flake=flake, config=LINUX)
         r = self.drive("build-checks", "--exclude", "pre-commit")
         self.assert_failed(r, "nothing left to build after exclusions")
+        self.assertEqual(self.build_calls(), [])
 
 
 class Selection(Harness):
@@ -764,9 +786,42 @@ class Failures(Harness):
         self.assert_failed(
             r,
             "FAIL     build checks.x86_64-linux.doc-links",
+            "PASS     build checks.x86_64-linux.pre-commit",
             "PASS     build checks.x86_64-linux.vm-test",
         )
+        self.assertEqual(len(self.build_calls()), 4)
+        self.assertEqual(len([a for a in self.build_calls()[0] if "#" in a]), 3)
+        self.assertIn("retrying checks individually", r.stderr)
         self.assertIn("FAILED", r.stderr)
+
+    def test_check_eval_error_is_attributed_and_later_checks_are_built(self):
+        self.set_fixture(
+            config=LINUX, fail_build_eval=["checks.x86_64-linux.pre-commit"]
+        )
+        r = self.drive("build-checks")
+        self.assert_failed(
+            r,
+            "PASS     build checks.x86_64-linux.doc-links",
+            "FAIL     build checks.x86_64-linux.pre-commit",
+            "PASS     build checks.x86_64-linux.vm-test",
+        )
+        self.assertEqual(len(self.build_calls()), 4)
+        self.assertIn("retrying checks individually", r.stderr)
+
+    def test_combined_failure_cannot_be_erased_by_successful_retries(self):
+        self.set_fixture(
+            config=LINUX,
+            overrides=[
+                {
+                    "match": ['"doc-links"^*', '"vm-test"^*'],
+                    "stdout": "",
+                    "status": 1,
+                }
+            ],
+        )
+        r = self.drive("build-checks")
+        self.assert_failed(r, "combined build failed but individual retries passed")
+        self.assertEqual(len(self.build_calls()), 4)
 
     def test_failed_lint_is_nonzero(self):
         self.set_fixture(fail_build=["checks.aarch64-darwin.pre-commit"])
@@ -1142,6 +1197,15 @@ class Interface(Harness):
         self.assertIn("::group::eval nixosConfigurations.hpp-1", r.stdout)
         self.assertIn("::endgroup::", r.stdout)
         self.assertIn("PASS     eval darwinConfigurations.work", summary.read_text())
+
+    def test_combined_and_retry_builds_have_balanced_github_groups(self):
+        self.set_fixture(config=LINUX, fail_build=["checks.x86_64-linux.doc-links"])
+        r = self.drive("build-checks", GITHUB_ACTIONS="true")
+        self.assert_failed(r, "FAIL     build checks.x86_64-linux.doc-links")
+        self.assertIn("::group::build checks.x86_64-linux (shard 1/1)", r.stdout)
+        self.assertIn("::group::build checks.x86_64-linux.doc-links", r.stdout)
+        self.assertEqual(r.stdout.count("::group::"), 4)
+        self.assertEqual(r.stdout.count("::group::"), r.stdout.count("::endgroup::"))
 
     def test_task_check_routes_through_the_driver(self):
         task = shutil.which("task")
