@@ -50,6 +50,14 @@ evaluates configurations sequentially. Locally it is the evaluation the old
 `nix flake check --all-systems` gate ran, minus the native builds that `lint`
 and `build-checks` now run one at a time.
 
+The `[self-hosted, nixos]` jobs run on a pool of ephemeral runners on hpp-1,
+sized by `myGithubRunner.instances` in `modules/hosts/hpp-1.nix` (#1307). Each
+is its own unit (`github-runner-hpp-1`, `github-runner-hpp-1-2`, ...), user and
+registration, capped by the resource guard in `modules/system/github-runner.nix`,
+and `GithubRunnerDown` fires per instance. Jobs from one run, and from
+concurrent runs, therefore execute side by side against the same nix daemon
+and store.
+
 Rules the driver enforces:
 
 - **One flake identity**: every stage passes the `--flake` reference to nix
