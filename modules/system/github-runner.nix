@@ -195,18 +195,22 @@
         # every link under /nix/var/nix/profiles as a GC root, and
         # `nix-collect-garbage --delete-older-than` (nix-gc, as root) prunes
         # old generations of every profile beneath it, so nix-maintenance's
-        # retention ages these out with no pruning of their own. That is not
-        # a hard 30-day cap: GC runs weekly, and it always keeps a profile's
-        # current generation and the newest one older than the cutoff, so a
-        # closure can outlive 30 days by up to a GC interval, and a profile's
-        # last generation indefinitely.
+        # retention ages these out with no pruning of their own. A GC run
+        # deletes a generation only if it is older than 30 days, is not the
+        # profile's current one and is not the newest one older than 30
+        # days. That is no age cap: a generation survives until the
+        # profile's next one is also older than 30 days, however long that
+        # takes, and the current one survives indefinitely.
         #
-        # The directory persists across ephemeral jobs, so a same-repo PR
-        # job can pin arbitrary store paths there as direct GC roots until
-        # nix-gc ages them out. That is disk, not trust: the profile is a
-        # set of symlinks that root's nix-gc only reads and prunes, as it
-        # does any user's profiles, and the runner stays out of
-        # `trusted-users`.
+        # The directory persists across ephemeral jobs, and a job can write
+        # any files there, not just profile generations. A symlink into the
+        # store anywhere under /nix/var/nix/profiles is a GC root, and nix-gc
+        # prunes only profile generations, so a same-repo PR job can pin
+        # arbitrary store paths indefinitely. That costs disk, not trust:
+        # nothing executes from the directory (a non-root user's default
+        # profile lives under its home, which the ephemeral wipe clears),
+        # root's nix-gc only reads its links and prunes generations, and the
+        # runner stays out of `trusted-users`.
         #
         # One directory per instance, owned by that instance's user: the
         # layout Nix itself uses for per-user profiles. A directory shared
@@ -268,13 +272,13 @@
             # note below), and it comes back as a fresh registration with a
             # wiped state directory.
             #
-            # This is what stops a compromised workflow from leaving anything
-            # executable behind: a foothold planted by a malicious action is
-            # wiped with the job. Don't preserve the state dir across the
-            # impermanence wipe either. The one thing a job can leave is
-            # profile links in this instance's CI profile directory (the CI
-            # closure roots note on `systemd.tmpfiles.rules`), which only
-            # keep store paths alive.
+            # This is what stops a compromised workflow from leaving a
+            # foothold in the runner's state: whatever a malicious action
+            # plants in the state directories is wiped with the job. Don't
+            # preserve the state dir across the impermanence wipe either. The
+            # wipe does not cover this instance's CI profile directory, where
+            # a job can leave any files; nothing executes from there (the CI
+            # closure roots note on `systemd.tmpfiles.rules`).
             #
             # It does NOT cost us the warm /nix/store that this runner exists
             # for (#180). Ephemeral wipes the runner's own StateDirectory
