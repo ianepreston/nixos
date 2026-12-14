@@ -243,12 +243,9 @@ Commit in the worktree normally, after the dev-shell setup above, with a subject
 in the house style (`<area>: <imperative>`, e.g. `valheim: publish a player-count
 gauge from the notifier roster`).
 
-The repo requires no attribution footer. If the session or runner instructions
-define one, append its exact lines to commits and the PR body as instructed.
-Otherwise omit it; a missing convention never blocks the commit. Never invent
-a co-author identity, reuse another harness's footer, or add a trailer that
-exposes a personal email or account identifier. The commit author is the
-checkout's configured Git identity; this step doesn't change it.
+The commit author is the checkout's configured Git identity; this step doesn't
+change it. Never put a personal email or account identifier in a trailer; follow
+the **PII never goes in git or GitHub** rule in `AGENTS.md`.
 
 Push the task branch with a working Git transport. See host-access for scoped
 fallbacks if the configured transport is unavailable. Then `gh pr create`.
