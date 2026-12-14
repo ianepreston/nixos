@@ -377,20 +377,22 @@ class Sequence(Harness):
         self.assertEqual(ev["post"]["generation"], 42)
         self.assertTrue(ev["generation_changed"])
         self.assertEqual([p["exit_code"] for p in ev["probes"]], [0, 0])
+        # How many real checks fit in the window, and how long each takes,
+        # varies with load; ObserveClock pins the timing fields on fake clocks.
         obs = ev["observe"]
-        self.assertGreaterEqual(obs["iterations"], 2)
+        self.assertGreaterEqual(obs["iterations"], 1)
         self.assertTrue(obs["ok"])
         self.assertIn(obs["clock"], ("CLOCK_BOOTTIME", "CLOCK_MONOTONIC_RAW", "wall"))  # fmt: skip
-        self.assertLessEqual(obs["max_gap_s"], 2)
-        self.assertLess(obs["max_late_s"], 1)
         self.assertEqual(obs["tolerance_s"], 2)
-        for flag in ("slow_check", "cadence_warning", "wall_step"):
-            self.assertIs(obs[flag], False, flag)
+        self.assertLessEqual(obs["max_late_s"], obs["tolerance_s"])
+        self.assertIs(obs["wall_step"], False)
         self.assertLessEqual(obs["started_at"], obs["finished_at"])
         observe_stage = next(s for s in ev["stages"] if s["name"] == "observe")
-        self.assertEqual(
+        self.assertTrue(
+            observe_stage["summary"].startswith(
+                f"{obs['iterations']} check(s) over {obs['elapsed_s']}s passed (interval 1s"
+            ),
             observe_stage["summary"],
-            f"{obs['iterations']} check(s) over {obs['elapsed_s']}s passed (interval 1s, largest gap {round(obs['max_gap_s'])}s)",
         )
         # one log per stage that ran, all inside the run dir, outside the repo
         run_dir = path.parent
@@ -779,15 +781,20 @@ class Baseline(Harness):
     def test_unit_failing_again_during_observation_fails(self):
         self.stale_baseline()
         counter = self.state / "probe-count"
-        # the second probe run re-fails stale.service
+        # The first probe run (post) re-fails stale.service after post has
+        # read state, so observation check 1 is the first read to see it: the
+        # outcome does not depend on how many checks fit in the window.
         probe = (
             f"n=$(cat {counter} 2>/dev/null || echo 0); echo $((n + 1)) > {counter}; "
-            f'[ "$n" -lt 1 ] || printf "InvocationID={"f" * 32}\\nStateChangeTimestampMonotonic=3000\\n" > {self.state}/mark-stale.service'
+            f'[ "$n" -ge 1 ] || printf "InvocationID={"f" * 32}\\nStateChangeTimestampMonotonic=3000\\n" > {self.state}/mark-stale.service'
         )
         r = self.drive("--host", "hpp-1", "--probe", probe, "--observe", "3s", "--interval", "1s")  # fmt: skip
         self.assertEqual(r.returncode, 1, r.stderr)
         _, ev = self.evidence(r)
         self.assertEqual(ev["failed_stage"], "observe")
+        self.assertEqual(self.statuses(ev)["post"], "passed")
+        self.assertEqual(ev["observe"]["iterations"], 1)
+        self.assertIn("observation check 1: ", ev["message"])
         self.assertIn("changed state since pre-state: stale.service", ev["message"])
         self.assertEqual(ev["observe"]["last"]["changed_failed_units"], ["stale.service"])  # fmt: skip
 
