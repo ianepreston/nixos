@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Finish a child's commit/push/PR from the supervisor; never merges.
+"""Publish a child's work from the supervisor; never merges.
 
-Reconciles first and performs only the outstanding steps, so a rerun is safe:
+Reconciles default handoffs and denied actions before acting, so reruns are safe:
 commit (only when the worktree has changes), push the task branch
 (fast-forward only), open the PR (only when the branch has none). It then
 verifies a clean tree and that the remote branch and PR heads equal the local
@@ -50,7 +50,7 @@ IN_PROGRESS = (
     "rebase-apply",
 )
 PR_FIELDS = (
-    "number,url,state,headRefName,baseRefName,isCrossRepository,author,headRefOid,body"
+    "number,url,state,headRefName,baseRefName,isCrossRepository,author,headRefOid"
 )
 PR_HEAD_ATTEMPTS = 5
 

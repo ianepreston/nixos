@@ -198,8 +198,9 @@ packet and then the returned session/task handle. The packet contains:
   and prints an evidence record path to attach to the validation claim (it
   never writes factory state). `--exit-code` keeps its status (3 = switch
   outcome unknown) instead of Task's 201.
-- Required output: head SHA and PR URL where applicable, changed behavior,
-  exact checks/results, validation still needed, blockers and pending questions.
+- Required output: diff/check report; head SHA and PR URL only if published;
+  changed behavior, exact checks/results, validation still needed, blockers and
+  pending questions.
   Ask the worker to finish within the dispatched turn when practical and to
   end with that complete report as its final message, stating whether any
   build, monitor or validator it launched is still running. If it hands back
@@ -240,12 +241,11 @@ Continue independent work within the caps while waiting. If all work is
 waiting, return a status with pending inputs and the resume instruction.
 Ending that turn does not imply automatic wakeup for external changes.
 
-**Supervisor publication and denied child git/gh actions.** The supervisor
-publishes the default uncommitted-edits handoff. A denied child action is also
-a handoff, not a failure or a correction cycle. Continue the same child if it
-still has work to do (see the Omnigent adapter); otherwise the supervisor
-finishes the step with its own authority, which is no wider than the child's
-task. The child may have been denied at any step, so run
+**Supervisor publication and denied child git/gh actions.** Both the default
+uncommitted-edits handoff and a denied child action use supervisor publication.
+A denial is a handoff, not a failure or a correction cycle. Continue the same
+child if work remains (see the Omnigent adapter); otherwise the supervisor
+publishes with its own authority, no wider than the child's task. Run
 [`scripts/finish_child.py`](scripts/finish_child.py) with the packet's
 worktree, branch, base SHA and permitted paths (`--allow`, repeatable; `*`
 stays within one path segment, `dir/` covers a subtree), plus
@@ -351,8 +351,8 @@ is verified again afterwards.
 Open/update the PR with behavior, design decisions, validation and remaining
 limits. Only mark `ready_to_merge` when the accepted criteria have evidence and
 review is complete. Otherwise report a PR with pending work, not a ready PR.
-Verify the remote head equals the reported commit. Human merging is the
-default; this skill grants no merge authority. `main` is followed by automatic
+Verify the remote head equals the local HEAD after publication. Human merging
+is the default; this skill grants no merge authority. `main` is followed by automatic
 host upgrades, so merge also approves eventual rollout. Never equate merged
 with observed rollout; record `rolled_out` only with host evidence if requested.
 

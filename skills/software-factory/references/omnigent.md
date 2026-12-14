@@ -164,7 +164,7 @@ report when it exits." History shows the check still running and no PR. Record
 check monitor", result_at: "child history final message", resume: "next
 completion notice or resume; re-read history"}`, keep `worker:implement-123`,
 and continue independent work. When a later notice or resume shows the
-complete report with head SHA and PR URL, record it. Release
+complete diff/check report or published head SHA and PR URL, record it. Release
 `worker:implement-123` only once the child is no longer running and its report
 and history show the monitor exited with nothing else it launched still
 active; otherwise keep the claim and record what remains.
@@ -187,10 +187,10 @@ its reservation until runtime evidence confirms it has stopped. A boot
 failure removes that worker from this run's roster rather than triggering
 repeated dispatch to the same unavailable harness.
 
-**After a denied commit, push or PR.** The child's final report names the
-denied command and leaves its edits in the worktree. To have it finish or fix
-something, continue the same child with `sys_session_send(session_id=…,
-args=…)` (with `purpose`, e.g. `implement`),
+**Default handoff or denied commit, push or PR.** The child reports its diff
+and checks, plus the denied command if any, and leaves its edits in the
+worktree. To finish or fix implementation, continue the same child with
+`sys_session_send(session_id=…, args=…)` (with `purpose`, e.g. `implement`),
 under its worker claim: reuse the claim if the child still holds one (a
 claim cannot be taken twice, and a second token would use a second slot), and
 reserve a new token only if the earlier claim was released. Do not ask it to
