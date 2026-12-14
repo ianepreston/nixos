@@ -10,6 +10,13 @@ _: {
     # has rollback targets even if it goes unnoticed past the weekly
     # auto-rebuild cadence. ~1-2 GiB extra in /nix/store is trivial vs.
     # losing every known-good generation. See issue #134.
+    #
+    # `--delete-older-than` ages out profile generations; it does not
+    # protect store paths by age. A path no GC root reaches is collected
+    # on the first run after it was built, however new. CI's host builds
+    # survive only because the runner records each one as a profile
+    # generation (the CI closure roots note in github-runner.nix), so the
+    # same 30d bound applies to them.
     nix.gc = {
       automatic = true;
       dates = "weekly";

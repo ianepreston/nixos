@@ -126,6 +126,11 @@
           unit = "github-runner-${name}";
           stateDir = "/var/lib/github-runner/${name}";
           auditKey = "github-runner${suffix}";
+          # The one path outside its own directories this instance may
+          # write (see the CI closure roots note on `systemd.tmpfiles.rules`).
+          # .github/workflows/check.yml derives the same path from the
+          # runner's user name.
+          ciProfileDir = "/nix/var/nix/profiles/per-user/${user}";
         }
       ) (lib.range 1 cfg.instances);
 
@@ -181,6 +186,24 @@
           }
         );
         users.groups = perInstance (r: lib.nameValuePair r.user { });
+
+        # CI closure roots (#1349). A job's build outputs have no GC root
+        # once its ephemeral state dir is wiped, so nix-gc collects every
+        # CI-built closure on its next run, however recent. The
+        # `build <host>` job therefore records its toplevel as a new
+        # generation of the profile `<ciProfileDir>/ci-<host>`. Nix treats
+        # every link under /nix/var/nix/profiles as a GC root, and
+        # `nix-collect-garbage --delete-older-than` (nix-gc, as root) prunes
+        # old generations of every profile beneath it, so nix-maintenance's
+        # retention bounds these with no pruning of their own.
+        #
+        # One directory per instance, owned by that instance's user: the
+        # layout Nix itself uses for per-user profiles. A directory shared
+        # through a common group would merge the instances' histories, but
+        # the unit runs with `PrivateUsers = true`, which maps only the
+        # service's own user and group into its namespace, and with
+        # `UMask = 0066`, which leaves what it creates unwritable by a group.
+        systemd.tmpfiles.rules = map (r: "d ${r.ciProfileDir} 0755 ${r.user} ${r.user} - -") instances;
 
         # Fine-grained PAT scoped to ianepreston/nixos with
         # "Administration: Read and write" (the permission GitHub
@@ -330,8 +353,18 @@
             # under `always` — every exit status restarts already. Left in
             # place rather than cleared, since it costs nothing and reverts
             # cleanly if this override is ever dropped.
+            #
+            # ReadWritePaths opens this instance's CI profile directory (the
+            # CI closure roots note on `systemd.tmpfiles.rules`) through
+            # `ProtectSystem = "strict"`, and nothing else. The `-` prefix
+            # lets the unit start before tmpfiles has created it, since a
+            # switch may order the two either way. The mount namespace is
+            # rebuilt on every ephemeral restart, so the next job gets the
+            # directory; until then the workflow step warns and roots
+            # nothing.
             serviceOverrides = {
               Restart = lib.mkForce "always";
+              ReadWritePaths = [ "-${r.ciProfileDir}" ];
             }
             // resourceGuard;
           }

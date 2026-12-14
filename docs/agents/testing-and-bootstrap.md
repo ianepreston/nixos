@@ -71,6 +71,26 @@ and `GithubRunnerDown` fires per instance. Jobs from one run, and from
 concurrent runs, therefore execute side by side against the same nix daemon
 and store.
 
+That store stays warm across hpp-1's weekly `nix-gc` because each successful
+`build <host>` job records its toplevel as a new generation of the profile
+`/nix/var/nix/profiles/per-user/<runner user>/ci-<host>` (#1349). Profiles
+under `/nix/var/nix/profiles` are GC roots, and `nix-gc`'s
+`--delete-older-than 30d` (`modules/system/nix-maintenance.nix`) deletes their
+generations older than 30 days except the newest of those (the one current at
+the cutoff) and the profile's current one. So an unchanged expensive package
+stays in the store while any rooted closure from the last 30 days still
+contains it. Successive generations share almost every path: a run whose
+packages are unchanged adds only the per-commit paths (the flake source, about
+5 MiB, plus at most ~1.3 MiB of toplevel, `etc` and unit files per host). The
+real cost is package churn: a lock bump or an abandoned branch's changed
+packages stay for 30 days. Each runner instance owns its own
+directory (declared in `modules/system/github-runner.nix`, writable through
+the unit's `ProtectSystem = "strict"` and nothing else), so one host's history
+is spread across the instances' profiles. Inspect them with
+`nix-env -p /nix/var/nix/profiles/per-user/github-runner/ci-hpp-1 --list-generations`.
+A runner whose directory is missing warns and roots nothing; the build still
+passes.
+
 Rules the driver enforces:
 
 - **One flake identity**: every stage passes the `--flake` reference to nix
