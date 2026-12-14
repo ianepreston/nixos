@@ -73,23 +73,26 @@ and store.
 
 That store stays warm across hpp-1's weekly `nix-gc` because each successful
 `build <host>` job records its toplevel as a new generation of the profile
-`/nix/var/nix/profiles/per-user/<runner user>/ci-<host>` (#1349). Profiles
-under `/nix/var/nix/profiles` are GC roots, and `nix-gc`'s
-`--delete-older-than 30d` (`modules/system/nix-maintenance.nix`) deletes their
-generations older than 30 days except the newest of those (the one current at
-the cutoff) and the profile's current one. So an unchanged expensive package
-stays in the store while any rooted closure from the last 30 days still
+`$CI_PROFILE_DIR/ci-<host>` (#1349). Each runner unit exports `CI_PROFILE_DIR`,
+its own directory `/nix/var/nix/profiles/per-user/<runner user>` (declared in
+`modules/system/github-runner.nix`, writable through the unit's
+`ProtectSystem = "strict"` and nothing else), so one host's history is spread
+across the instances' profiles. Profiles under `/nix/var/nix/profiles` are GC
+roots, and `nix-gc`'s `--delete-older-than 30d`
+(`modules/system/nix-maintenance.nix`) deletes their generations older than 30
+days except the newest of those (the one current at the cutoff) and the
+profile's current one. That is an ageing rule, not a hard cap: GC runs weekly,
+so a closure can outlive 30 days by up to a week, and a profile's current
+generation stays however old. An unchanged expensive package therefore stays
+in the store while any closure rooted in roughly the last 30 days still
 contains it. Successive generations share almost every path: a run whose
 packages are unchanged adds only the per-commit paths (the flake source, about
 5 MiB, plus at most ~1.3 MiB of toplevel, `etc` and unit files per host). The
 real cost is package churn: a lock bump or an abandoned branch's changed
-packages stay for 30 days. Each runner instance owns its own
-directory (declared in `modules/system/github-runner.nix`, writable through
-the unit's `ProtectSystem = "strict"` and nothing else), so one host's history
-is spread across the instances' profiles. Inspect them with
+packages stay for about 30 days. Inspect a profile with
 `nix-env -p /nix/var/nix/profiles/per-user/github-runner/ci-hpp-1 --list-generations`.
-A runner whose directory is missing warns and roots nothing; the build still
-passes.
+On a runner without `CI_PROFILE_DIR` the step warns and roots nothing; with it
+set, a failed write fails the job.
 
 Rules the driver enforces:
 

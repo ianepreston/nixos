@@ -162,9 +162,12 @@ jobs:
       # the next run reuses it instead of rebuilding unchanged packages
       # (#1349). Each success adds a generation to this runner user's
       # `ci-<host>` profile; nix-gc's `--delete-older-than` ages those out.
-      # The writable directory is declared per runner instance in
-      # modules/system/github-runner.nix ("CI closure roots"); a runner
-      # without it yet only warns, so the build result stands either way.
+      # The runner unit exports the directory as CI_PROFILE_DIR (declared
+      # per instance in modules/system/github-runner.nix, "CI closure
+      # roots"). Unset means the runner's host config lacks the mechanism,
+      # so the step only warns and the build result stands. Set means the
+      # host provides the directory, so a failed write fails the job rather
+      # than hiding a permanent break behind a warning.
       # Runs only after a successful build, and the job's fork guard
       # covers it.
       - name: Root ${{ matrix.host }} closure against GC
@@ -172,12 +175,11 @@ jobs:
           HOST: ${{ matrix.host }}
           TOPLEVEL: ${{ steps.build.outputs.toplevel }}
         run: |
-          dir="/nix/var/nix/profiles/per-user/$(id -un)"
-          if [ ! -w "$dir" ]; then
-            echo "::warning::$dir is not writable by this runner; $HOST's closure is not rooted and the next nix-gc may collect it"
+          if [ -z "${CI_PROFILE_DIR:-}" ]; then
+            echo "::warning::CI_PROFILE_DIR is not set on this runner; $HOST's closure is not rooted and the next nix-gc may collect it"
             exit 0
           fi
-          nix-env --profile "$dir/ci-$HOST" --set "$TOPLEVEL"
+          nix-env --profile "$CI_PROFILE_DIR/ci-$HOST" --set "$TOPLEVEL"
       # The coding-sandbox guest's platform bundles are not a host closure,
       # and several (claude-code, databricks-cli, unity-gateway) are never in
       # cache.nixos.org. Building them here leaves them in hpp-1's store, so

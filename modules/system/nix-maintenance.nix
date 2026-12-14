@@ -16,7 +16,9 @@ _: {
     # on the first run after it was built, however new. CI's host builds
     # survive only because the runner records each one as a profile
     # generation (the CI closure roots note in github-runner.nix), so the
-    # same 30d bound applies to them.
+    # same rule ages them out. It is not a hard 30-day cap: with weekly runs
+    # a generation can outlive 30d by up to a week, and every profile keeps
+    # its current generation and the newest one older than the cutoff.
     nix.gc = {
       automatic = true;
       dates = "weekly";

@@ -128,8 +128,8 @@
           auditKey = "github-runner${suffix}";
           # The one path outside its own directories this instance may
           # write (see the CI closure roots note on `systemd.tmpfiles.rules`).
-          # .github/workflows/check.yml derives the same path from the
-          # runner's user name.
+          # Jobs read it from `CI_PROFILE_DIR` (`extraEnvironment`), never
+          # from a copy of this literal.
           ciProfileDir = "/nix/var/nix/profiles/per-user/${user}";
         }
       ) (lib.range 1 cfg.instances);
@@ -138,7 +138,7 @@
 
       # Resource guard, applied only when several instances share the
       # host (instances = 1 is the measured single-runner status quo and
-      # stays byte-identical). Measured on hpp-1 (4 cores, 32G RAM,
+      # gets no guard). Measured on hpp-1 (4 cores, 32G RAM,
       # 16G swap) with one runner, 2026-12-13: the runner unit's
       # MemoryPeak was 2.33G over 7d; MemAvailable never fell below 15.3G
       # (19.6G during a `build Linux flake checks` job); swap use reached
@@ -191,11 +191,22 @@
         # once its ephemeral state dir is wiped, so nix-gc collects every
         # CI-built closure on its next run, however recent. The
         # `build <host>` job therefore records its toplevel as a new
-        # generation of the profile `<ciProfileDir>/ci-<host>`. Nix treats
+        # generation of the profile `$CI_PROFILE_DIR/ci-<host>`. Nix treats
         # every link under /nix/var/nix/profiles as a GC root, and
         # `nix-collect-garbage --delete-older-than` (nix-gc, as root) prunes
         # old generations of every profile beneath it, so nix-maintenance's
-        # retention bounds these with no pruning of their own.
+        # retention ages these out with no pruning of their own. That is not
+        # a hard 30-day cap: GC runs weekly, and it always keeps a profile's
+        # current generation and the newest one older than the cutoff, so a
+        # closure can outlive 30 days by up to a GC interval, and a profile's
+        # last generation indefinitely.
+        #
+        # The directory persists across ephemeral jobs, so a same-repo PR
+        # job can pin arbitrary store paths there as direct GC roots until
+        # nix-gc ages them out. That is disk, not trust: the profile is a
+        # set of symlinks that root's nix-gc only reads and prunes, as it
+        # does any user's profiles, and the runner stays out of
+        # `trusted-users`.
         #
         # One directory per instance, owned by that instance's user: the
         # layout Nix itself uses for per-user profiles. A directory shared
@@ -258,9 +269,12 @@
             # wiped state directory.
             #
             # This is what stops a compromised workflow from leaving anything
-            # behind: a foothold planted by a malicious action is wiped with
-            # the job. Don't preserve the state dir across the impermanence
-            # wipe either.
+            # executable behind: a foothold planted by a malicious action is
+            # wiped with the job. Don't preserve the state dir across the
+            # impermanence wipe either. The one thing a job can leave is
+            # profile links in this instance's CI profile directory (the CI
+            # closure roots note on `systemd.tmpfiles.rules`), which only
+            # keep store paths alive.
             #
             # It does NOT cost us the warm /nix/store that this runner exists
             # for (#180). Ephemeral wipes the runner's own StateDirectory
@@ -276,6 +290,9 @@
             # token, since the agent mints a new registration on every start.
             # That is what `github_runner/pat` above is.
             ephemeral = true;
+            # The CI closure roots directory (see `systemd.tmpfiles.rules`),
+            # passed to every job step by the runner agent.
+            extraEnvironment.CI_PROFILE_DIR = r.ciProfileDir;
             extraLabels = [
               "nixos"
               hostName
@@ -357,11 +374,16 @@
             # ReadWritePaths opens this instance's CI profile directory (the
             # CI closure roots note on `systemd.tmpfiles.rules`) through
             # `ProtectSystem = "strict"`, and nothing else. The `-` prefix
-            # lets the unit start before tmpfiles has created it, since a
-            # switch may order the two either way. The mount namespace is
-            # rebuilt on every ephemeral restart, so the next job gets the
-            # directory; until then the workflow step warns and roots
-            # nothing.
+            # lets the unit start while the directory does not exist yet.
+            # That happens only on the switch that first adds the tmpfiles
+            # rule: at boot tmpfiles runs before any service, but a switch
+            # may restart this unit before applying the new rule. The
+            # directory then shows read-only in the unit's namespace, so
+            # this instance's next job fails its root step. The ephemeral
+            # restart after that job rebuilds the namespace with the
+            # directory writable, and a rerun of the failed job passes. The
+            # step does not turn a failed write into a warning, since that
+            # would hide a permanent break too.
             serviceOverrides = {
               Restart = lib.mkForce "always";
               ReadWritePaths = [ "-${r.ciProfileDir}" ];
