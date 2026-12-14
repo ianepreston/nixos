@@ -41,6 +41,12 @@
           networkmanager.enable = true;
         };
 
+        # Three CI runners so a PR's jobs, and concurrent PRs, stop
+        # queueing behind one registration (#1307). Sized against hpp-1's
+        # measured memory headroom; see the resource guard in
+        # ../system/github-runner.nix before raising it.
+        myGithubRunner.instances = 3;
+
         # NetworkManager keeps its DHCP leases and the secret_key behind
         # stable-privacy IPv6 addresses in /var/lib/NetworkManager, which is
         # not preserved; see myAppStateAudit in modules/system/app-state.nix.
