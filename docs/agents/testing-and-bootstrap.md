@@ -77,8 +77,8 @@ more than one runner, the same guard therefore also sets `CPUWeight = 50` on
 `nix-daemon`, which no Nix client can override: under contention a dev service
 (weight 100) gets twice the share of the whole daemon cgroup, all its builds
 together. `cores` and `max-jobs` stay at their defaults. Two threads per build
-cost about 9% on the CI critical path, close to the build job's 90-minute
-timeout, without improving app latency; `max-jobs` bounds one `nix build`, not
+cost about 9% on the CI critical path (80.6 min of the build job's 120-minute
+budget), without improving app latency; `max-jobs` bounds one `nix build`, not
 the daemon, so it cannot cap several runners together. The measurements are in
 the daemon guard note in `modules/system/github-runner.nix`.
 

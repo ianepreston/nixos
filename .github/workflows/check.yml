@@ -124,9 +124,10 @@ jobs:
     # does replace is the 360m default, which is long enough for a hung
     # build to hold one of the ephemeral runners for most of a working
     # day and shrink the pool for every job queued behind it.
-    # Observed up to 20m on a nixpkgs bump that rebuilds broadly; 90
-    # leaves room for a worse one without ever bounding a real build.
-    timeout-minutes: 90
+    # Cold CUDA llama-cpp rebuilds take ~73-80m with three runners sharing
+    # hpp-1; 120 leaves ~40m for input fetches and additional contention
+    # (#1357).
+    timeout-minutes: 120
     strategy:
       # Surface every failing host on a single PR rather than bailing
       # on the first red.
@@ -225,7 +226,7 @@ jobs:
     # does replace is the 360m default, which is long enough for a hung
     # build to hold one of the ephemeral runners for most of a working
     # day and shrink the pool for every job queued behind it.
-    # VM tests boot real guests; 90 matches the build matrix above.
+    # VM tests boot real guests; 90 leaves room for cold VM-test builds.
     timeout-minutes: 90
     # No `needs: flake-check`: the shards start at once on their own
     # runners instead of waiting ~4m for eval-configs. A PR that fails eval
