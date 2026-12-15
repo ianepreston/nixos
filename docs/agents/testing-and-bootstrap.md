@@ -121,10 +121,12 @@ its current generation. Do not use `nix-env --list-generations` here: it takes
 the profile's write lock, which requires the runner user or root.
 
 The directory persists across ephemeral jobs, and a job can leave any files
-there, including symlinks that root store paths until someone removes them;
-see the CI closure roots note in `modules/system/github-runner.nix` for why
-that costs disk but not trust. On a runner without `CI_PROFILE_DIR` the step
-warns and roots nothing; with it set, a failed write fails the job.
+there. Tmpfiles ages inactive non-`ci-*` entries out after about 30 days;
+a `ci-*`-named stray still persists and can root store paths indefinitely.
+This is disk hygiene, not a trust boundary; see the
+[CI closure roots note](../../modules/system/github-runner.nix) for why that
+costs disk but not trust. On a runner without `CI_PROFILE_DIR` the step warns
+and roots nothing; with it set, a failed write fails the job.
 
 Rules the driver enforces:
 
