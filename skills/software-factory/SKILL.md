@@ -472,14 +472,20 @@ condition below holds at the final PR head, each recorded in the task's
    check is affected when the diff adds or changes its definition (the file
    under `modules/flake/` that declares `checks.<name>`, usually
    `checks-*.nix`) or a path that definition reads (a
-   `src`, a copied `${../../…}` path, a `builtins.readFile`'d source). List
+   `src`, a copied `${../../…}` path, a `builtins.readFile`'d source, or a
+   file it imports), or an input it depends on (a `flake.lock` change to that
+   input or to nixpkgs). List
    the names with
    `bash scripts/flake-checks.sh build-checks --system x86_64-linux --list`.
    A check that also builds on `aarch64-darwin` in `task check` is still
    affected: the Linux build runs its Linux-only code paths. `pre-commit`
-   reads the whole tree and counts only when its hook configuration
-   (`modules/flake/git-hooks.nix`) changes;
-   `task check` builds its `aarch64-darwin` copy. Under the `build` claim,
+   reads the whole tree, so a change to an ordinary file doesn't make it
+   affected (`task check` builds its `aarch64-darwin` copy over the same
+   tree). It is affected when the diff changes what the hooks are: their
+   definitions (`modules/flake/git-hooks.nix`), a local hook implementation
+   it runs (such as `scripts/skill-adapters.py`, `scripts/doc-links.py`,
+   `scripts/ci-eval-hosts.py`), hook configuration such as `ruff.toml`, or
+   the `git-hooks` or nixpkgs pins in `flake.lock`. Under the `build` claim,
    run one of:
    - `nix build .#checks.x86_64-linux.<name> --no-link` for each affected
      check, or
