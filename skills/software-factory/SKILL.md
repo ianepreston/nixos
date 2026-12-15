@@ -447,11 +447,52 @@ is verified again afterwards.
 ## Handoff and stop
 
 Open/update the PR with behavior, design decisions, validation and remaining
-limits. Only mark `ready_to_merge` when the accepted criteria have evidence and
-review is complete. Otherwise report a PR with pending work, not a ready PR.
-Verify the remote head equals the local HEAD after publication. Human merging
-is the default; this skill grants no merge authority. `main` is followed by automatic
-host upgrades, so merge also approves eventual rollout. Never equate merged
+limits. Verify the remote head equals the local HEAD after publication.
+
+**Ready to merge.** This is the one definition of `ready_to_merge`. Mark a task
+`ready_to_merge` only when the accepted criteria have evidence and every
+condition below holds at the final PR head, each recorded in the task's
+`evidence` against that head SHA (field names in
+[the coordination contract](references/coordination.md)):
+
+1. **Review:** review is complete for the final head (**Review and validate**,
+   step 1). Review recorded as pending for the human, or disagreements left
+   open at the correction-cycle cap (**Decisions, manual work and failures**),
+   do not count.
+2. **CI:** CI is green at the head, or a run for the head is still in
+   progress and its URL is recorded (the *CI pending* qualifier). A failed or
+   cancelled run, or none for the head, does not count.
+3. **Generated files:** each generator whose inputs the diff touches has run
+   (for `docs/reference/options.md`, `task docs:options`), and
+   `git status --porcelain` in the worktree prints nothing afterwards.
+4. **Linux checks:** every added or changed `checks.x86_64-linux.*` built
+   with exit 0 at the head (**Review and validate**, step 2), or a green CI run
+   at the head covers them. A deferred check is not a pass, and the CI pending
+   qualifier does not satisfy this condition. Which checks a diff affects is
+   tracked in #1313.
+5. **Live:** when the batch has an `hpp-1` grant and the diff changes what
+   `hpp-1` deploys, a `task validate:hpp-1` evidence record for the head whose
+   checks and observation passed (**Review and validate**, steps 3-7). A
+   denied activation stays `awaiting_manual` until the user's reply supplies
+   that record (**Denied activation**); a failed or degraded run is `blocked`.
+   When the diff changes what some host deploys but the batch cannot validate
+   it (no `hpp-1` grant, or only hosts outside the grant are affected), the
+   task carries the *live unvalidated* qualifier with that reason. With the
+   grant, an unavailable security key or SSH master leaves the PR with pending
+   work until the record exists. A diff that
+   changes no host's deployment (docs, skills, Mac-only tooling) meets this
+   condition without validation.
+
+The qualifiers are not separate statuses: the status stays `ready_to_merge`
+and `pr.readiness` records `ready`, or each qualifier that applies
+(`CI pending: <run URL>`, `live unvalidated: <reason>`). Surface every
+qualifier at handoff. Anything short of these conditions is a PR with pending
+work, not a ready PR: keep the task's working, waiting or `blocked` status
+and report what is outstanding. An edit or rebase after the evidence was
+recorded reopens every condition it affects (**Review and validate**, step 7).
+
+Human merging is the default; this skill grants no merge authority. `main` is
+followed by automatic host upgrades, so merge also approves eventual rollout. Never equate merged
 with observed rollout; record `rolled_out` only with host evidence if requested.
 
 Release issue claims only after its workers/build/validation claims are gone.
@@ -472,8 +513,12 @@ user decide. Never automatically stage, commit, delete or relocate unknown
 work for cleanup.
 
 Report each PR with: head SHA; rebased onto current `origin/main` (yes/no);
-CI status; review verdicts (reviewer, model, revision); what was and was not
-validated, locally and live; and follow-ups. Include the friction and
+readiness (`ready_to_merge` with `pr.readiness`, or PR with pending work and
+the unmet **Ready to merge** conditions); CI status with the run URL for the
+head; the generated-files check (generators run, `git status --porcelain`
+clean or not); Linux checks built or covered by CI; review verdicts
+(reviewer, model, revision); what was and was not validated, locally and live;
+and follow-ups. Include the friction and
 enabling-work recommendation from **Triage**.
 
 Finish with issue → PR/status, evidence and omissions, outstanding questions,
