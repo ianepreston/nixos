@@ -15,8 +15,12 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 CLI = Path(__file__).with_name("factory.py")
+sys.path.insert(0, str(CLI.parent))
+import factory
+
 GH_STUB = """
 import json, os, sys
 with open(os.environ["STUB_LOG"], "a") as log:
@@ -340,9 +344,6 @@ class FactoryTests(unittest.TestCase):
                 },
             )
             self.call("claim", f"issue:{issue}")
-        self.call("claim", "worker:review-1164-a", "--issue", "1164")
-        self.call("claim", "build", "--issue", "1170")
-        self.call("claim", "validation", "--issue", "1170")
         self.prs.write_text(json.dumps(prs))
 
     def test_reconcile_dry_run_changes_nothing(self):
@@ -355,10 +356,10 @@ class FactoryTests(unittest.TestCase):
             {task["issue"]: task["action"] for task in report["tasks"]},
             dict.fromkeys((778, 1120, 1122, 1130, 1164, 1170), "merged"),
         )
-        self.assertEqual(len(report["claims"]), 5)
+        self.assertEqual(len(report["claims"]), 2)
         self.assertTrue(any(argv[:2] == ["gh", "pr"] for argv in self.calls()))
 
-    def test_reconcile_apply_settles_merged_tasks_and_releases_in_order(self):
+    def test_reconcile_apply_settles_issue_table_fixture(self):
         self.merged_fixture()
         self.call("reconcile", "--apply", owner="intruder", ok=False)
         report = self.call("reconcile", "--apply")
@@ -370,12 +371,9 @@ class FactoryTests(unittest.TestCase):
         self.assertNotIn("head_changed", by_issue[1120])
         self.assertNotIn("head_changed", by_issue[1122])
         self.assertEqual(by_issue[1164]["source"], "packet.branch")
-        self.assertEqual(
-            by_issue[1164]["release"], ["worker:review-1164-a", "issue:1164"]
-        )
-        self.assertEqual(
-            by_issue[1170]["release"], ["build", "validation", "issue:1170"]
-        )
+        self.assertEqual(by_issue[1164]["release"], ["issue:1164"])
+        self.assertEqual(by_issue[1170]["release"], ["issue:1170"])
+        self.assertEqual(by_issue[1170]["unresolved"], [])
         state = self.call("show")
         tasks = {task["issue"]: task for task in state["tasks"]}
         self.assertEqual({task["status"] for task in tasks.values()}, {"merged"})
@@ -441,9 +439,11 @@ class FactoryTests(unittest.TestCase):
             self.assertEqual(new[issue], old[issue])
         self.assertEqual(new[2]["status"], "obsolete")
         self.assertEqual(new[2]["data"]["pr"]["state"], "CLOSED")
+        self.assertEqual(by_issue[2]["release"], [])
+        self.assertEqual(by_issue[2]["unresolved"], ["worker:impl-2"])
         self.assertEqual(
             {claim["resource"] for claim in after["claims"]},
-            {"issue:1", "worker:impl-1"},
+            {"issue:1", "worker:impl-1", "issue:2", "worker:impl-2"},
         )
         # One lookup each for issues 1, 2, 4 and 5; none for issue 3.
         self.assertEqual(sum(argv[0] == "gh" for argv in self.calls()), 4)
@@ -517,6 +517,95 @@ class FactoryTests(unittest.TestCase):
         self.assertIn("feat/7-done", listing)
         # Already-terminal tasks keep reporting their worktree on later runs.
         self.assertEqual(len(self.call("reconcile", owner=None)["worktrees"]), 1)
+
+    def merged_task(self, issue, *dependents):
+        branch = f"feat/{issue}-done"
+        self.call("init")
+        self.task(
+            issue,
+            "ready_to_merge",
+            {
+                "packet": {"branch": branch},
+                "children": {"impl": {"state": "running"}},
+            },
+        )
+        self.call("claim", f"issue:{issue}")
+        for resource in dependents:
+            self.call("claim", resource, "--issue", str(issue))
+        self.prs.write_text(
+            json.dumps(
+                {"view": {}, "list": {branch: [pull(20, "MERGED", branch, "9")]}}
+            )
+        )
+
+    def test_reconcile_keeps_unresolved_reservations_of_merged_task(self):
+        dependents = ("build", "validation", "worker:impl")
+        self.merged_task(9, *dependents)
+        report = self.call("reconcile", "--apply")
+        task = report["tasks"][0]
+        self.assertTrue(task["applied"])
+        self.assertEqual(task["release"], [])
+        self.assertEqual(task["unresolved"], list(dependents))
+        self.assertEqual(
+            report["claims"],
+            [
+                {"resource": r, "issue": 9}
+                for r in ("build", "issue:9", "validation", "worker:impl")
+            ],
+        )
+        state = self.call("show")
+        self.assertEqual(state["tasks"][0]["status"], "merged")
+        self.assertEqual(
+            state["tasks"][0]["data"]["children"]["impl"]["state"],
+            "stopped-unverified",
+        )
+        self.assertEqual(
+            state["events"][-1]["data"]["applied"][0]["unresolved"], list(dependents)
+        )
+        # The supervisor releases each after confirming it, then the issue.
+        for resource in (*dependents, "issue:9"):
+            self.call("release", resource)
+        self.assertEqual(self.call("show")["claims"], [])
+
+    def test_reconcile_releases_lone_issue_claim_of_merged_task(self):
+        self.merged_task(9)
+        report = self.call("reconcile", "--apply")
+        self.assertEqual(report["tasks"][0]["release"], ["issue:9"])
+        self.assertEqual(report["tasks"][0]["unresolved"], [])
+        self.assertEqual(report["claims"], [])
+
+    def test_reconcile_skips_task_whose_claims_changed_between_passes(self):
+        self.merged_task(9)
+        before = self.call("show")["tasks"]
+        worktree_report = factory.worktree_report
+
+        def claim_between_passes(args, tasks):
+            # Runs after the read-only pass closes and before the write pass.
+            self.call("claim", "build", "--issue", "9")
+            return worktree_report(args, tasks)
+
+        args = factory.parser().parse_args(
+            [
+                "--repo",
+                str(self.repo),
+                "--owner",
+                "supervisor-a",
+                "reconcile",
+                "--apply",
+            ]
+        )
+        with (
+            mock.patch.dict(os.environ, self.env),
+            mock.patch.object(factory, "worktree_report", claim_between_passes),
+        ):
+            report = factory.run(args)
+        self.assertIn("claims changed", report["tasks"][0]["skipped"])
+        self.assertNotIn("applied", report["tasks"][0])
+        state = self.call("show")
+        self.assertEqual(state["tasks"], before)
+        self.assertEqual(
+            {claim["resource"] for claim in state["claims"]}, {"build", "issue:9"}
+        )
 
 
 if __name__ == "__main__":

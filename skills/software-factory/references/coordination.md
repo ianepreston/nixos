@@ -64,14 +64,20 @@ same-repository PR on `packet.branch` (`--github-repo`, default
 not guessed; any open one keeps the task live. Without `--apply` it only reads,
 over a read-only connection, and prints the proposed transitions plus the
 registered worktrees of terminal tasks (path, branch, changed path count).
-`--apply` needs the recorded owner, rereads each task and skips one changed
-since the read, then for a merged or closed PR: sets `merged` or `obsolete`;
-merges `number`, `url`, `state`, `merged_at`/`closed_at` and `final_head`
-into `pr`, keeping the recorded `head`; marks each child whose `state` is not
-`done…` as `stopped-unverified`, keeping `state_before_reconcile`; and
-releases the task's worker/build/validation claims, then its issue claim.
-Children recorded as plain strings are listed as `children_unstructured` and
-left alone. It never touches an open PR's task or removes a worktree.
+`--apply` needs the recorded owner and rereads each task, skipping one whose
+status, metadata or claims changed since the read. For a merged or closed PR
+it sets `merged` or `obsolete`; merges `number`, `url`, `state`,
+`merged_at`/`closed_at` and `final_head` into `pr`, keeping the recorded
+`head`; and marks each child whose `state` is not `done…` as
+`stopped-unverified`, keeping `state_before_reconcile`. It never releases a
+worker, build or validation claim: those are listed as `unresolved`, and the
+issue claim stays while any remain; one with no dependent claim is released
+under the same rule as `release`. The supervisor releases each unresolved claim
+with `release` after the same confirmation any release needs (child
+termination, the build's end, the validation checks or operator
+confirmation), then the issue claim. Children recorded as plain strings are
+listed as `children_unstructured` and left alone. It never touches an open
+PR's task or removes a worktree.
 
 Do not store credentials, decrypted inputs or raw private logs. Summarize
 evidence; keep any sensitive supporting files local and out of PR bodies.

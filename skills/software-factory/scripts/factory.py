@@ -328,19 +328,31 @@ def unfinished_children(data):
     return stop, unstructured
 
 
-def release_order(db, issue):
-    """Dependent claims first, then the issue claim, as `release` requires."""
-    resources = [
+def task_claims(db, issue):
+    return [
         row[0]
         for row in db.execute(
             "SELECT resource FROM claims WHERE issue = ? ORDER BY resource", (issue,)
         )
     ]
-    return sorted(resources, key=lambda resource: resource.startswith("issue:"))
+
+
+def claim_plan(claims):
+    """Split a settled task's claims into (releasable, unresolved).
+
+    A merged or closed PR proves neither that a child stopped, that a build
+    finished, nor that the validation host is safe, so worker/build/validation
+    claims stay for the supervisor to `release` after confirming them. The
+    issue claim goes only once nothing depends on it, as `release` requires.
+    """
+    unresolved = [resource for resource in claims if not resource.startswith("issue:")]
+    releasable = [] if unresolved else [r for r in claims if r.startswith("issue:")]
+    return releasable, unresolved
 
 
 def observe(args, db, row):
     data = json.loads(row["data"])
+    claims = task_claims(db, row["issue"])
     entry = {"issue": row["issue"], "status": row["status"], "action": None}
     try:
         source, pr, reason = find_pr(args, data)
@@ -349,13 +361,13 @@ def observe(args, db, row):
         entry["error"] = (
             detail.strip().splitlines()[-1] if detail.strip() else "gh failed"
         )
-        return entry, data
+        return entry, data, claims
     if source:
         entry["source"] = source
     if reason:
         entry["reason"] = reason
     if not pr:
-        return entry, data
+        return entry, data, claims
     found = {
         "number": pr["number"],
         "url": pr["url"],
@@ -370,14 +382,14 @@ def observe(args, db, row):
         entry["head_changed"] = changed
     if pr["state"] == "OPEN":
         entry["reason"] = "PR is open; task and claims untouched"
-        return entry, data
+        return entry, data, claims
     entry["action"] = "merged" if pr["state"] == "MERGED" else "obsolete"
     stop, unstructured = unfinished_children(data)
     entry["children_to_mark"] = stop
     if unstructured:
         entry["children_unstructured"] = unstructured
-    entry["release"] = release_order(db, row["issue"])
-    return entry, data
+    entry["release"], entry["unresolved"] = claim_plan(claims)
+    return entry, data, claims
 
 
 def worktrees(args):
@@ -434,15 +446,13 @@ def worktree_report(args, tasks):
     return report
 
 
-def apply_reconcile(db, entry, observed_status, observed_data):
+def apply_reconcile(db, entry, observed):
     row = db.execute(
         "SELECT status, data FROM tasks WHERE issue = ?", (entry["issue"],)
     ).fetchone()
-    if not row or (row["status"], json.loads(row["data"])) != (
-        observed_status,
-        observed_data,
-    ):
-        entry["skipped"] = "task changed since it was read; rerun reconcile"
+    current = (row["status"], json.loads(row["data"])) if row else None
+    if current is None or (*current, task_claims(db, entry["issue"])) != observed:
+        entry["skipped"] = "task or its claims changed since read; rerun reconcile"
         return
     data = json.loads(row["data"])
     pr = data.get("pr")
@@ -457,7 +467,6 @@ def apply_reconcile(db, entry, observed_status, observed_data):
         "UPDATE tasks SET status = ?, data = ? WHERE issue = ?",
         (entry["action"], json.dumps(data), entry["issue"]),
     )
-    entry["release"] = release_order(db, entry["issue"])
     for resource in entry["release"]:
         release(db, resource)
     entry["applied"] = True
@@ -484,9 +493,9 @@ def reconcile(args, path):
             if row["status"] in TERMINAL:
                 terminal.append((row["issue"], json.loads(row["data"])))
                 continue
-            entry, data = observe(args, db, row)
+            entry, data, held = observe(args, db, row)
             report["tasks"].append(entry)
-            observed.append((entry, row["status"], data))
+            observed.append((entry, (row["status"], data, held)))
             if entry["action"]:
                 terminal.append((row["issue"], data))
         claims = [
@@ -502,15 +511,20 @@ def reconcile(args, path):
         try:
             require_schema(db)
             require_owner(db, args.owner)
-            for entry, status, data in observed:
+            for entry, seen in observed:
                 if entry["action"]:
-                    apply_reconcile(db, entry, status, data)
+                    apply_reconcile(db, entry, seen)
+            fields = (
+                "issue",
+                "action",
+                "pr",
+                "release",
+                "unresolved",
+                "children_to_mark",
+            )
             applied = [
-                {
-                    key: entry.get(key)
-                    for key in ("issue", "action", "pr", "release", "children_to_mark")
-                }
-                for entry, _, _ in observed
+                {key: entry.get(key) for key in fields}
+                for entry, _ in observed
                 if entry.get("applied")
             ]
             db.execute(
