@@ -52,15 +52,12 @@
         valheim
       ];
 
-      devOnlyApps = with inputs.self.modules.nixos; [
-        minuspod-cleanup
-      ];
+      devOnlyApps = with inputs.self.modules.nixos; [ ];
 
       # Only amos1 manages the physical network. Two controllers on the same
       # broadcast domain both answer discovery and risk wrong-host adoption.
       # omada-metrics needs that controller and its adopted devices.
       prodOnlyApps = with inputs.self.modules.nixos; [
-        minuspod
         omada
         omada-metrics
       ];
