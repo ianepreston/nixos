@@ -53,10 +53,10 @@ result. Suggested metadata fields:
 | --- | --- |
 | `packet` | Scope, accepted decisions, dependencies, worktree, branch, base SHA, acceptance criteria, permitted actions |
 | `children` | Dispatch token, purpose, harness, session/task/cancellation handles, running/terminal state |
-| `evidence` | Head SHA, effective inputs, command/results, review revision, live closure/generation, manual observations |
+| `evidence` | Head SHA, effective inputs, command/results, review revision, live closure/generation, manual observations; for the factory skill's **Ready to merge** conditions, `ci` (state and run URL for the head), `generated` (generators run, porcelain clean), `linux_checks` (each check → exit status and SHA, or the covering CI run) and `live` (evidence record path, or the unvalidated reason) |
 | `waiting` | Previous phase, question/action, recommendation, exact resume condition |
 | `decisions` | User answer, scope, applicable host/action/step and revision when relevant |
-| `pr` | URL, head SHA, readiness and observed merge/rollout state |
+| `pr` | URL, head SHA, readiness (`ready` or the qualifiers the factory skill's **Ready to merge** names) and observed merge/rollout state |
 
 `reconcile` checks each non-terminal task's PR: `pr.url`, else the one
 same-repository PR on `packet.branch` (`--github-repo`, default
