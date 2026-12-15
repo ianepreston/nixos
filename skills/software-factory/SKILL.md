@@ -369,13 +369,13 @@ rewritten despite **Sync with main**, with no `lease_push_grant` covering it)
 moves its task to `awaiting_manual`. Collect every such task into one
 checklist per status or handoff rather than one request each:
 
-| Issue | Worktree | Branch | Command | Expected `headRefOid` |
-| --- | --- | --- | --- | --- |
-| #`<n>` | `<worktree>` | `<branch>` | `git -C <worktree> push --force-with-lease=<branch>:<published-sha> origin HEAD:refs/heads/<branch>` | `<local head SHA>` |
+| Issue | PR | Worktree | Branch | Command | Expected `headRefOid` |
+| --- | --- | --- | --- | --- | --- |
+| #`<issue>` | #`<pr>` | `<worktree>` | `<branch>` | `git -C <worktree> push --force-with-lease=<branch>:<published-sha> origin HEAD:refs/heads/<branch>` | `<local head SHA>` |
 
 `<published-sha>` is the PR head the factory last verified; the lease fails if
 the remote moved since. Start no new live validation in the batch until every
-row's `gh pr view <n> --json headRefOid` equals its expected SHA; then resume
+row's `gh pr view <pr> --json headRefOid` equals its expected SHA; then resume
 those tasks, whose evidence reopens like any other edit (**Ready to merge**).
 
 **Reviewer model failure.** A reviewer dispatch that fails with a budget
