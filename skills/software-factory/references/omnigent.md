@@ -123,10 +123,17 @@ An inbox entry marks the end of a child turn, not the outcome of its work.
 Summaries can arrive truncated or as a single progress sentence while the full
 report sits in the child's history; a child can also yield with a build or
 monitor still running, then finish a later turn without another notice.
-Inspect the **same recorded child** with both tools when:
 
-- an inbox entry describes pending work, reads as a progress note, or is
-  truncated; or
+Check for the FACTORY-REPORT block first, as the factory skill's
+**Collecting the report** describes: run `factory_report.py` on the inbox
+entry or, when that is truncated, on the child's last assistant message from
+`sys_session_get_history` (`tail_items=1`, paged as this section describes).
+A parsed block is the turn's outcome; with `still-running` other than `none`
+it is the **Work may still be active** case. Inspect the **same recorded
+child** with both tools when:
+
+- the block is still missing or unparsable after the one continuation that
+  asked for it; or
 - a resumed supervisor finds a recorded worker whose outcome is unresolved,
   including when its inbox is empty.
 
@@ -171,10 +178,9 @@ complete diff/check report or published head SHA and PR URL, record it. Release
 and history show the monitor exited with nothing else it launched still
 active; otherwise keep the claim and record what remains.
 
-The packet's required output (see the factory skill) asks workers to end the
-dispatched turn with the complete report and, if background work is pending,
-to say what is still running and where its result can be read. A progress
-note without that is the cue to run the check above.
+The packet's required output (see the factory skill) ends every child turn
+with the FACTORY-REPORT block; its `still-running` field says what is still
+running and where its result can be read.
 
 Forward a genuine question to the human with the issue and resume condition.
 Do not answer a child's protected-action approval on the user's behalf.
