@@ -31,19 +31,22 @@ pasted prompt: gather what can be looked up and ask only what is the user's to
 decide. This section applies once per fresh batch; for a resume use
 **Start or resume**.
 
-1. Run `python3 skills/software-factory/scripts/factory.py show` first.
-   Report any leftover claim or non-terminal task (resource, issue, owner) and
-   ask before touching it. A fresh batch never releases or adopts claims on
-   its own, and takeover of a supervisor that still holds claims needs the
-   user's decision on them first.
+1. Run `python3 skills/software-factory/scripts/factory.py show` first, then
+   `reconcile` (a dry run) to see which recorded tasks' PRs have merged or
+   closed. Settle those as **Start or resume**, step 4 describes, once you own
+   the state (after `init` or takeover). Report every other leftover claim or
+   non-terminal task (resource, issue, owner) and ask before touching it.
+   Beyond what `reconcile --apply` settles for a merged or closed PR, a fresh
+   batch never releases or adopts claims on its own, and takeover of a
+   supervisor that still holds claims needs the user's decision on them first.
 2. To take over a previous supervisor, follow the takeover check in
    **Start or resume**, step 4, deriving the owner and runtime status rather
    than asking.
-3. Gather context yourself: `origin/main`, open PRs with head SHAs, whether
-   the PRs recorded in `show` are merged, tasks waiting on a human force-push
-   (a local branch rebased after its PR head was published), open issues
-   **with comments**, local worktrees and stale branches. Report stale
-   branches and worktrees; never delete them unasked.
+3. Gather context yourself: `origin/main`, open PRs with head SHAs, the
+   `reconcile` report (PR state, head changes, worktrees), tasks waiting on a
+   human force-push (a local branch rebased after its PR head was published),
+   open issues **with comments**, local worktrees and stale branches. Report
+   stale branches and worktrees; never delete them unasked.
 4. Intake, once, for only what was not supplied: batch size (default 3
    issues), child cap (default 2) and whether the user grants deployments and
    non-destructive validation on `hpp-1` for this batch. Without that grant
@@ -101,6 +104,15 @@ decide. This section applies once per fresh batch; for a resume use
    preflight report (**Fresh batch**, step 6) before any live stage you resume.
    A missing or uncertain child remains counted until its termination is
    confirmed. Do not clear an interrupted validation claim by age.
+   Settle merged or closed PRs with `reconcile`: its dry run lists, per task,
+   the PR found, the proposed status (`merged`, or `obsolete` for closed
+   unmerged), a final head that differs from the recorded one, the children it would mark `stopped-unverified` and
+   the claims it would release. The PR state decides, not head equality; a
+   rebased or squash-merged head is reported, not refused. Before
+   `reconcile --apply`, confirm in the runtime that each listed child has
+   stopped and that no listed build or validation is still running; the
+   helper cannot verify either. A task whose PR is open, or with no PR or an
+   ambiguous one, is left as it is.
 5. Discover the actual delegation tools. In Omnigent, read
    [the Omnigent adapter](references/omnigent.md). Other harnesses may use their
    native child tools with the same packets, limits and result contract. If
@@ -359,6 +371,9 @@ with observed rollout; record `rolled_out` only with host evidence if requested.
 Release issue claims only after its workers/build/validation claims are gone.
 Parked or blocked work can free an issue slot after confirming its children
 have stopped and its reservations are safely released; retain its context.
+After the human merges, the next run's `reconcile` (**Start or resume**,
+step 4) records the merge and frees the task's claims. It reports the task's
+registered worktree with its count of changed paths but never removes it.
 Keep worktrees while review, live validation or manual work remains. Before
 cleanup follow **Commit, PR, teardown** in `resolve-issue`: verify the
 checked-out branch and publication, check tracked, untracked and ignored

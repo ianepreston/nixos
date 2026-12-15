@@ -2,7 +2,8 @@
 
 The standard-library helper `../scripts/factory.py` records tasks and makes
 resource claims transactionally with SQLite on macOS/Linux. It performs no
-GitHub, agent dispatch or deployment action. It is coordination for a trusted
+agent dispatch, deployment or GitHub write; only `reconcile` reads PR state,
+through `gh`. It is coordination for a trusted
 supervisor and cooperating children, not access control. Other clones,
 unrelated sessions, CI and host timers do not honor these claims automatically.
 
@@ -17,6 +18,8 @@ factory_cli=/absolute/worktree/skills/software-factory/scripts/factory.py
 factory_owner='<unique-supervisor-session-id>'
 python3 "$factory_cli" show
 python3 "$factory_cli" --owner "$factory_owner" init --max-active 1 --max-workers 2
+python3 "$factory_cli" reconcile
+python3 "$factory_cli" --owner "$factory_owner" reconcile --apply
 python3 "$factory_cli" --owner "$factory_owner" plan --data-file /tmp/factory-plan.json
 python3 "$factory_cli" --owner "$factory_owner" task 123 --status ready --data-file /tmp/issue-123.json
 python3 "$factory_cli" --owner "$factory_owner" claim issue:123
@@ -54,6 +57,21 @@ result. Suggested metadata fields:
 | `waiting` | Previous phase, question/action, recommendation, exact resume condition |
 | `decisions` | User answer, scope, applicable host/action/step and revision when relevant |
 | `pr` | URL, head SHA, readiness and observed merge/rollout state |
+
+`reconcile` checks each non-terminal task's PR: `pr.url`, else the one
+same-repository PR on `packet.branch` (`--github-repo`, default
+`ianepreston/nixos`). Several closed or merged PRs on that branch are reported,
+not guessed; any open one keeps the task live. Without `--apply` it only reads,
+over a read-only connection, and prints the proposed transitions plus the
+registered worktrees of terminal tasks (path, branch, changed path count).
+`--apply` needs the recorded owner, rereads each task and skips one changed
+since the read, then for a merged or closed PR: sets `merged` or `obsolete`;
+merges `number`, `url`, `state`, `merged_at`/`closed_at` and `final_head`
+into `pr`, keeping the recorded `head`; marks each child whose `state` is not
+`done…` as `stopped-unverified`, keeping `state_before_reconcile`; and
+releases the task's worker/build/validation claims, then its issue claim.
+Children recorded as plain strings are listed as `children_unstructured` and
+left alone. It never touches an open PR's task or removes a worktree.
 
 Do not store credentials, decrypted inputs or raw private logs. Summarize
 evidence; keep any sensitive supporting files local and out of PR bodies.
