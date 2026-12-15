@@ -458,8 +458,7 @@
                       place, and one carrying any other `Authorization`
                       gets a 401 from caddy. Use it for an upstream that
                       accepts only one key, when more than one client key
-                      has to stay separately revocable (terra's Basalt,
-                      #1232).
+                      has to stay separately revocable.
                     '';
                   };
                   homepage = lib.mkOption {
@@ -483,14 +482,15 @@
           description = ''
             Apps that authenticate against Authentik via OIDC directly
             (the app speaks OIDC; we do not use the embedded outpost).
-            Each entry generates the sops secret pair, contributes a
-            blueprint dir, and stacks a single merged worker env file
-            onto Authentik so blueprint `!Env` placeholders resolve.
+            Each entry generates a sops client ID secret and, unless
+            `publicClient` is true, a client secret. It contributes a
+            blueprint directory and adds credentials to the merged worker
+            env file so blueprint `!Env` placeholders resolve.
 
-            Apps that read OIDC creds from env vars also get a per-app
-            env file the upstream image consumes. Apps that read OIDC
-            creds from their own database (audiobookshelf, kavita,
-            seerr) opt out by setting `clientCredsInAppEnv = false`.
+            Each entry also declares a per-app env template. Apps that
+            read OIDC credentials from their own database or UI set
+            `clientCredsInAppEnv = false` to omit those credentials from
+            the template; `extraEnvLines` still contributes its content.
           '';
           type = lib.types.attrsOf (
             lib.types.submodule (
@@ -510,16 +510,12 @@
                     type = lib.types.listOf lib.types.str;
                     default = [ ];
                     description = ''
-                      Systemd units to restart when the per-app env
-                      file changes. Required (non-empty) when
-                      `clientCredsInAppEnv` is true or `extraEnvLines`
-                      is non-empty. Leave as the empty default for
-                      apps with no per-app env file (e.g.
-                      audiobookshelf, kavita, seerr — all DB/UI
-                      configured). Pass every unit that consumes the
-                      env file (e.g. paperless-ngx with
-                      paperless-{web,scheduler,consumer,task-queue})
-                      so they all bounce on credential rotation.
+                      Systemd units to restart when the rendered per-app
+                      env file changes. Empty (the default) requests no app
+                      restarts from that template, so running consumers may
+                      keep stale environment values. List every unit that
+                      consumes the file. OIDC secret rotation separately
+                      requests restarts of Authentik's own units.
                     '';
                   };
                   startupProbeUnits = lib.mkOption {
@@ -621,14 +617,13 @@
           enable = lib.mkEnableOption ''
             authentik's LDAP outpost. Renders the LDAP provider /
             application / ldapservice user blueprint, wires the
-            worker-side bind password, and starts `services.authentik-
-            ldap` against a sops-templated env file. Used by apps
-            (jellyfin) that can only authenticate against authentik
-            via LDAP — TV/native clients don't do OIDC redirects, so
-            same-credentials login is the goal, not full SSO.
-
-            One-time manual setup is required to capture the outpost
-            token: see docs/runbooks/jellyfin.md.
+            worker-side bind password, and starts `services.authentik-ldap`
+            against a runtime env file. The `authentik-ldap-token-fetcher`
+            oneshot fetches the outpost's API token from the admin API at
+            boot and writes `/run/authentik-ldap-token/env` for the outpost.
+            This supports same-credentials login for apps whose native
+            clients cannot follow OIDC redirects. See
+            docs/runbooks/jellyfin.md for the bind setup.
           '';
         };
       };
@@ -773,7 +768,7 @@
             unit = "redis.service";
             directories = [ "/var/lib/redis" ];
             disposition = "pending";
-            reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+            reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
           };
 
           services = {

@@ -6,12 +6,10 @@
       default = "/var/lib/node-exporter-textfile-collector";
       readOnly = true;
       description = ''
-        The single node_exporter textfile-collector drop directory. Every
-        producer that publishes `*.prom` files reads this, and
-        victoriametrics.nix (which owns the directory's creation and the
-        node_exporter `--collector.textfile.directory` flag) reads it too,
-        so a move needs to change one value rather than nine hand-synced
-        literals. Read-only: this is a shared contract, not a per-host knob.
+        The node_exporter textfile-collector directory. The `*.prom`
+        producers, directory creation, and node_exporter's
+        `--collector.textfile.directory` flag share this value. Read-only:
+        this is a shared contract, not a per-host knob.
       '';
     };
 

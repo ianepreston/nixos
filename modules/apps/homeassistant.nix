@@ -419,7 +419,7 @@
             unit = "dhcpcd.service";
             directories = [ "/var/lib/dhcpcd" ];
             disposition = "pending";
-            reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+            reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
           };
 
       myCaddy.apps.homeassistant = {

@@ -262,7 +262,7 @@
             unit = "${r.unit}.service";
             directories = [ r.stateDir ];
             disposition = "pending";
-            reason = "Found by the #1024 StateDirectory audit. This module already wipes it after every job (`ephemeral`, for isolation; #180) and its old preservation entry was removed for the same reason; the owner has yet to record that as `disposable`.";
+            reason = "Runner state is ephemeral for job isolation (#180); the owner has yet to record a `disposable` disposition.";
           }
         );
 
