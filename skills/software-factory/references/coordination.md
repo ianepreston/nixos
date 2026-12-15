@@ -17,6 +17,7 @@ Use the absolute helper path in child packets. Python 3 and Git are required.
 factory_cli=/absolute/worktree/skills/software-factory/scripts/factory.py
 factory_owner='<unique-supervisor-session-id>'
 python3 "$factory_cli" show
+python3 "$factory_cli" show --brief
 python3 "$factory_cli" --owner "$factory_owner" init --max-active 1 --max-workers 2
 python3 "$factory_cli" reconcile
 python3 "$factory_cli" --owner "$factory_owner" reconcile --apply
@@ -30,7 +31,8 @@ python3 "$factory_cli" --owner "$factory_owner" claim worker:implement-123 --iss
 owner. The initial version supports one or two active issues and one or two
 children; `validation` and `build` each have one slot. The commands `build`
 covers, and who may run them, are the factory skill's **Build claim**
-definition ([SKILL.md](../SKILL.md#build-claim)). A worker/build/
+definition ([SKILL.md](../SKILL.md#build-claim)). `claim issue:<n>` records
+a `queued` task with empty metadata when none exists; a worker/build/
 validation claim requires an existing issue claim. Resource names are exactly
 `issue:<number>`, `worker:<token>`, `build`, and `validation`. Tokens use letters,
 digits, dots, underscores or hyphens. Different tokens count as different
@@ -93,6 +95,35 @@ evidence; keep any sensitive supporting files local and out of PR bodies.
 `show` includes the last 20 mutation events to help reconstruct interrupted
 handoffs. Those events are history, not proof that an external action ran.
 
+`show` prints every task with its full metadata, which grows with the batch.
+`show --brief` prints only the supervisor's owner and limits, every claim, one
+line per non-terminal task and the last 5 events without their data:
+
+```json
+{
+  "database": "/abs/.git/software-factory/state.sqlite3",
+  "supervisor": {"owner": "polly-abc", "max_active": 1, "max_workers": 2},
+  "claims": [
+    {"resource": "issue:123", "issue": 123},
+    {"resource": "worker:review-123-a", "issue": 123}
+  ],
+  "tasks": [
+    "123 reviewing https://github.com/ianepreston/nixos/pull/456 implement-123-a=done,review-123-a=running"
+  ],
+  "events": [
+    {"id": 41, "at": "2026-12-15T17:02:11.000Z", "owner": "polly-abc", "command": "claim", "resource": "worker:review-123-a", "issue": 123}
+  ]
+}
+```
+
+A task line is `<issue> <status> <pr.url> <child>=<state>,…`, with `-` for
+a missing URL or no children and `unstructured` for a child recorded as a
+plain string. Read the full `show` when a decision needs a task's metadata.
+`init`, `limits`, `takeover`, `plan`, `task`, `claim` and `release` also echo
+the full snapshot after their change; pass `--brief` after the subcommand
+(`task 123 --status reviewing --data-file … --brief`) for the brief form.
+`reconcile` prints its own report and takes no `--brief`.
+
 ```sh
 python3 "$factory_cli" --owner "$factory_owner" claim build --issue 123
 # Run the granted covered command (SKILL.md Build claim) and confirm it exited.
@@ -137,7 +168,8 @@ an explicit user request, use `limits --max-active 2 --max-workers 2`; lowering
 below current claims is refused.
 
 These reservations cannot close the crash window between persisting a dispatch
-intent and receiving its handle. Record the token in the child's title/input,
-look for that task in runtime history, and treat ambiguity as occupied capacity
-until reconciled. Similarly, no local record can prove host identity or replace
+intent and receiving its handle. Use the worker token as the child's session
+title, look for that title in the runtime before any resend (in Omnigent,
+[the adapter](omnigent.md#discover-and-launch)), and treat ambiguity as
+occupied capacity until reconciled. Similarly, no local record can prove host identity or replace
 the activation checks in root guidance.

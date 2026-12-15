@@ -110,6 +110,52 @@ def snapshot(db):
     }
 
 
+def brief_task(row):
+    """One line per task: issue, status, PR URL and each child's state."""
+    data = json.loads(row["data"])
+    children = [
+        f"{name}={child.get('state', '?')}"
+        if isinstance(child, dict)
+        else f"{name}=unstructured"
+        for name, child in section(data, "children").items()
+    ]
+    url = section(data, "pr").get("url") or "-"
+    return f"{row['issue']} {row['status']} {url} {','.join(children) or '-'}"
+
+
+def brief_snapshot(db):
+    """Snapshot without metadata blobs: supervisor limits, every claim,
+    non-terminal tasks and the last 5 events' identifying fields."""
+    supervisor = db.execute(
+        "SELECT owner, max_active, max_workers FROM supervisor"
+    ).fetchone()
+    events = []
+    for row in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 5"):
+        data = json.loads(row["data"])
+        event = {key: row[key] for key in ("id", "at", "owner", "command")}
+        if isinstance(data, dict):
+            event.update(
+                {
+                    key: data[key]
+                    for key in ("issue", "status", "resource", "created_task")
+                    if key in data
+                }
+            )
+        events.append(event)
+    return {
+        "supervisor": dict(supervisor) if supervisor else None,
+        "claims": [
+            dict(row) for row in db.execute("SELECT * FROM claims ORDER BY resource")
+        ],
+        "tasks": [
+            brief_task(row)
+            for row in db.execute("SELECT * FROM tasks ORDER BY issue")
+            if row["status"] not in TERMINAL
+        ],
+        "events": events[::-1],
+    }
+
+
 def count_claims(db, prefix):
     return db.execute(
         "SELECT count(*) FROM claims WHERE resource LIKE ?", (prefix + ":%",)
@@ -134,8 +180,13 @@ def claim(db, args, supervisor):
     issue = int(issue_match[1]) if issue_match else args.issue
     if issue is None or (args.issue is not None and args.issue != issue):
         raise ValueError("claim needs a matching --issue")
+    created = False
     if not db.execute("SELECT 1 FROM tasks WHERE issue = ?", (issue,)).fetchone():
-        raise ValueError("record the task before claiming it")
+        if not issue_match:
+            raise ValueError("claim the issue before its workers/build/validation")
+        # A failed claim rolls the whole transaction back, task included.
+        db.execute("INSERT INTO tasks VALUES (?, 'queued', '{}')", (issue,))
+        created = True
     existing = db.execute(
         "SELECT issue FROM claims WHERE resource = ?", (resource,)
     ).fetchone()
@@ -150,7 +201,10 @@ def claim(db, args, supervisor):
         raise ValueError("claim the issue before its workers/build/validation")
     db.execute("INSERT INTO claims VALUES (?, ?)", (resource, issue))
     check_limits(db, supervisor["max_active"], supervisor["max_workers"])
-    return {"resource": resource, "issue": issue}
+    result = {"resource": resource, "issue": issue}
+    if created:
+        result["created_task"] = True
+    return result
 
 
 def release(db, resource):
@@ -547,24 +601,36 @@ def parser():
     result.add_argument("--repo", type=Path, default=Path.cwd())
     result.add_argument("--owner")
     commands = result.add_subparsers(dest="command", required=True)
-    commands.add_parser("show", help="read a consistent snapshot; no initialization")
+    output = argparse.ArgumentParser(add_help=False)
+    output.add_argument(
+        "--brief",
+        action="store_true",
+        help="print limits, claims, non-terminal task lines and the last 5 events",
+    )
+    commands.add_parser(
+        "show", parents=[output], help="read a consistent snapshot; no initialization"
+    )
     for name in ("init", "limits"):
-        command = commands.add_parser(name)
+        command = commands.add_parser(name, parents=[output])
         command.add_argument("--max-active", type=int, choices=(1, 2), default=1)
         command.add_argument("--max-workers", type=int, choices=(1, 2), default=2)
     takeover = commands.add_parser(
-        "takeover", help="preserve claims; first reconcile runtime"
+        "takeover", parents=[output], help="preserve claims; first reconcile runtime"
     )
     takeover.add_argument("--previous-owner", required=True)
-    commands.add_parser("plan").add_argument("--data-file", type=Path, required=True)
-    task = commands.add_parser("task")
+    commands.add_parser("plan", parents=[output]).add_argument(
+        "--data-file", type=Path, required=True
+    )
+    task = commands.add_parser("task", parents=[output])
     task.add_argument("issue", type=positive)
     task.add_argument("--status", choices=STATUSES)
     task.add_argument("--data-file", type=Path)
-    acquire = commands.add_parser("claim")
+    acquire = commands.add_parser(
+        "claim", parents=[output], help="issue:<n> records a queued task if none"
+    )
     acquire.add_argument("resource")
     acquire.add_argument("--issue", type=positive)
-    commands.add_parser("release").add_argument("resource")
+    commands.add_parser("release", parents=[output]).add_argument("resource")
     settle = commands.add_parser(
         "reconcile",
         help="settle tasks whose PR merged or closed; dry run unless --apply",
@@ -614,7 +680,8 @@ def run(args):
                     "INSERT INTO events (owner, command, data) VALUES (?, ?, ?)",
                     (args.owner, args.command, json.dumps(event)),
                 )
-            state = {"database": str(path), **snapshot(db)}
+            view = brief_snapshot if args.brief else snapshot
+            state = {"database": str(path), **view(db)}
             db.execute("COMMIT")
             return state
         except BaseException:

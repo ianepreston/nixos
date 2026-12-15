@@ -26,6 +26,16 @@ authorization remain authoritative.
   drive that child with `sys_session_send(session_id=…, args=…)`. A runtime
   exposing declared named workers may instead support named dispatch; follow
   its advertised schema and still reserve before launch.
+- The child's session `title` is its worker token exactly (the `<token>` in
+  `worker:<token>`, for example `implement-123-a`), so a session can be tied
+  to its claim without a recorded handle. When a create or send returns an
+  error, times out or returns no handle, the child may still exist: before
+  any resend, list this supervisor's sub-agent sessions
+  (`sys_session_list`) and look for that title. Found: record its
+  `conversation_id` and inspect it as **Collect, interrupt and resume**
+  describes instead of sending again. Not found, or the listing failed: the
+  attempt stays occupied capacity under its claim; a retry uses a fresh
+  token (a new claim and title) within the worker cap.
 - Map the packet's role to an accepted runtime `purpose` when required.
   Polly's purpose guard accepts `implement`, `review`, `explore` and `search`,
   not `validate`. A validator doing read-only probes can use `explore`; one

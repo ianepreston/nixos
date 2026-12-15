@@ -376,8 +376,15 @@ and validation access.
 Do not give a nested orchestrator an unbounded assignment: it must reserve
 every descendant through this same helper before dispatch, or use a direct
 implementation worker instead. Reserve slots before launch, including with
-native tools that start immediately. If dispatch returns ambiguously, retain
-the slot and inspect runtime state rather than submitting a duplicate.
+native tools that start immediately. Title each child session with its worker
+token. If dispatch returns ambiguously, retain the slot and, before any resend,
+list the supervisor's sub-agent sessions and look for that title rather than
+submitting a duplicate ([the Omnigent adapter](references/omnigent.md#discover-and-launch)).
+
+Phase names map to `factory.py task --status` values: implementation is
+`implementing`, review is `reviewing` (there is no `awaiting_review`), live
+validation is `awaiting_validation` then `validating`, and the waits are the
+statuses in **Decisions, manual work and failures**.
 
 Persist transitions and collect terminal results before releasing worker
 claims. A stopped child awaiting a decision can be continued later under a
