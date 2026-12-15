@@ -92,8 +92,11 @@ than skipping them silently.
 Then read the alias's target off the contract, which the gates enforce:
 
 ```sh
-nix eval --json .#nixosConfigurations.<host>.config.myLlamaCpp.evalTargets
+scripts/llm-host-attr.sh <host> evalTargets --json
 ```
+
+The helper reads whichever engine the host enables (Basalt or llama-cpp), so
+the same command works on every LLM host.
 
 ## 2. Preflight and serve
 
