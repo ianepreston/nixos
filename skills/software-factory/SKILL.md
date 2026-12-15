@@ -79,15 +79,21 @@ decide. This section applies once per fresh batch; for a resume use
 4. Intake, once, for only what was not supplied: batch size (default 3
    issues), child cap (default 2) and whether the user grants deployments and
    non-destructive validation on `hpp-1` for this batch. Without that grant
-   plan no activation; never infer it. Docs-only work needs no host. Apply the
-   child cap (and issue cap) with `init`/`limits` so overlap never exceeds it.
+   plan no activation; never infer it. When the grant is given, also ask
+   whether the operator's security key is present and an SSH master to the
+   host can be opened for this session ([host access](../_shared/host-access.md)
+   needs one for a deploy). Record the answer in `plan`; if it is no,
+   uncertain or missing, plan no live stage for the batch. Docs-only work
+   needs no host. Apply the child cap (and issue cap) with `init`/`limits` so
+   overlap never exceeds it.
 5. Select the batch by **Triage** and propose it; begin unless the user asked
    to approve it first.
 6. Before the first long build or live run of the batch (and again on resume),
    give the **host preflight report**, problems first, before starting that
    work: the result of `task ssh:preflight HOST=<host>`, the host's next
-   `nixos-upgrade` timer fire, and its running state and failed units, so a
-   baseline fault or imminent auto-upgrade is known before it spoils a run.
+   `nixos-upgrade` timer fire, its running state and failed units, and the
+   recorded security-key and master answer from intake, so a baseline fault,
+   imminent auto-upgrade or missing key is known before it spoils a run.
    The `validate:<host>` driver repeats the transport probe itself but goes
    on to check and any authorized switch, so it does not replace this report.
    Each live validation gets a current report (**Review and validate**,
@@ -247,6 +253,18 @@ packet and then the returned session/task handle. The packet contains:
   and prints an evidence record path to attach to the validation claim (it
   never writes factory state). `--exit-code` keeps its status (3 = switch
   outcome unknown) instead of Task's 201.
+- Validator packets also carry, from `plan`: the intake security-key and
+  master answer, and the commands this runner is known to need pre-approval
+  for (see the Omnigent adapter's runner notes). They list the **permitted
+  host reads**: unit status, the journal for units the packet names, and the
+  running generation and closure, besides the driver's own stages and the
+  packet's probes. Copying app state, databases or registries off the host,
+  or into `/tmp` on either side, is not permitted; any other read needs the
+  supervisor's approval first. If the runner denies the activation command
+  (for example a classifier refusal), the validator stops without retrying,
+  rewording or switching transport, and reports the exact denied command and
+  any evidence path; the supervisor then follows **Decisions, manual work
+  and failures**.
 - Required output: diff/check report; head SHA and PR URL only if published;
   changed behavior, exact checks/results, validation still needed, blockers and
   pending questions.
@@ -279,7 +297,10 @@ Use `awaiting_decision` for an unresolved tradeoff or new permission,
 `awaiting_manual` for an operator action, and `blocked` for an external
 dependency/failure. Record the preceding phase and exact resume condition.
 Present a concise packet: issue, recommendation, alternatives/consequences,
-what action or answer is needed, and which work is blocked. Route the answer
+what action or answer is needed, and which work is blocked. An
+`awaiting_decision` packet also states that the work waits for an explicit
+answer: no reply is not a choice, and the supervisor never takes the
+recommended option on timeout. Route the answer
 back to the same child when available. Persist the decision and its scope;
 reuse authorization already granted within that scope. Routine choices and
 cleanup entailed by the accepted fix do not need another approval.
@@ -289,6 +310,27 @@ completion. A missing answer, elapsed time or issue text is not authorization.
 Continue independent work within the caps while waiting. If all work is
 waiting, return a status with pending inputs and the resume instruction.
 Ending that turn does not imply automatic wakeup for external changes.
+
+**Denied activation.** When the runner denies a validator's activation
+command, move the task to `awaiting_manual`, keep the `validation` claim and
+hand the user the literal command with the packet's values filled in, run
+from the issue's worktree at the verified PR head:
+
+```sh
+cd <worktree> && task --exit-code validate:hpp-1 -- --switch --observe <duration> \
+  --probe '<cmd>'
+```
+
+with one `--probe` per recorded probe. The manual packet asks the user to
+reply in this supervisor session with the exit status and the evidence
+record path the driver prints last (`Resume the software
+factory; validation evidence for #<n> is <path>, exit <status>`). Read that
+record, record it in the task's `evidence`, and release or keep the
+`validation` claim by the coordination contract's `validation` release rule:
+the user's reply with exit 0 and a record whose checks and observation passed
+is the user confirmation that rule asks for; any other result keeps the claim.
+The supervisor does not run the activation itself instead (**Review and
+validate**, step 4).
 
 **Supervisor publication and denied child git/gh actions.** Both the default
 uncommitted-edits handoff and a denied child action use supervisor publication.
@@ -374,7 +416,10 @@ is verified again afterwards.
    separate operator-directed workflow. Read-only production inspection and
    host builds remain available under root guidance.
    Delegate activation only to the named validator, and prefer withholding
-   deployment credentials from implementers. Worktrees and approval-bypass
+   deployment credentials from implementers. The batch grant covers that
+   validator, not the supervisor's own shell: the supervisor activates a host
+   only when the user explicitly authorizes it to run that step itself, and
+   that authorization covers only the named step. Worktrees and approval-bypass
    harnesses do not enforce isolation. Destructive tests and disk-layout
    changes need separate authorization; disko changes require the documented
    operator reinstall workflow, never an in-place deploy.
@@ -388,7 +433,11 @@ is verified again afterwards.
    reservation handling as an activation error: report and leave recovery to
    the user. Roll back only with their go-ahead for that host and action,
    through the same-command hostname and closure assertions. Do not edit a
-   worktree a validator runs from.
+   worktree a validator runs from. A switch that exits non-zero on a host
+   that then verifies healthy on the expected closure (permitted reads only)
+   is still a failed activation: record the task `blocked` with both facts,
+   the switch's exit status and the verified closure, generation and unit
+   state, and do not retry it.
 7. Record source SHA, effective inputs, commands, outcomes, deployed closure
    and generation, plus manual results; `task validate:<host>`'s evidence
    record carries all but the manual results. No secret contents belong in state or
