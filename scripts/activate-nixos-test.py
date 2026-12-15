@@ -2366,6 +2366,151 @@ class TaskRouting(Harness):
                     calls.read_text(), f"build\0--no-link\0{expected}.#pkg\0\n"
                 )
 
+    def github_fixture(self, **attrs):
+        fields = {"owner": "example", "repo": "source", "tag": "v1"}
+        if "rev" in attrs:
+            del fields["tag"]
+        fields.update(attrs)
+        fields["hash"] = "sha256-" + "B" * 43 + "="
+        return (
+            "src = pkgs.fetchFromGitHub {\n"
+            + "".join(f'  {key} = "{value}";\n' for key, value in fields.items())
+            + "};\n"
+        )
+
+    def run_github_regen(self, fixture, check, failure="", actual=None):
+        first = self.tmp / "first source.nix"
+        later = self.tmp / "later.nix"
+        first.write_text(fixture + self.github_fixture(tag="same-file"))
+        later.write_text(self.github_fixture(tag="next-file"))
+        prefetch_log = self.tmp / "prefetch-calls"
+        prefetch_log.write_text("")
+        for name, body in (
+            (
+                "nix-prefetch-url",
+                (
+                    'printf "%s\\n" "$*" >> "$STUB_REGEN_LOG"\n'
+                    "if [[ $STUB_REGEN_FAILURE == prefetch && $4 == */bad.tar.gz ]]; then exit 1; fi\n"
+                    'printf "%s\\n" "$4"\n'
+                ),
+            ),
+            (
+                "nix",
+                (
+                    "if [[ $STUB_REGEN_FAILURE == convert && $7 == */bad.tar.gz ]]; then exit 1; fi\n"
+                    'printf "%s\\n" "$STUB_REGEN_HASH"\n'
+                ),
+            ),
+        ):
+            stub = self.bin / name
+            stub.write_text(SHEBANG + body)
+            stub.chmod(0o755)
+        result = subprocess.run(
+            [
+                BASH,
+                str(self.repo / "scripts" / "regen-fetch-hashes.sh"),
+                *(["--check"] if check else []),
+                str(first),
+                str(later),
+            ],
+            env={
+                **self.env,
+                "STUB_REGEN_LOG": str(prefetch_log),
+                "STUB_REGEN_FAILURE": failure,
+                "STUB_REGEN_HASH": actual or "sha256-" + "B" * 43 + "=",
+            },
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+            cwd=self.tmp,
+        )
+        calls = [line.split()[-1] for line in prefetch_log.read_text().splitlines()]
+        return result, first, later, calls
+
+    def test_regen_interpolation_fails_without_prefetching_and_keeps_scanning(self):
+        for check in (False, True):
+            for field in ("owner", "repo", "tag", "rev"):
+                with self.subTest(check=check, field=field):
+                    fixture = self.github_fixture(**{field: "v${version}"})
+                    r, first, later, calls = self.run_github_regen(fixture, check)
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertIn(f"ERROR  {first}:4", r.stderr)
+                    self.assertIn("Nix interpolation", r.stderr)
+                    self.assertIn("must be literal", r.stderr)
+                    self.assertIn("1 fetchFromGitHub block(s) failed", r.stderr)
+                    self.assertEqual(
+                        calls,
+                        [
+                            "https://github.com/example/source/archive/same-file.tar.gz",
+                            "https://github.com/example/source/archive/next-file.tar.gz",
+                        ],
+                    )
+                    self.assertEqual(
+                        first.read_text(),
+                        fixture + self.github_fixture(tag="same-file"),
+                    )
+                    self.assertEqual(
+                        later.read_text(), self.github_fixture(tag="next-file")
+                    )
+
+    def test_regen_fetch_and_conversion_failures_keep_scanning(self):
+        for check in (False, True):
+            for failure in ("prefetch", "convert"):
+                with self.subTest(check=check, failure=failure):
+                    fixture = self.github_fixture(tag="bad")
+                    r, first, _, calls = self.run_github_regen(fixture, check, failure)
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertIn(f"ERROR  {first}:", r.stderr)
+                    self.assertIn(
+                        "nix-prefetch-url failed"
+                        if failure == "prefetch"
+                        else "nix hash convert failed",
+                        r.stderr,
+                    )
+                    self.assertIn("1 fetchFromGitHub block(s) failed", r.stderr)
+                    self.assertEqual(
+                        calls,
+                        [
+                            f"https://github.com/example/source/archive/{tag}.tar.gz"
+                            for tag in ("bad", "same-file", "next-file")
+                        ],
+                    )
+                    self.assertEqual(
+                        first.read_text(),
+                        fixture + self.github_fixture(tag="same-file"),
+                    )
+
+    def test_regen_literal_refs_keep_hash_comparison_and_rewrite_behavior(self):
+        for check in (False, True):
+            for stale in (False, True):
+                with self.subTest(check=check, stale=stale):
+                    actual = "sha256-" + ("C" if stale else "B") * 43 + "="
+                    fixture = self.github_fixture(rev="release/v1.2+fix-3")
+                    r, first, later, calls = self.run_github_regen(
+                        fixture, check, actual=actual
+                    )
+                    self.assertEqual(r.returncode, int(check and stale), r.stderr)
+                    self.assertEqual(
+                        calls[0],
+                        "https://github.com/example/source/archive/release/v1.2+fix-3.tar.gz",
+                    )
+                    self.assertNotIn("ERROR", r.stderr)
+                    self.assertEqual(
+                        first.read_text(),
+                        (fixture + self.github_fixture(tag="same-file")).replace(
+                            "B" * 43, "C" * 43 if stale and not check else "B" * 43
+                        ),
+                    )
+                    self.assertEqual(
+                        actual in later.read_text(), not stale or not check
+                    )
+                    if stale:
+                        self.assertIn("STALE" if check else "FIXED", r.stderr)
+                    else:
+                        self.assertEqual(r.stderr, "")
+
     def test_rebuild_host_refuses_a_hostname_mismatch(self):
         r = self.task("rebuild:hpp-1", STUB_HOSTNAME="amos1")
         self.assertNotEqual(r.returncode, 0)
