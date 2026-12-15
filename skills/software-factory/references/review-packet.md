@@ -6,8 +6,12 @@ required by **Review and validate** in `SKILL.md`.
 Include in the packet:
 
 - **Verdict format.** Report blocking issues only, plus short non-blocking
-  notes. End the turn with the complete report and an explicit verdict
-  (`APPROVE` or `REQUEST_CHANGES`); a progress note is not a report.
+  notes. End the turn with the complete report followed by the FACTORY-REPORT
+  block (the packet's required output in `SKILL.md`), with `role: review`,
+  `head:` the head SHA this packet names as the revision under review (never
+  `none`; for uncommitted edits, the snapshot commit from **Review and
+  validate**, step 1, in `SKILL.md`) and `verdict:` `APPROVE` or
+  `REQUEST_CHANGES`; a progress note is not a report.
 - **All findings of a class in one pass.** When a defect is one instance of a
   class (for example, every sink that copies a value into evidence or a log),
   enumerate the whole class now rather than the first instance found.

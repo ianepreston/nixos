@@ -268,20 +268,43 @@ packet and then the returned session/task handle. The packet contains:
   rewording or switching transport, and reports the exact denied command and
   any evidence path; the supervisor then follows **Decisions, manual work
   and failures**.
-- Required output: diff/check report; head SHA and PR URL only if published;
-  changed behavior, exact checks/results, Linux checks built (each affected
+- Required output: a final message with the diff/check report (changed
+  behavior, exact checks/results, Linux checks built: each affected
   `checks.x86_64-linux.<name>` → exit status and SHA, or `deferred: <reason>`,
-  per **Ready to merge**, condition 4), validation still needed, blockers and
-  pending questions.
-  Ask the worker to finish within the dispatched turn when practical and to
-  end with that complete report as its final message, stating whether any
-  build, monitor or validator it launched is still running. If it hands back
-  while background work is pending, it says what is still running and where
-  the result can be read; the supervisor keeps its worker claim until that
-  work is confirmed stopped. A validator is the exception: it polls its logs
-  and ends its turn only with the final result, never mid-run; a failed probe,
-  degraded observation or activation error retains the `validation` claim and
-  stops live work as below.
+  per **Ready to merge**, condition 4; validation still needed; pending
+  questions), whose last lines are this block:
+
+  ```text
+  FACTORY-REPORT
+  role: implement|review|validate|explore
+  head: <sha or none>
+  pr: <url or none>
+  checks: <command> => exit <n>
+  verdict: APPROVE|REQUEST_CHANGES|n/a
+  still-running: none | <what, where its result appears>
+  blockers: none | <text>
+  END-FACTORY-REPORT
+  ```
+
+  Every field is required. `checks` takes one line per command run, each
+  `<command> => exit <n>` with the command's real exit status (`<command> =>
+  deferred: <reason>` for a deferred check; `checks: none` when none ran).
+  `pr` is `none` until a PR exists. `head` is the commit SHA the work ends
+  on, and `none` only when there is no such commit: an implementer handing off
+  uncommitted edits, or a validate/explore child that changed nothing. A
+  reviewer always reports the head SHA its packet names as the revision under
+  review (**Review and validate**, step 1). `verdict` is `APPROVE` or
+  `REQUEST_CHANGES` for a review and `n/a` for every other role. `still-running` names each build,
+  monitor or validator the child launched that has not exited and where its
+  result can be read. Ask the worker to finish within the dispatched turn
+  when practical. A validator polls its logs and ends its turn only with the
+  final result, never mid-run; a failed probe, degraded observation or
+  activation error retains the `validation` claim and stops live work as
+  below.
+- Long gates run in the foreground under a timeout, with the expected
+  duration stated in the packet (for example `timeout 3600 task check` and
+  how long it usually takes), so the child neither backgrounds the gate nor
+  ends its turn while it runs.
 
 Children may not expand the batch, merge, activate a host by default, or
 silently delegate again. Only the supervisor grants build/validation access.
@@ -293,8 +316,23 @@ the slot and inspect runtime state rather than submitting a duplicate.
 
 Persist transitions and collect terminal results before releasing worker
 claims. A stopped child awaiting a decision can be continued later under a
-new worker claim. Use completion notifications where supported; do not
-busy-poll or add recurring schedules to keep the supervisor alive.
+new worker claim.
+
+**Collecting the report.** Check each child turn's final message with
+[`scripts/factory_report.py`](scripts/factory_report.py) (a message file, or
+stdin): it prints the last FACTORY-REPORT block as JSON for `factory.py task
+--data-file`, or exits non-zero naming a missing block, a block without its
+END line, or an invalid field.
+
+- Missing or unparsable block: continue the same child **once**, asking it to
+  end its turn with its FACTORY-REPORT. If that turn still has none, follow
+  the history procedure in [the Omnigent adapter](references/omnigent.md)
+  (**Collect, interrupt and resume**).
+- `still-running` other than `none`: keep the worker claim until that work is
+  confirmed stopped, and record what is running and where its result appears.
+
+Use completion notifications where supported; do not busy-poll or add
+recurring schedules to keep the supervisor alive.
 
 ## Decisions, manual work and failures
 
@@ -423,8 +461,28 @@ review or live validation, and is verified again afterwards.
 1. Inspect the implementer's result and exact PR head. Independently review a
    fixed base/head diff against the acceptance packet, ideally with a different
    model vendor. Give the reviewer the diff, relevant source and acceptance
-   criteria, not the implementer's conclusions. Review is read-only. If no
-   independent reviewer can run, record review as pending for the human.
+   criteria, not the implementer's conclusions, and name the head SHA it
+   reviews and reports. A base SHA plus a saved diff is not a revision: to
+   review uncommitted edits, first snapshot the worktree as a commit that
+   moves no ref, index entry or file, and give the reviewer that SHA and the
+   `git diff <base> <snapshot>` it describes. The subshell below builds the
+   commit from a temporary index in a private directory, removes that
+   directory either way, prints only the snapshot SHA, and exits non-zero if
+   any git stage fails. Dispatch the review only after it exits 0 and prints
+   a SHA:
+
+   ```sh
+   (d=$(mktemp -d) || exit
+     export GIT_INDEX_FILE="$d/index"
+     git -C <worktree> read-tree HEAD && git -C <worktree> add -A &&
+       t=$(git -C <worktree> write-tree) &&
+       git -C <worktree> commit-tree -p HEAD -m 'review snapshot' "$t"
+     s=$?; rm -rf "$d"; exit "$s")
+   ```
+
+   A later edit is a new snapshot, and its review is a new revision. Review
+   is read-only. If no independent reviewer can run, record review as pending
+   for the human.
    Do not block on an unavailable external review skill: use the
    `resolve-issue` self-review checklist (correctness, scope, contracts,
    comments/docs, failure behavior, privacy, validation). Reject diffs that

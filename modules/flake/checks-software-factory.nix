@@ -1,5 +1,6 @@
-# Queue/ownership invariants and supervisor publication (finish_child.py)
-# use disposable Git repos and a stub gh, never agents, GitHub or live hosts.
+# Queue/ownership invariants, supervisor publication (finish_child.py) and the
+# child report parser (factory_report.py), tested with disposable Git repos and
+# a stub gh, never agents, GitHub or live hosts.
 _: {
   perSystem =
     { pkgs, ... }:
@@ -20,6 +21,7 @@ _: {
             cp -r ${../../skills/software-factory/scripts} scripts
             python3 scripts/factory_test.py
             python3 scripts/finish_child_test.py
+            python3 scripts/factory_report_test.py
             touch "$out"
           '';
     };
