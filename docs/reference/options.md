@@ -1003,13 +1003,12 @@ the template; `extraEnvLines` still contributes its content.
 
 ### `myAuthentik.oidcApps.<name>.appRestartUnit`
 
-Systemd units to restart when the per-app env
-file changes. Required (non-empty) when
-`clientCredsInAppEnv` is true or `extraEnvLines`
-is non-empty. Leave as the empty default when
-the app does not consume its per-app env template.
-Pass every unit that consumes the env file so
-they all restart on credential rotation.
+Systemd units to restart when the rendered per-app
+env file changes. Empty (the default) requests no app
+restarts from that template, so running consumers may
+keep stale environment values. List every unit that
+consumes the file. OIDC secret rotation separately
+requests restarts of Authentik's own units.
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
@@ -2223,9 +2222,9 @@ Options an individual app exposes for host wiring.
 Static vlan30 address requested for the VP on the host-local
 `iot-static` IPAM network. Keep this dedicated address out of
 the router's DHCP allocations, either by reserving it or by
-choosing an address outside the pool. Set the VP Bind IP and
-the slicer's printer IP to this address for all services
-(MQTT/FTP/SSDP/Bind). Required when `enable` is set.
+choosing an address outside the pool. Set both the VP Bind IP
+and the slicer's printer IP to this address. Required when
+`enable` is set.
 
 - **Type:** `null or string`
 - **Default:** `null`

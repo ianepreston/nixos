@@ -128,9 +128,9 @@ _: {
             Static vlan30 address requested for the VP on the host-local
             `iot-static` IPAM network. Keep this dedicated address out of
             the router's DHCP allocations, either by reserving it or by
-            choosing an address outside the pool. Set the VP Bind IP and
-            the slicer's printer IP to this address for all services
-            (MQTT/FTP/SSDP/Bind). Required when `enable` is set.
+            choosing an address outside the pool. Set both the VP Bind IP
+            and the slicer's printer IP to this address. Required when
+            `enable` is set.
           '';
         };
 
@@ -244,7 +244,7 @@ _: {
           }
           {
             assertion = vp.address != null && vp.mac != null;
-            message = "bambuddy: myBambuddy.virtualPrinter needs both address and mac set when enabled (pinned MAC + reserved vlan30 IP for the VP's dedicated address).";
+            message = "bambuddy: myBambuddy.virtualPrinter needs both address and mac set when enabled (pinned MAC + dedicated static vlan30 IP).";
           }
         ];
 

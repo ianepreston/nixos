@@ -510,13 +510,12 @@
                     type = lib.types.listOf lib.types.str;
                     default = [ ];
                     description = ''
-                      Systemd units to restart when the per-app env
-                      file changes. Required (non-empty) when
-                      `clientCredsInAppEnv` is true or `extraEnvLines`
-                      is non-empty. Leave as the empty default when
-                      the app does not consume its per-app env template.
-                      Pass every unit that consumes the env file so
-                      they all restart on credential rotation.
+                      Systemd units to restart when the rendered per-app
+                      env file changes. Empty (the default) requests no app
+                      restarts from that template, so running consumers may
+                      keep stale environment values. List every unit that
+                      consumes the file. OIDC secret rotation separately
+                      requests restarts of Authentik's own units.
                     '';
                   };
                   startupProbeUnits = lib.mkOption {
