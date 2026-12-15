@@ -146,7 +146,8 @@ the drafts' bodies, and re-run the same inputs with
 The drafts move to `duplicates`.
 
 For a human-approved draft, create exactly one issue labelled `llm-candidate`
-with the rendered title/body. Do not add a model to `myLlamaCpp.models`,
-download a GGUF, or run an eval. Record its final accepted/deferred/rejected
+with the rendered title/body. Do not add a model to the host engine's model
+list (`scripts/llm-host-attr.sh <host> engine` names the engine), download a
+GGUF, or run an eval. Record its final accepted/deferred/rejected
 reason in that issue; GitHub is the durable ledger. The local cache and
 candidate JSON are disposable.
