@@ -95,7 +95,7 @@ handoffs. Those events are history, not proof that an external action ran.
 
 ```sh
 python3 "$factory_cli" --owner "$factory_owner" claim build --issue 123
-# Run the agreed build/check, record its outcome, confirm the command stopped.
+# Run the granted covered command (SKILL.md Build claim) and confirm it exited.
 python3 "$factory_cli" --owner "$factory_owner" release build
 # Collect a terminal result before releasing the child slot.
 python3 "$factory_cli" --owner "$factory_owner" release worker:implement-123
@@ -118,8 +118,8 @@ released in one of two ways:
   vanished session, one whose checks are unknown or failed, and an
   interrupted or failed activation.
 
-A `validation` claim is never cleared by age. Reserve both `build` and
-`validation` if validation also builds a closure.
+A `validation` claim is never cleared by age. Which validation commands
+also need `build` is part of the factory skill's **Build claim** definition.
 
 On a new supervisor session, inspect the previous owner's runtime before
 taking over. Stop if it might still be dispatching. After it has stopped:

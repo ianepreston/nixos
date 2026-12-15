@@ -212,6 +212,11 @@ Cheap checks stay outside it: a single script's tests, `shellcheck`, `ruff`,
 - **Release.** Release `build` only after the command has exited: the
   supervisor saw its exit status, or the child's report lists it under
   `checks` and names nothing covered under `still-running`.
+- **Recovery.** A covered command still running after its runner's turn
+  ended (an interrupted or noncompliant run) is recovery, never a permitted
+  way to run one: the child reports it under `still-running`, the supervisor
+  keeps `build` and the worker claim, and follows **Collecting the report**
+  until it has exited.
 
 ## Triage and dispatch
 
@@ -296,9 +301,12 @@ packet and then the returned session/task handle. The packet contains:
   step. Give the exact `task ssh:preflight HOST=<host>` command or the helper's
   `--preflight` command with the same connection and input options as the
   deployment. On failure, stop and report `awaiting_manual` with the exact
-  operator action from the preflight. For a dev host, give the validator
-  `task --exit-code validate:<host> -- --observe <duration> --probe '<cmd>'...`
-  ([host access](../_shared/host-access.md)), adding `--switch` only when the
+  operator action from the preflight. For a dev host, the packet's
+  **Expensive steps** field gives the validator
+  `timeout <seconds> task --exit-code validate:<host> -- --observe <duration> --probe '<cmd>'...`
+  ([host access](../_shared/host-access.md)) with its expected duration
+  (observation included) and log path, granted while the supervisor holds
+  `build` and `validation` (**Build claim**), adding `--switch` only when the
   packet's recorded host/action grant covers activating that host (AGENTS.md
   **Authorization**); without it the driver checks and probes but activates
   nothing. It runs that preflight first, then check, the switch when given,
@@ -344,13 +352,15 @@ packet and then the returned session/task handle. The packet contains:
   uncommitted edits, or a validate/explore child that changed nothing. A
   reviewer always reports the head SHA its packet names as the revision under
   review (**Review and validate**, step 1). `verdict` is `APPROVE` or
-  `REQUEST_CHANGES` for a review and `n/a` for every other role. `still-running` names each build,
-  monitor or validator the child launched that has not exited and where its
-  result can be read. Ask the worker to finish within the dispatched turn
-  when practical. A validator polls its logs and ends its turn only with the
-  final result, never mid-run; a failed probe, degraded observation or
-  activation error retains the `validation` claim and stops live work as
-  below.
+  `REQUEST_CHANGES` for a review and `n/a` for every other role. The child
+  finishes within the dispatched turn, running each covered command to exit
+  in the foreground (**Build claim**). `still-running` names anything the
+  child launched that has not exited (a monitor, or a covered command left by
+  an interrupted run) and where its result can be read; it reports a
+  recovery case, never a way to hand off a covered command. A validator ends
+  its turn only with the driver's final result, never mid-run; a failed
+  probe, degraded observation or activation error retains the `validation`
+  claim and stops live work as below.
 - **Expensive steps:** each command covered by the **Build claim** that the
   child may run, as the exact command in its remote-builder form where one
   applies, wrapped in `timeout <seconds>`, with its expected duration and log
@@ -383,8 +393,10 @@ END line, or an invalid field.
   end its turn with its FACTORY-REPORT. If that turn still has none, follow
   the history procedure in [the Omnigent adapter](references/omnigent.md)
   (**Collect, interrupt and resume**).
-- `still-running` other than `none`: keep the worker claim until that work is
-  confirmed stopped, and record what is running and where its result appears.
+- `still-running` other than `none`: the recovery case. Keep the worker
+  claim, and `build` for a covered command (**Build claim**), until that work
+  is confirmed stopped, and record what is running and where its result
+  appears.
 
 Use completion notifications where supported; do not busy-poll or add
 recurring schedules to keep the supervisor alive.
@@ -419,7 +431,9 @@ cd <worktree> && task --exit-code validate:hpp-1 -- --switch --observe <duration
   --probe '<cmd>'
 ```
 
-with one `--probe` per recorded probe. The manual packet asks the user to
+with one `--probe` per recorded probe. The supervisor holds `build` with
+`validation` while the user runs it and releases `build` on the user's reply
+(**Build claim**). The manual packet asks the user to
 reply in this supervisor session with the exit status and the evidence
 record path the driver prints last (`Resume the software
 factory; validation evidence for #<n> is <path>, exit <status>`). Read that
@@ -572,7 +586,8 @@ review or live validation, and is verified again afterwards.
    Missing live access defers that stage; it need not stop independent edits
    or local checks. A deferred/failed check is never a pass.
 3. Before live validation, give a current host preflight report (**Fresh
-   batch**, step 6; not an earlier one), claim `validation` and record its issue, target,
+   batch**, step 6; not an earlier one), claim `validation` and `build` (the
+   driver builds the closure; **Build claim**) and record its issue, target,
    source SHA, effective input overrides, expected closure, pre-change
    generation, user authority and behavioral probes. Check for other sessions,
    CI resource contention and auto-upgrade activity; the local claim cannot
@@ -585,7 +600,7 @@ review or live validation, and is verified again afterwards.
    action exceeds it. Never activate production hosts (`amos1` or another host
    classified as prod), or substitute a workstation; production rollout is a
    separate operator-directed workflow. Read-only production inspection and
-   host builds remain available under root guidance.
+   host builds remain available under root guidance and the **Build claim**.
    Delegate activation only to the named validator, and prefer withholding
    deployment credentials from implementers. The batch grant covers that
    validator, not the supervisor's own shell: the supervisor activates a host
@@ -595,7 +610,8 @@ review or live validation, and is verified again afterwards.
    changes need separate authorization; disko changes require the documented
    operator reinstall workflow, never an in-place deploy.
 5. Run the validator packet's transport preflight before any live build or
-   activation. Use supported repository deployment tooling and enforce root's
+   activation. The validator runs the driver as its **Expensive steps**
+   command. Use supported repository deployment tooling and enforce root's
    hostname, closure-name and per-host SSH rules in the activation command
    chain. Verify the running closure/generation afterward and exercise the acceptance
    probes. Hold the claim through the required observation period. Unexpected
