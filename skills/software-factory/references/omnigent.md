@@ -202,6 +202,18 @@ If the remaining step is only commit/push/PR, the supervisor runs
 factory skill describes. A supervisor without a shell reports the outstanding
 steps and the exact script command for the human instead.
 
+**Runner notes: activation denials.** A worker's own permission layer can
+refuse a command the user's grant covers. The Claude Code auto-mode
+classifier can deny `task --exit-code validate:hpp-1 -- --switch …` as a
+remote shell write or a production deploy; the batch grant does not change
+its verdict, and rewording the command or switching transport to get past it
+is not permitted. Record each denial in `plan` runner notes (harness, the
+exact command, the category it reported) and pass those notes to every later
+validator packet as its pre-approval list. Do not dispatch an activation to a
+runner recorded as denying it: hand the switch to the user through the
+factory skill's denied-activation handoff and let the validator run only
+the stages its runner allows.
+
 **Budget errors.** A model whose budget is exhausted fails the dispatch (or
 the child's first turn) with a 403 whose body carries `BUDGET_EXCEEDED`, e.g.
 `{"error_code": "BUDGET_EXCEEDED", …}`; permission errors look similar with a
