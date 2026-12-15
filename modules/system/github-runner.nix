@@ -414,9 +414,9 @@
         #   and this weight, CPU pressure (some, avg10) averaged 26.5% (max
         #   66.9%) and load1 5.2, but the critical path (`build amos1`) took
         #   80.6 min against 73.9 min with the defaults (pressure 70.1%, max
-        #   95.8%, load1 9.5). That 9% is close to the build job's 90-min
-        #   timeout, and app latency through Gatus was the same either way
-        #   (~5 ms mean, ~14 ms p95).
+        #   95.8%, load1 9.5). The 80.6-min case leaves ~39 min of the build
+        #   job's 120-min budget. App latency through Gatus was the same
+        #   either way (~5 ms mean, ~14 ms p95).
         # - `max-jobs` stays at its default (the core count). It bounds the
         #   builds of one daemon client (one `nix build`), not the daemon's
         #   total, so it cannot cap three runners together.
