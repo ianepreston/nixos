@@ -72,11 +72,13 @@ it sets `merged` or `obsolete`; merges `number`, `url`, `state`,
 `stopped-unverified`, keeping `state_before_reconcile`. It never releases a
 worker, build or validation claim: those are listed as `unresolved`, and the
 issue claim stays while any remain; one with no dependent claim is released
-under the same rule as `release`. The supervisor releases each unresolved claim
-with `release` after the same confirmation any release needs (child
-termination, the build's end, the validation checks or operator
-confirmation), then the issue claim. Children recorded as plain strings are
-listed as `children_unstructured` and left alone. It never touches an open
+under the same rule as `release`. The supervisor releases each unresolved
+worker or build claim with `release` once runtime evidence confirms the child's
+termination or the build's end, and a `validation` claim only by the
+`validation` release rule below, then the issue claim; the factory skill's
+**Fresh batch** step 1 lists that evidence and when to ask instead. Children
+recorded as plain strings are listed as `children_unstructured` and left
+alone. It never touches an open
 PR's task or removes a worktree.
 
 Do not store credentials, decrypted inputs or raw private logs. Summarize
@@ -96,11 +98,21 @@ python3 "$factory_cli" --owner "$factory_owner" task 123 --status reviewing --da
 Claims do not expire and are not reentrant: claiming an occupied resource
 fails even for the same issue/owner. After an uncertain result inspect `show`
 and runtime state; never treat an existing claim as a new dispatch grant.
-Issue release fails while any dependent claim remains. Release `validation`
-only after the required checks/observation, or
-after the operator has resolved an interrupted/failed activation and confirmed
-the host is safe to reuse. Reserve both `build` and `validation` if validation
-also builds a closure.
+Issue release fails while any dependent claim remains. `validation` is
+released in one of two ways:
+
+- **In run:** the supervisor owner that ran the validation and holds its
+  evidence record releases the claim once that record shows the required
+  checks and observation completed and passed. Continuing the same owner's
+  run after a user answer counts; a takeover does not.
+- **Otherwise**, only after the user or operator confirms the host is safe to
+  reuse. This covers a `validation` claim found at intake or after a
+  takeover, even when its task's PR has merged: one from a previous or
+  vanished session, one whose checks are unknown or failed, and an
+  interrupted or failed activation.
+
+A `validation` claim is never cleared by age. Reserve both `build` and
+`validation` if validation also builds a closure.
 
 On a new supervisor session, inspect the previous owner's runtime before
 taking over. Stop if it might still be dispatching. After it has stopped:

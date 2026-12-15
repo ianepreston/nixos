@@ -154,6 +154,8 @@ the child's status alone: `idle` without a final report is still unresolved.
   next completion notification or supervisor resume re-runs this check.
 - **Still unclear:** treat it as possibly active and keep the claim. Continue
   the same child to ask for its final report rather than starting a new one.
+  A `session_not_found` error or other runtime error from
+  `sys_session_get_info` is this case, not evidence that the child stopped.
 
 This uses the existing resume path and completion notifications. Do not add a
 polling loop, timer or scheduled task to watch the child.
