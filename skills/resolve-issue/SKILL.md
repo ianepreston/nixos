@@ -153,7 +153,12 @@ Exercise the change on the target after a successful activation. Check the
 unit status, journal, endpoint, or metric the issue requires. Record each
 check's command and outcome. For each deferred check, record the prerequisite
 and what the user still needs to run, including the expected evidence.
-Only checks that ran successfully count as passes.
+Only checks that ran successfully count as passes. On a Mac, `task check`
+defers the Linux checks, so a deferred check is not a pass: build each added or
+changed `checks.x86_64-linux.<name>` (`nix build
+.#checks.x86_64-linux.<name> --no-link`, which offloads to the declared
+builder) or run `task check:linux`. The software-factory skill's **Ready to
+merge** condition says which checks a diff affects.
 
 ## 6. Ancillary sweep
 
