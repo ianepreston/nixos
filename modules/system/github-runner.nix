@@ -208,11 +208,12 @@
         # any files there, not just profile generations. A symlink into the
         # store anywhere under /nix/var/nix/profiles is a GC root, and nix-gc
         # prunes only profile generations. Tmpfiles ages inactive non-`ci-*`
-        # entries out after about 30 days; `ci-*` is excluded so current
-        # links, generations and locks stay under Nix's control. A
-        # `ci-*`-named stray still pins arbitrary store paths indefinitely:
-        # this is disk hygiene, not a trust boundary. That costs disk, not
-        # trust: nothing executes from the directory (a non-root user's default
+        # entries out after about 30 days. This relies on /nix's noatime
+        # mount: under relatime, weekly nix-gc reads refresh atime and prevent
+        # expiry. `ci-*` is excluded so current links, generations and locks
+        # stay under Nix's control. A `ci-*`-named stray still pins arbitrary
+        # store paths indefinitely: this is disk hygiene, not a trust boundary.
+        # Nothing executes from the directory (a non-root user's default
         # profile lives under its home, which the ephemeral wipe clears),
         # root's nix-gc only reads its links and prunes generations, and the
         # runner stays out of `trusted-users`.
