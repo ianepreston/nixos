@@ -326,7 +326,7 @@
         unit = "redis-paperless.service";
         directories = [ "/var/lib/redis-paperless" ];
         disposition = "pending";
-        reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+        reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
       };
 
       services = {

@@ -799,8 +799,7 @@ upstream with `upstreamBearerEnvVar`'s token in its
 place, and one carrying any other `Authorization`
 gets a 401 from caddy. Use it for an upstream that
 accepts only one key, when more than one client key
-has to stay separately revocable (terra's Basalt,
-#1232).
+has to stay separately revocable.
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
@@ -970,14 +969,13 @@ its own auth on the paths you bypass.
 
 Whether to enable authentik's LDAP outpost. Renders the LDAP provider /
 application / ldapservice user blueprint, wires the
-worker-side bind password, and starts `services.authentik-
-ldap` against a sops-templated env file. Used by apps
-(jellyfin) that can only authenticate against authentik
-via LDAP — TV/native clients don't do OIDC redirects, so
-same-credentials login is the goal, not full SSO.
-
-One-time manual setup is required to capture the outpost
-token: see docs/runbooks/jellyfin.md.
+worker-side bind password, and starts `services.authentik-ldap`
+against a runtime env file. The `authentik-ldap-token-fetcher`
+oneshot fetches the outpost's API token from the admin API at
+boot and writes `/run/authentik-ldap-token/env` for the outpost.
+This supports same-credentials login for apps whose native
+clients cannot follow OIDC redirects. See
+docs/runbooks/jellyfin.md for the bind setup.
 .
 
 - **Type:** `boolean`
@@ -989,14 +987,15 @@ token: see docs/runbooks/jellyfin.md.
 
 Apps that authenticate against Authentik via OIDC directly
 (the app speaks OIDC; we do not use the embedded outpost).
-Each entry generates the sops secret pair, contributes a
-blueprint dir, and stacks a single merged worker env file
-onto Authentik so blueprint `!Env` placeholders resolve.
+Each entry generates a sops client ID secret and, unless
+`publicClient` is true, a client secret. It contributes a
+blueprint directory and adds credentials to the merged worker
+env file so blueprint `!Env` placeholders resolve.
 
-Apps that read OIDC creds from env vars also get a per-app
-env file the upstream image consumes. Apps that read OIDC
-creds from their own database (audiobookshelf, kavita,
-seerr) opt out by setting `clientCredsInAppEnv = false`.
+Each entry also declares a per-app env template. Apps that
+read OIDC credentials from their own database or UI set
+`clientCredsInAppEnv = false` to omit those credentials from
+the template; `extraEnvLines` still contributes its content.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
@@ -1007,13 +1006,10 @@ seerr) opt out by setting `clientCredsInAppEnv = false`.
 Systemd units to restart when the per-app env
 file changes. Required (non-empty) when
 `clientCredsInAppEnv` is true or `extraEnvLines`
-is non-empty. Leave as the empty default for
-apps with no per-app env file (e.g.
-audiobookshelf, kavita, seerr — all DB/UI
-configured). Pass every unit that consumes the
-env file (e.g. paperless-ngx with
-paperless-{web,scheduler,consumer,task-queue})
-so they all bounce on credential rotation.
+is non-empty. Leave as the empty default when
+the app does not consume its per-app env template.
+Pass every unit that consumes the env file so
+they all restart on credential rotation.
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
@@ -1357,12 +1353,10 @@ Entries omit the common `.service` suffix.
 
 ### `myObservability.nodeExporterTextfileDirectory`
 
-The single node_exporter textfile-collector drop directory. Every
-producer that publishes `*.prom` files reads this, and
-victoriametrics.nix (which owns the directory's creation and the
-node_exporter `--collector.textfile.directory` flag) reads it too,
-so a move needs to change one value rather than nine hand-synced
-literals. Read-only: this is a shared contract, not a per-host knob.
+The node_exporter textfile-collector directory. The `*.prom`
+producers, directory creation, and node_exporter's
+`--collector.textfile.directory` flag share this value. Read-only:
+this is a shared contract, not a per-host knob.
 
 - **Type:** `string`
 - **Default:** `"/var/lib/node-exporter-textfile-collector"`
@@ -2127,12 +2121,11 @@ run locally, and an endpoint that is down publishes
 
 ### `myLlmMetrics.endpoints.<name>.engine`
 
-Which server answers there. Basalt (terra, #1232)
-serves every model's counters from its router
-process, whatever the model's state, and reading
-them neither loads a model nor resets its idle
-clock, so none of the llama.cpp hazards below apply
-and there is no back-off. Its `basalt_*` series are
+Which server answers there. Basalt serves every
+model's counters from its router process, whatever
+the model's state. Reading them neither loads a model
+nor resets its idle clock, so the collector reads
+them without back-off. Its `basalt_*` series are
 renamed onto the same `llama_*` names.
 
 - **Type:** `one of "llama-cpp", "basalt"`
@@ -2227,11 +2220,12 @@ Options an individual app exposes for host wiring.
 
 ### `myBambuddy.virtualPrinter.address`
 
-The DHCP-reserved vlan30 address the VP binds (reserved against
-`mac` on the router). bambuddy requires a dedicated, stable IP
-per VP for all services (MQTT/FTP/SSDP/Bind); this is the single
-source for it — set the VP Bind IP and the slicer's printer IP
-to this. Required when `enable` is set.
+Static vlan30 address requested for the VP on the host-local
+`iot-static` IPAM network. Keep this dedicated address out of
+the router's DHCP allocations, either by reserving it or by
+choosing an address outside the pool. Set the VP Bind IP and
+the slicer's printer IP to this address for all services
+(MQTT/FTP/SSDP/Bind). Required when `enable` is set.
 
 - **Type:** `null or string`
 - **Default:** `null`
@@ -2245,11 +2239,10 @@ The VP (Proxy Mode) relays a slicer's print to a real Bambu
 printer and needs a dedicated, STATIC vlan30 address for all its
 services (MQTT/FTP/SSDP/Bind). Enabling this creates the
 `iot-static` macvlan on the host's vlan30 parent and attaches the
-bambuddy container to it at `address`, with `mac` pinned. Set it
-from the host module (the address/MAC are a per-host DHCP
-reservation), not from hostSpec — the VLAN parent stays generic
-infrastructure (hostSpec.iotTrunkInterface), the VP identity is
-this app's. Requires hostSpec.iotTrunkInterface to be set
+bambuddy container to it using static IPAM at `address`, with
+`mac` pinned. Set the VP identity in the host module; the VLAN
+parent is generic infrastructure from
+`hostSpec.iotTrunkInterface`, which must be set
 .
 
 - **Type:** `boolean`
@@ -2259,13 +2252,10 @@ this app's. Requires hostSpec.iotTrunkInterface to be set
 
 ### `myBambuddy.virtualPrinter.mac`
 
-Pinned MAC for the VP's macvlan leg on vlan30. podman assigns a
-fresh random MAC on every container re-creation, which re-rolls
-the DHCP lease and drifts the VP's IP — breaking the proxy's
-bind and the slicer's by-IP device entry. Pinning the MAC
-(paired with a DHCP reservation matching `address`) keeps the
-dedicated address stable, which bambuddy requires. Required when
-`enable` is set.
+Pinned MAC for the VP's macvlan leg on vlan30, keeping its
+router entry stable across container re-creations. The IP is
+assigned statically from `address`. Required when `enable` is
+set.
 
 - **Type:** `null or string`
 - **Default:** `null`

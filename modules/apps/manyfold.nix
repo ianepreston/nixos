@@ -108,7 +108,7 @@ _: {
         unit = "redis-manyfold.service";
         directories = [ "/var/lib/redis-manyfold" ];
         disposition = "pending";
-        reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+        reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
       };
 
       # Own instance rather than a logical DB on authentik's redis; see the

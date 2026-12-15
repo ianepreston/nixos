@@ -159,12 +159,11 @@
                     ];
                     default = "llama-cpp";
                     description = ''
-                      Which server answers there. Basalt (terra, #1232)
-                      serves every model's counters from its router
-                      process, whatever the model's state, and reading
-                      them neither loads a model nor resets its idle
-                      clock, so none of the llama.cpp hazards below apply
-                      and there is no back-off. Its `basalt_*` series are
+                      Which server answers there. Basalt serves every
+                      model's counters from its router process, whatever
+                      the model's state. Reading them neither loads a model
+                      nor resets its idle clock, so the collector reads
+                      them without back-off. Its `basalt_*` series are
                       renamed onto the same `llama_*` names.
                     '';
                   };
@@ -222,7 +221,7 @@
               unit = "llama-metrics.service";
               directories = [ "/var/lib/llama-metrics" ];
               disposition = "pending";
-              reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+              reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
             };
 
             systemd.services.llama-metrics = {

@@ -62,7 +62,7 @@
                     unit = "NetworkManager.service";
                     directories = [ "/var/lib/NetworkManager" ];
                     disposition = "pending";
-                    reason = "Unreviewed since the #1024 StateDirectory audit found it; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+                    reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
                   };
             }
           )

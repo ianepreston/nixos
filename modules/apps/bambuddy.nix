@@ -115,22 +115,22 @@ _: {
           printer and needs a dedicated, STATIC vlan30 address for all its
           services (MQTT/FTP/SSDP/Bind). Enabling this creates the
           `iot-static` macvlan on the host's vlan30 parent and attaches the
-          bambuddy container to it at `address`, with `mac` pinned. Set it
-          from the host module (the address/MAC are a per-host DHCP
-          reservation), not from hostSpec — the VLAN parent stays generic
-          infrastructure (hostSpec.iotTrunkInterface), the VP identity is
-          this app's. Requires hostSpec.iotTrunkInterface to be set
+          bambuddy container to it using static IPAM at `address`, with
+          `mac` pinned. Set the VP identity in the host module; the VLAN
+          parent is generic infrastructure from
+          `hostSpec.iotTrunkInterface`, which must be set
         '';
 
         address = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
           description = ''
-            The DHCP-reserved vlan30 address the VP binds (reserved against
-            `mac` on the router). bambuddy requires a dedicated, stable IP
-            per VP for all services (MQTT/FTP/SSDP/Bind); this is the single
-            source for it — set the VP Bind IP and the slicer's printer IP
-            to this. Required when `enable` is set.
+            Static vlan30 address requested for the VP on the host-local
+            `iot-static` IPAM network. Keep this dedicated address out of
+            the router's DHCP allocations, either by reserving it or by
+            choosing an address outside the pool. Set the VP Bind IP and
+            the slicer's printer IP to this address for all services
+            (MQTT/FTP/SSDP/Bind). Required when `enable` is set.
           '';
         };
 
@@ -138,13 +138,10 @@ _: {
           type = lib.types.nullOr lib.types.str;
           default = null;
           description = ''
-            Pinned MAC for the VP's macvlan leg on vlan30. podman assigns a
-            fresh random MAC on every container re-creation, which re-rolls
-            the DHCP lease and drifts the VP's IP — breaking the proxy's
-            bind and the slicer's by-IP device entry. Pinning the MAC
-            (paired with a DHCP reservation matching `address`) keeps the
-            dedicated address stable, which bambuddy requires. Required when
-            `enable` is set.
+            Pinned MAC for the VP's macvlan leg on vlan30, keeping its
+            router entry stable across container re-creations. The IP is
+            assigned statically from `address`. Required when `enable` is
+            set.
           '';
         };
       };
