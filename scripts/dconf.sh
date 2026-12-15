@@ -1,5 +1,7 @@
 #!/usr/bin/env nu
 
+let repo_root = (git -C $env.FILE_PWD rev-parse --show-toplevel | str trim)
+
 def parse_dump [] {
 	lines
 	| split list --split before --regex '^\[.*\]$'
@@ -37,4 +39,4 @@ dconf dump /
 	| format_dump
 	| dconf2nix
 	| nixfmt
-  | save  -f home/optional/gnome/dconf.nix
+  | save -f ($repo_root | path join "modules/desktop/_gnome/dconf.nix")

@@ -179,7 +179,7 @@ tasks:
     desc: patch the flake
     cmd: nix flake update
   update_dconf:
-    desc: Grab dconf config and pull it into your files, remember to select the key
+    desc: Regenerate modules/desktop/_gnome/dconf.nix from the current GNOME session
     cmd: ./scripts/dconf.sh
   garbage_collect:
     desc: remove unreachable store objects and any generations older than a week
