@@ -42,13 +42,16 @@ tasks:
     # editing a pinned `rev`/`tag` yourself — a stale hash silently builds the
     # old source on any host whose store already has it.
     # nix-secrets resolves from flake.lock, like CI. `LOCAL_SECRETS=true task
-    # hashes` opts into the sibling ../nix-secrets checkout.
+    # hashes` opts into the nix-secrets checkout scripts/secrets-dir.sh resolves.
     vars:
       LOCAL_SECRETS: '{{if kindIs "invalid" .LOCAL_SECRETS}}false{{else}}{{.LOCAL_SECRETS}}{{end}}'
     cmd: |
       set -euo pipefail
       case {{.LOCAL_SECRETS | shellQuote}} in
-        true) export REGEN_NIX_ARGS='--override-input nix-secrets path:../nix-secrets' ;;
+        true)
+          secrets_dir=$(realpath "$(bash scripts/secrets-dir.sh "$PWD")")
+          export REGEN_NIX_ARGS="--override-input nix-secrets path:$secrets_dir"
+          ;;
         # an inherited REGEN_NIX_ARGS must not smuggle in an override
         false) unset REGEN_NIX_ARGS ;;
         *) echo "LOCAL_SECRETS must be true or false" >&2; exit 1 ;;

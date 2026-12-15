@@ -9,6 +9,12 @@
   two operator YubiKeys plugged in (`~/.config/sops/age/keys.txt` holds the
   stubs)
 
+Bootstrap uses the nix-secrets checkout `scripts/secrets-dir.sh` resolves;
+see [checkout selection](../agents/secrets.md#which-checkout) for overrides
+and linked worktrees. `bootstrap:sync` copies the current NixOS checkout and
+the resolved secrets checkout to `~/src/nixos/` and `~/src/nix-secrets/` on
+the target, regardless of their source directory names.
+
 ## Connecting the target to wifi (minimal ISO)
 
 If the target has no ethernet, get it on wifi before running any bootstrap tasks
@@ -90,8 +96,8 @@ To run this step manually (e.g. after a partial re-run):
 task bootstrap:secrets HOST=newhostname DEST=192.168.1.50
 ```
 
-The rebuild uses `--override-input nix-secrets path:../nix-secrets`, so the
-local commit is sufficient during bootstrap. After the host is up, run
+The rebuild uses the local secrets checkout synced to `~/src/nix-secrets/`,
+so the local commit is sufficient during bootstrap. After the host is up, run
 `task secrets:publish` to push that commit and pin it in this repo, so normal
 rebuilds work without the override (see `docs/agents/secrets.md`).
 
@@ -129,7 +135,7 @@ task vm:up
 # Grant the VM age key what tests-server reads (uncommitted, this session only)
 task vm:sops-authorize HOST=tests-server
 
-# Install — pre-builds with ../nix-secrets by default (LOCAL_SECRETS=true)
+# Install — pre-builds with the scripts/secrets-dir.sh checkout (LOCAL_SECRETS=true)
 task vm:install HOST=tests-server
 
 # ... iterate, poke ...
@@ -142,7 +148,7 @@ task vm:down
 task vm:reset HOST=tests-server
 ```
 
-To use flake-locked nix-secrets instead of the local sibling checkout:
+To use flake-locked nix-secrets instead of the resolved local checkout:
 
 ```bash
 task vm:install HOST=tests-server LOCAL_SECRETS=false

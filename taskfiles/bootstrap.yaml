@@ -7,6 +7,9 @@
 version: '3'
 set: [pipefail]
 shopt: [globstar]
+vars:
+  SECRETS_DIR:
+    sh: bash {{.ROOT_DIR | shellQuote}}/scripts/secrets-dir.sh {{.ROOT_DIR | shellQuote}}
 tasks:
   new:
     desc: Full pipeline for a brand-new host (install + hwconfig, pause for secrets setup, then sync + rebuild)
@@ -44,7 +47,7 @@ tasks:
       IMPERMANENT: '{{.IMPERMANENT | default "false"}}'
       SSH_HOST_KEY_FILE: '{{.SSH_HOST_KEY_FILE | default ""}}'
       # When true, every step that resolves the nix-secrets input uses
-      # the local sibling checkout at ../nix-secrets instead of the
+      # nix-secrets checkout scripts/secrets-dir.sh resolves instead of the
       # flake-locked git URL. Set to false to force flake.lock resolution.
       LOCAL_SECRETS: '{{.LOCAL_SECRETS | default "true"}}'
       # Skip the post-install "press enter once it's up" prompt and
@@ -100,8 +103,8 @@ tasks:
       # dance in nix-secrets.
       SSH_HOST_KEY_FILE: '{{.SSH_HOST_KEY_FILE | default ""}}'
       # When true, pre-build the toplevel + diskoScript with the local
-      # nix-secrets checkout overriding the flake input — picks up any
-      # uncommitted edits in ../nix-secrets/. Independent of
+      # nix-secrets checkout scripts/secrets-dir.sh resolves, overriding the
+      # flake input to pick up uncommitted edits. Independent of
       # SSH_HOST_KEY_FILE: set both for "VM iteration with live local
       # secrets edits", set just LOCAL_SECRETS=false to force flake.lock
       # resolution. nixos-anywhere has no --override-input passthrough,
@@ -159,18 +162,18 @@ tasks:
         fi
 
         echo -e "\x1B[32m[+] Running nixos-anywhere for {{.HOST}} at {{.DEST}}\x1B[0m"
-        # LOCAL_SECRETS=true: pre-build with a local nix-secrets override
-        # so any uncommitted edits in ../nix-secrets/ actually land in
-        # the closure that gets installed — nixos-anywhere itself has no
-        # --override-input passthrough, hence the pre-build.
+        # Pre-build with the checkout scripts/secrets-dir.sh resolves so its
+        # uncommitted edits land in the installed closure: nixos-anywhere
+        # itself has no --override-input passthrough.
         if [ "{{.LOCAL_SECRETS}}" = "true" ]; then
+          secrets_dir=$(realpath {{.SECRETS_DIR | shellQuote}})
           echo -e "\x1B[32m[+] Pre-building toplevel + diskoScript with local nix-secrets override\x1B[0m"
           toplevel=$(nix build --no-link --print-out-paths \
             .#nixosConfigurations.{{.HOST}}.config.system.build.toplevel \
-            --override-input nix-secrets path:../nix-secrets)
+            --override-input nix-secrets "path:$secrets_dir")
           disko=$(nix build --no-link --print-out-paths \
             .#nixosConfigurations.{{.HOST}}.config.system.build.diskoScript \
-            --override-input nix-secrets path:../nix-secrets)
+            --override-input nix-secrets "path:$secrets_dir")
           # shellcheck disable=SC2086
           nix run github:nix-community/nixos-anywhere -- \
             --ssh-port {{.SSH_PORT}} \
@@ -258,8 +261,10 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        git_root=$(git rev-parse --show-toplevel)
-        secrets_dir="$git_root/../nix-secrets"
+        git_root={{.ROOT_DIR | shellQuote}}
+        secrets_dir={{.SECRETS_DIR | shellQuote}}
+        [ -d "$secrets_dir" ] || { echo "nix-secrets checkout not found: $secrets_dir" >&2; exit 1; }
+        secrets_dir=$(realpath "$secrets_dir")
         host="{{.HOST}}"
 
         echo -e "\x1B[32m[+] Deriving age key from {{.DEST}}\x1B[0m"
@@ -306,7 +311,7 @@ tasks:
           echo -e "\x1B[32m[+] Host machine key — add to GitHub as a nix-secrets deploy key:\x1B[0m"
           cat "$temp/id_ed25519.pub"
           echo -e "\x1B[33m[~] To recover this public key later, either:\x1B[0m"
-          echo "      cd ../nix-secrets && sops -d --extract '[\"ssh\"][\"ed25519\"]' sops/${host}.yaml | ssh-keygen -y -f /dev/stdin"
+          printf '      cd %q && sops -d --extract '\''["ssh"]["ed25519"]'\'' sops/%s.yaml | ssh-keygen -y -f /dev/stdin\n' "$secrets_dir" "$host"
           echo "      ssh ipreston@${host} 'sudo ssh-keygen -y -f /run/secrets/ssh/ed25519'"
         fi
 
@@ -326,7 +331,10 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        git_root=$(git rev-parse --show-toplevel)
+        git_root={{.ROOT_DIR | shellQuote}}
+        secrets_dir={{.SECRETS_DIR | shellQuote}}
+        [ -d "$secrets_dir" ] || { echo "nix-secrets checkout not found: $secrets_dir" >&2; exit 1; }
+        secrets_dir=$(realpath "$secrets_dir")
 
         echo -e "\x1B[32m[+] Updating known_hosts for {{.DEST}}\x1B[0m"
         ssh-keygen -R "{{.DEST}}" -f ~/.ssh/known_hosts 2>/dev/null || true
@@ -336,12 +344,12 @@ tasks:
         echo -e "\x1B[32m[+] Syncing nixos config to {{.DEST}}\x1B[0m"
         rsync -av --mkpath --filter=':- .gitignore' \
           -e "ssh -oport={{.SSH_PORT}} -l {{.TARGET_USER}} -oUpdateHostKeys=no" \
-          "$git_root"/../nixos "{{.TARGET_USER}}@{{.DEST}}:src/"
+          "$git_root/" "{{.TARGET_USER}}@{{.DEST}}:src/nixos/"
 
         echo -e "\x1B[32m[+] Syncing nix-secrets to {{.DEST}}\x1B[0m"
         rsync -av --mkpath --filter=':- .gitignore' \
           -e "ssh -oport={{.SSH_PORT}} -l {{.TARGET_USER}} -oUpdateHostKeys=no" \
-          "$git_root"/../nix-secrets "{{.TARGET_USER}}@{{.DEST}}:src/"
+          "$secrets_dir/" "{{.TARGET_USER}}@{{.DEST}}:src/nix-secrets/"
 
   rebuild:
     desc: Build on the target, then activate it (switch) after asserting its hostname and closure identity
@@ -351,8 +359,9 @@ tasks:
       SSH_PORT: '{{.SSH_PORT | default "22"}}'
       TARGET_USER: '{{.TARGET_USER | default "ipreston"}}'
       # When true, the on-target build resolves nix-secrets from the
-      # synced ../nix-secrets/ checkout. Set false to resolve via
-      # flake.lock (no synced secrets needed on the target).
+      # synced nix-secrets checkout (scripts/secrets-dir.sh resolves the
+      # source; bootstrap:sync places it at ~/src/nix-secrets). Set false
+      # to resolve via flake.lock (no synced secrets needed on the target).
       LOCAL_SECRETS: '{{.LOCAL_SECRETS | default "true"}}'
       SKIP_PREFLIGHT: '{{if kindIs "invalid" .SKIP_PREFLIGHT}}false{{else}}{{.SKIP_PREFLIGHT}}{{end}}'
     # User-supplied values are rendered with shellQuote into explicit helper
