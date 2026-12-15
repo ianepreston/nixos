@@ -121,8 +121,10 @@ first pilot.
 
 An inbox entry marks the end of a child turn, not the outcome of its work.
 Summaries can arrive truncated or as a single progress sentence while the full
-report sits in the child's history; a child can also yield with a build or
-monitor still running, then finish a later turn without another notice.
+report sits in the child's history; a child can also yield with work still
+running (a monitor, or a covered command from an interrupted or noncompliant
+run, which the factory skill's **Build claim** forbids), then finish a later
+turn without another notice.
 
 Check for the FACTORY-REPORT block first, as the factory skill's
 **Collecting the report** describes: run `factory_report.py` on the inbox
@@ -167,20 +169,23 @@ the child's status alone: `idle` without a final report is still unresolved.
 This uses the existing resume path and completion notifications. Do not add a
 polling loop, timer or scheduled task to watch the child.
 
-Example: the inbox entry reads "Started `task check`; monitor running, will
-report when it exits." History shows the check still running and no PR. Record
-`children[implement-123]: {session: conv_…, state: running, pending: "task
-check monitor", result_at: "child history final message", resume: "next
-completion notice or resume; re-read history"}`, keep `worker:implement-123`,
-and continue independent work. When a later notice or resume shows the
-complete diff/check report or published head SHA and PR URL, record it. Release
-`worker:implement-123` only once the child is no longer running and its report
-and history show the monitor exited with nothing else it launched still
-active; otherwise keep the claim and record what remains.
+Example (recovery): a child's turn was interrupted during its granted
+`timeout 3600 task check`, and the inbox entry reads "Turn interrupted;
+`task check` still running, log at `<path>`." History shows the check still
+running and no PR. Record `children[implement-123]: {session: conv_…, state:
+running, pending: "task check", result_at: "<path> and child history final
+message", resume: "next completion notice or resume; re-read history"}`, keep
+`worker:implement-123` and `build`, and continue independent work that needs
+neither. When a later notice or resume shows the complete diff/check report
+or published head SHA and PR URL, record it. Release `build` once the check
+has exited, and `worker:implement-123` only once the child is no longer
+running and its report and history show nothing it launched still active;
+otherwise keep the claims and record what remains.
 
 The packet's required output (see the factory skill) ends every child turn
 with the FACTORY-REPORT block; its `still-running` field says what is still
-running and where its result can be read.
+running and where its result can be read. For a covered command that is the
+recovery case above, not a permitted handoff.
 
 Forward a genuine question to the human with the issue and resume condition.
 Do not answer a child's protected-action approval on the user's behalf.
@@ -208,8 +213,11 @@ If the remaining step is only commit/push/PR, the supervisor runs
 factory skill describes. A supervisor without a shell reports the outstanding
 steps and the exact script command for the human instead.
 
-**Runner notes: activation denials.** A worker's own permission layer can
-refuse a command the user's grant covers. The Claude Code auto-mode
+**Runner notes: activation denials.** A validator runs `task validate:<host>`
+as its packet's **Expensive steps** command, under the `build` and
+`validation` claims the supervisor holds (the factory skill's **Build
+claim**). A worker's own permission layer can refuse a command the user's
+grant covers. The Claude Code auto-mode
 classifier can deny `task --exit-code validate:hpp-1 -- --switch …` as a
 remote shell write or a production deploy; the batch grant does not change
 its verdict, and rewording the command or switching transport to get past it
