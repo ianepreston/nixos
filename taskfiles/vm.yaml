@@ -22,7 +22,7 @@
 #
 # Override input resolution:
 #
-#   LOCAL_SECRETS=true   (default) — pre-build with ../nix-secrets
+#   LOCAL_SECRETS=true   (default) — pre-build with the scripts/secrets-dir.sh checkout
 #   LOCAL_SECRETS=false           — resolve nix-secrets from flake.lock
 #
 # Force rebuild of latest.iso (only needed when the installer profile
@@ -165,9 +165,9 @@ tasks:
         esac
       # bootstrap:install — not :reinstall — by design. With
       # LOCAL_SECRETS=true the install pre-builds the toplevel locally
-      # with any uncommitted ../nix-secrets/ edits already folded in, so
-      # the post-install sync+rebuild that bootstrap:reinstall would run
-      # is redundant and a full server-apps rebuild can exhaust the VM's
+      # with uncommitted edits from the checkout scripts/secrets-dir.sh
+      # resolves. The post-install sync+rebuild in bootstrap:reinstall is
+      # redundant and a full server-apps rebuild can exhaust the VM's
       # memory. To iterate on the installed system, run `task bootstrap:sync` +
       # `task bootstrap:rebuild` manually with whatever flags suit.
       - task: :bootstrap:install

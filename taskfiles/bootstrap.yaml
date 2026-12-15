@@ -9,6 +9,8 @@ set: [pipefail]
 shopt: [globstar]
 vars:
   SECRETS_DIR:
+    # Match taskfiles/secrets.yaml's command string so Task's dynamic-var
+    # cache shares one run.
     sh: bash {{.ROOT_DIR | shellQuote}}/scripts/secrets-dir.sh {{.ROOT_DIR | shellQuote}}
 tasks:
   new:
@@ -47,7 +49,7 @@ tasks:
       IMPERMANENT: '{{.IMPERMANENT | default "false"}}'
       SSH_HOST_KEY_FILE: '{{.SSH_HOST_KEY_FILE | default ""}}'
       # When true, every step that resolves the nix-secrets input uses
-      # nix-secrets checkout scripts/secrets-dir.sh resolves instead of the
+      # the nix-secrets checkout scripts/secrets-dir.sh resolves instead of the
       # flake-locked git URL. Set to false to force flake.lock resolution.
       LOCAL_SECRETS: '{{.LOCAL_SECRETS | default "true"}}'
       # Skip the post-install "press enter once it's up" prompt and
@@ -166,7 +168,9 @@ tasks:
         # uncommitted edits land in the installed closure: nixos-anywhere
         # itself has no --override-input passthrough.
         if [ "{{.LOCAL_SECRETS}}" = "true" ]; then
-          secrets_dir=$(realpath {{.SECRETS_DIR | shellQuote}})
+          secrets_dir={{.SECRETS_DIR | shellQuote}}
+          [ -d "$secrets_dir" ] || { echo "nix-secrets checkout not found: $secrets_dir" >&2; exit 1; }
+          secrets_dir=$(realpath "$secrets_dir")
           echo -e "\x1B[32m[+] Pre-building toplevel + diskoScript with local nix-secrets override\x1B[0m"
           toplevel=$(nix build --no-link --print-out-paths \
             .#nixosConfigurations.{{.HOST}}.config.system.build.toplevel \
@@ -311,7 +315,7 @@ tasks:
           echo -e "\x1B[32m[+] Host machine key — add to GitHub as a nix-secrets deploy key:\x1B[0m"
           cat "$temp/id_ed25519.pub"
           echo -e "\x1B[33m[~] To recover this public key later, either:\x1B[0m"
-          printf '      cd %q && sops -d --extract '\''["ssh"]["ed25519"]'\'' sops/%s.yaml | ssh-keygen -y -f /dev/stdin\n' "$secrets_dir" "$host"
+          echo "      cd ${secrets_dir@Q} && sops -d --extract '[\"ssh\"][\"ed25519\"]' sops/${host}.yaml | ssh-keygen -y -f /dev/stdin"
           echo "      ssh ipreston@${host} 'sudo ssh-keygen -y -f /run/secrets/ssh/ed25519'"
         fi
 

@@ -2190,6 +2190,47 @@ class TaskRouting(Harness):
         self.assertIn(f"secrets_dir={shlex.quote(str(secrets))}", r.stderr)
         self.assertEqual(self.lines(), [])
 
+    def test_bootstrap_recovery_hint_runs_in_tasks_shell(self):
+        hint = next(
+            line.strip()
+            for line in (self.repo / "taskfiles" / "bootstrap.yaml")
+            .read_text()
+            .splitlines()
+            if "sops -d --extract" in line
+        )
+        secrets = self.tmp / "secrets $HOME 'q\""
+        scratch = self.tmp / "hint-task"
+        scratch.mkdir()
+        taskfile = scratch / "Taskfile.yaml"
+        taskfile.write_text(
+            "version: '3'\ntasks:\n  hint:\n    cmds:\n      - |\n"
+            "        set -euo pipefail\n"
+            f"        secrets_dir={shlex.quote(str(secrets))}\n"
+            "        host=x\n"
+            f"        {hint}\n"
+            "        echo hint-complete\n"
+        )
+        r = self.task("--taskfile", str(taskfile), "hint")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rendered, complete = r.stdout.splitlines()
+        change_dir, command = rendered.strip().split(" && ", 1)
+        self.assertTrue(change_dir.startswith("cd "), change_dir)
+        self.assertEqual(
+            command,
+            'sops -d --extract \'["ssh"]["ed25519"]\' sops/x.yaml | '
+            "ssh-keygen -y -f /dev/stdin",
+        )
+        self.assertEqual(complete, "hint-complete")
+        with taskfile.open("a") as f:
+            f.write(
+                "  roundtrip:\n    cmds:\n      - |\n"
+                f"        printf '%s' {change_dir.removeprefix('cd ')}\n"
+            )
+        decoded = self.task("--taskfile", str(taskfile), "roundtrip")
+        self.assertEqual(decoded.returncode, 0, decoded.stderr)
+        self.assertEqual(decoded.stdout, str(secrets))
+        self.assertEqual(self.lines(), [])
+
     def test_rebuild_activates_this_host_through_the_helper(self):
         r = self.task("rebuild")
         self.assertEqual(r.returncode, 0, r.stderr)
