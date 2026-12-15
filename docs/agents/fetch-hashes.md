@@ -8,6 +8,11 @@ rules an agent must follow:
   build; nix finds the old path in a warm store and silently builds the old
   source. After editing any `version`/`tag`/`rev` pin, run `task hashes` (or
   `task hashes -- --check` to only report).
+- **Use literal `fetchFromGitHub` owner, repo and rev/tag strings.** The
+  scanner cannot evaluate Nix interpolation without a flake attribute path.
+  Interpolated values and prefetch/hash-conversion failures produce per-block
+  errors; scanning continues and both modes exit nonzero if any block failed
+  verification. `--check` also exits nonzero for stale hashes.
 - **A new hash only a build can reveal** (`cargoHash`, `npmDepsHash`, vendored
   trees, coding-sandbox bundle sources) needs a `# regen-hash: <flake attr>`
   comment on the line directly above the `hash`, naming an attribute the

@@ -35,7 +35,10 @@
 # 1. `fetchFromGitHub` blocks, found structurally — no marker needed. The
 #    hash is the NAR hash of the unpacked `archive/<ref>.tar.gz`, which
 #    `nix-prefetch-url --unpack` reproduces exactly, so these cost one
-#    tarball download and no build.
+#    tarball download and no build. Owner, repo and ref must be literal:
+#    Nix interpolation has no attribute path here to evaluate. Non-literal
+#    values and failed prefetches/conversions are reported per block; the
+#    scan continues and exits nonzero if any block failed verification.
 #
 # 2. A `# regen-hash: <flake attr>` marker on the line directly above a
 #    `hash = "sha256-…";`, for hashes that are only knowable by building —
@@ -99,6 +102,7 @@ fi
 read -r -a nix_args <<<"${REGEN_NIX_ARGS:-}"
 
 stale=0
+failures=0
 
 # Mechanism 2 edits a file before building it. Whatever happens next —
 # a failed build, a Ctrl-C halfway through one — the original has to come
@@ -150,8 +154,8 @@ report() {
 
 # --- mechanism 1: fetchFromGitHub ------------------------------------------
 #
-# Emits one tab-separated record per block: hash line number, owner, repo,
-# ref, recorded hash, and any attribute that would make the plain archive
+# Emits one tab-separated record per block: hash and ref line numbers, owner,
+# repo, ref, recorded hash, and any attribute that would make the plain archive
 # tarball the wrong thing to hash.
 parse_github_blocks() {
   awk '
@@ -160,32 +164,32 @@ parse_github_blocks() {
       return ""
     }
     /fetchFromGitHub[ \t]*\{/ {
-      inblock = 1; owner = ""; repo = ""; ref = ""; hash = ""; hashline = 0; caveats = ""
+      inblock = 1; owner = ""; repo = ""; ref = ""; refline = 0; hash = ""; hashline = 0; caveats = ""
       next
     }
     inblock && /^[ \t]*owner[ \t]*=/ { owner = qval($0) }
     inblock && /^[ \t]*repo[ \t]*=/ { repo = qval($0) }
-    inblock && /^[ \t]*(rev|tag)[ \t]*=/ { ref = qval($0) }
+    inblock && /^[ \t]*(rev|tag)[ \t]*=/ { ref = qval($0); refline = FNR }
     inblock && /^[ \t]*hash[ \t]*=/ { hash = qval($0); hashline = FNR }
     inblock && /^[ \t]*(fetchSubmodules|leaveDotGit|deepClone|sparseCheckout|forceFetchGit)[ \t]*=/ {
       caveats = caveats " " $1
     }
     inblock && /^[ \t]*\}/ {
-      printf "%d\t%s\t%s\t%s\t%s\t%s\n", hashline, owner, repo, ref, hash, caveats
+      printf "%d\t%d\t%s\t%s\t%s\t%s\t%s\n", hashline, refline, owner, repo, ref, hash, caveats
       inblock = 0
     }
   ' "$1"
 }
 
 regen_github_src() {
-  local file=$1 blocks lineno owner repo ref old caveats url base32 new
+  local file=$1 blocks lineno refline owner repo ref old caveats url base32 new
 
   # Captured rather than read from `< <(...)`: set -e never sees a process
   # substitution's exit status, so a failed parse would look like no blocks.
   blocks=$(parse_github_blocks "$file")
   [[ -n $blocks ]] || return 0
 
-  while IFS=$'\t' read -r lineno owner repo ref old caveats; do
+  while IFS=$'\t' read -r lineno refline owner repo ref old caveats; do
     if [[ -n $caveats ]]; then
       note "SKIP   $file: $owner/$repo pins${caveats}, which the archive tarball doesn't reproduce"
       continue
@@ -194,10 +198,23 @@ regen_github_src() {
       note "SKIP   $file: incomplete fetchFromGitHub block near line ${lineno:-?}"
       continue
     fi
+    if [[ $owner == *"\${"* || $repo == *"\${"* || $ref == *"\${"* ]]; then
+      note "ERROR  $file:$refline  $owner/$repo@$ref: Nix interpolation cannot be prefetched; owner, repo and rev/tag must be literal"
+      failures=$((failures + 1))
+      continue
+    fi
 
     url="https://github.com/$owner/$repo/archive/$ref.tar.gz"
-    base32=$(nix-prefetch-url --unpack --type sha256 "$url")
-    new=$(nix hash convert --hash-algo sha256 --to sri "$base32")
+    if ! base32=$(nix-prefetch-url --unpack --type sha256 "$url"); then
+      note "ERROR  $file:$refline  $owner/$repo@$ref: nix-prefetch-url failed"
+      failures=$((failures + 1))
+      continue
+    fi
+    if ! new=$(nix hash convert --hash-algo sha256 --to sri "$base32"); then
+      note "ERROR  $file:$lineno  $owner/$repo@$ref: nix hash convert failed"
+      failures=$((failures + 1))
+      continue
+    fi
 
     [[ $new == "$old" ]] && continue
     report "$file" "$lineno" "$owner/$repo@$ref" "$old" "$new"
@@ -251,6 +268,10 @@ for file in "${files[@]}"; do
   regen_marked_hash "$file"
 done
 
+if [[ $failures -gt 0 ]]; then
+  note "regen-fetch-hashes: $failures fetchFromGitHub block(s) failed verification"
+  exit 1
+fi
 if $check_only && [[ $stale -eq 1 ]]; then
   exit 1
 fi
