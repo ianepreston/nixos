@@ -73,9 +73,10 @@ decide. This section applies once per fresh batch; for a resume use
    claims step 1 proved dead.
 3. Gather context yourself: `origin/main`, open PRs with head SHAs, the
    `reconcile` report (PR state, head changes, worktrees), tasks waiting on a
-   human force-push (a local branch rebased after its PR head was published),
-   open issues **with comments**, local worktrees and stale branches. Report
-   stale branches and worktrees; never delete them unasked.
+   lease push (a local head that rewrote its published PR head; list them in
+   the **Lease-push digest**), open issues **with comments**, local worktrees
+   and stale branches. Report stale branches and worktrees; never delete them
+   unasked.
 4. Intake, once, for only what was not supplied: batch size (default 3
    issues), child cap (default 2) and whether the user grants deployments and
    non-destructive validation on `hpp-1` for this batch. Without that grant
@@ -229,9 +230,11 @@ packet and then the returned session/task handle. The packet contains:
   with `scripts/finish_child.py`. Record this policy in `plan` at batch start.
   The plan may explicitly permit commit/push/PR actions where the runner is
   known to allow them. An unknown runner uses the default; do not ask for an
-  action the runner is known to deny. Review, explore and validate packets are
-  read-only for the repository and allow no commit, push or PR attempts on any
-  runner. Every implementer packet also states the fallback: if commit, push
+  action the runner is known to deny. Implementer and supervisor work follows
+  **Sync with main** (**Review and validate**): no amend, squash, rebase or
+  reset of a commit once it is pushed; add commits instead. Review, explore
+  and validate packets are read-only for the repository and allow no commit,
+  push or PR attempts on any runner. Every implementer packet also states the fallback: if commit, push
   or PR creation is denied, **stop with the edits intact** (do not retry, work
   around the classifier or switch transport) and report the exact denied
   command, the worktree path, and `task check` results.
@@ -347,16 +350,33 @@ and performs only the outstanding steps (commit, fast-forward push, PR on
 github.com as the verified `ianepreston` `gh` account), so a rerun is safe.
 Before any of them it refuses a path outside `--allow` in any commit since
 base or the index/worktree, an unmerged index, an in-progress
-merge/rebase/cherry-pick, a merge commit, a protected or default branch,
+merge/rebase/cherry-pick, a merge commit other than a merge of freshly
+fetched `origin/main` into the branch, a protected or default branch,
 anything but one push URL equal to the fetch URL on github.com/`--repo`, a
-diverged remote, or a closed or mismatched existing PR. It prints the head
-SHA, the commits since base (SHA and subject; a branch rebased onto newer main
-shows extra upstream commits there), the PR URL and which steps it did or
-skipped (record those in `pr.note`), after verifying a clean tree and that the
-remote branch and PR heads equal the local head. Use the script, not a
-hand-run sequence. This adds no authority: it never merges, force-pushes or
-pushes a protected branch. If it refuses or its action is denied, stop and
-report it.
+diverged remote, a closed or mismatched existing PR, or a first publication
+(no remote branch yet) that does not contain `origin/main`'s tip, for which it
+prints the `git rebase` command to run before rerunning. It prints the head
+SHA, `origin/main`'s SHA, the branch's own commits since base (SHA and
+subject; commits already on `origin/main` are excluded), the PR URL and which
+steps it did or skipped (record those in `pr.note`), after verifying a clean
+tree and that the remote branch and PR heads equal the local head. Use the
+script, not a hand-run sequence. This adds no authority: it never merges a
+PR, force-pushes or pushes a protected branch. If it refuses or its action is
+denied, stop and report it.
+
+**Lease-push digest.** A published head that must be replaced (a branch
+rewritten despite **Sync with main**, with no `lease_push_grant` covering it)
+moves its task to `awaiting_manual`. Collect every such task into one
+checklist per status or handoff rather than one request each:
+
+| Issue | Worktree | Branch | Command | Expected `headRefOid` |
+| --- | --- | --- | --- | --- |
+| #`<n>` | `<worktree>` | `<branch>` | `git -C <worktree> push --force-with-lease=<branch>:<published-sha> origin HEAD:refs/heads/<branch>` | `<local head SHA>` |
+
+`<published-sha>` is the PR head the factory last verified; the lease fails if
+the remote moved since. Start no new live validation in the batch until every
+row's `gh pr view <n> --json headRefOid` equals its expected SHA; then resume
+those tasks, whose evidence reopens like any other edit (**Ready to merge**).
 
 **Reviewer model failure.** A reviewer dispatch that fails with a budget
 (`403 BUDGET_EXCEEDED`) or permission error on its model is a task failure:
@@ -377,12 +397,28 @@ operator; no automatic retry, rollback, kill or recovery command.
 
 ## Review and validate
 
-First sync: fetch and rebase onto the latest `origin/main` before the final
-review, final checks and any live run. If the PR head must change, do not force-push: give
-the human the exact `git push --force-with-lease origin <branch>` command
-from the worktree and wait; the published PR head must equal the local head
-(`gh pr view --json headRefOid`) before final review or live validation, and
-is verified again afterwards.
+**Sync with main.** Before the final review, final checks and any live run,
+the branch must contain freshly fetched `origin/main`, without rewriting
+anything already pushed:
+
+- **Not yet published:** rebase onto `origin/main` (`finish_child.py` refuses
+  a first push that does not contain it and prints the command). Fix commit
+  messages and trailers now too.
+- **Published:** run `git fetch origin main && git merge --no-edit
+  origin/main` in the worktree and publish with `finish_child.py`, a
+  fast-forward push; it path-checks a conflict resolution like any commit.
+  Never amend, squash, rebase or reset a pushed commit. The human's squash
+  merge sets the final commit message, so wording or trailer fixes go in the
+  handoff instead.
+- **With a grant:** only when `plan` records the user's `lease_push_grant`
+  ([coordination contract](references/coordination.md)) may the supervisor
+  rebase a published branch within its scope, and only a non-default task
+  branch it created for this batch. It runs the **Lease-push digest** command
+  itself and verifies the PR head as below.
+
+Any other replaced head goes to the **Lease-push digest**. The published PR
+head must equal the local head (`gh pr view --json headRefOid`) before final
+review or live validation, and is verified again afterwards.
 
 1. Inspect the implementer's result and exact PR head. Independently review a
    fixed base/head diff against the acceptance packet, ideally with a different
@@ -443,8 +479,9 @@ is verified again afterwards.
 7. Record source SHA, effective inputs, commands, outcomes, deployed closure
    and generation, plus manual results; `task validate:<host>`'s evidence
    record carries all but the manual results. No secret contents belong in state or
-   public evidence. An edit or rebase invalidates affected
-   review/check/live evidence; rerun the affected stages against the final PR head.
+   public evidence. An edit (a merge of `origin/main` included) or rebase
+   invalidates affected review/check/live evidence; rerun the affected stages
+   against the final PR head.
 
 ## Handoff and stop
 
@@ -542,7 +579,8 @@ and state without publishing file contents or sensitive paths, and let the
 user decide. Never automatically stage, commit, delete or relocate unknown
 work for cleanup.
 
-Report each PR with: head SHA; rebased onto current `origin/main` (yes/no);
+Report each PR with: head SHA; contains current `origin/main` (yes/no, and
+whether by rebase before publication or a later merge);
 readiness (`ready_to_merge` with `pr.readiness`, or PR with pending work and
 the unmet **Ready to merge** conditions); CI status with the run URL for the
 head; the generated-files check (generators run, `git status --porcelain`

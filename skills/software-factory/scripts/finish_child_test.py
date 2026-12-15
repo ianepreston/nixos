@@ -221,6 +221,16 @@ class FinishChildTests(unittest.TestCase):
         self.assertEqual(process.returncode == 0, ok, process.stderr + process.stdout)
         return json.loads(process.stdout) if ok else process.stderr
 
+    def advance_main(self):
+        """Land an upstream commit outside --allow on origin/main."""
+        self.wgit("checkout", "--quiet", "main")
+        self.write("other.nix", "{ upstream = true; }\n")
+        self.commit("upstream change")
+        self.wgit("push", "--quiet", "origin", "main")
+        upstream = self.head()
+        self.wgit("checkout", "--quiet", BRANCH)
+        return upstream
+
     def assert_untouched(self):
         self.assertEqual(self.head(), self.base)
         self.assertIsNone(self.remote())
@@ -517,6 +527,73 @@ class FinishChildTests(unittest.TestCase):
         self.write("skills/a.md", "two\n")
         self.assertIn("not an ancestor", self.run_cli(ok=False))
         self.assertEqual(self.remote(), pushed)
+
+    # Rebase only before first publication; merge main afterwards.
+
+    def test_first_publication_from_stale_base_refused_with_rebase_command(self):
+        upstream = self.advance_main()
+        self.write("skills/a.md", "changed\n")
+        error = self.run_cli(ok=False)
+        command = f"git -C '{self.wt.resolve()}' rebase --autostash origin/main"
+        self.assertIn(upstream, error)
+        self.assertIn(command, error)
+        self.assert_untouched()
+
+        self.wgit("rebase", "--quiet", "--autostash", "origin/main")
+        result = self.run_cli()
+        self.assertEqual(result["done"], ["commit", "push", "pr"])
+        self.assertEqual(result["pr_base_head"], upstream)
+        self.assertEqual(self.head("HEAD~1"), upstream)
+        # The upstream commit touches a path outside --allow but is on main.
+        self.assertEqual(result["commits_since_base"], 1)
+        self.assertEqual(result["commits"][0]["subject"], "docs: example change")
+
+    def test_published_branch_is_not_asked_to_rebase(self):
+        self.write("skills/a.md", "one\n")
+        first = self.run_cli()
+        self.advance_main()
+        self.write("skills/a.md", "two\n")
+        result = self.run_cli()
+        self.assertEqual(result["done"], ["commit", "push"])
+        self.assertEqual(self.head("HEAD~1"), first["head"])
+        self.assertEqual(self.remote(), self.head())
+
+    def test_merge_of_main_after_publication_is_fast_forward_pushed(self):
+        self.write("skills/a.md", "changed\n")
+        first = self.run_cli()
+        upstream = self.advance_main()
+        self.wgit("merge", "--quiet", "--no-edit", upstream)
+        result = self.run_cli()
+        self.assertEqual(result["done"], ["push"])
+        self.assertEqual(self.remote(), self.head())
+        self.assertEqual(self.head("HEAD^1"), first["head"])
+        self.assertEqual(self.head("HEAD^2"), upstream)
+        self.assertEqual(
+            [commit["sha"] for commit in result["commits"]],
+            [first["head"], self.head()],
+        )
+
+    def test_merge_resolution_outside_allow_refused(self):
+        self.write("skills/a.md", "changed\n")
+        first = self.run_cli()
+        upstream = self.advance_main()
+        self.wgit("merge", "--quiet", "--no-commit", upstream)
+        self.write("other.nix", "{ hidden = true; }\n")
+        self.commit("merge main")
+        self.assertEqual(self.head("HEAD^2"), upstream)
+        self.assertIn("other.nix", self.run_cli(ok=False))
+        self.assertEqual(self.remote(), first["head"])
+
+    def test_merge_reverting_upstream_path_refused(self):
+        self.write("skills/a.md", "changed\n")
+        first = self.run_cli()
+        upstream = self.advance_main()
+        self.wgit("merge", "--quiet", "--no-commit", upstream)
+        # Keep the branch side: the merge silently undoes main's other.nix.
+        self.wgit("checkout", "HEAD", "--", "other.nix")
+        self.commit("merge main")
+        self.assertIn("other.nix", self.run_cli(ok=False))
+        self.assertEqual(self.remote(), first["head"])
 
     # Finding 4: fixed account and github.com host.
 

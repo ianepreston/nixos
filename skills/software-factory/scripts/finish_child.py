@@ -7,15 +7,24 @@ commit (only when the worktree has changes), push the task branch
 verifies a clean tree and that the remote branch and PR heads equal the local
 head, and prints a JSON summary of what it did and skipped.
 
-Base: only ancestry is checked (base is an ancestor, merge-base == base). A
-branch rebased onto newer main still passes if the extra upstream commits
-touch only allowed paths; the supervisor detects that from the printed
-`commits` list and `commits_since_base`, which then include upstream commits.
+Base: HEAD must descend from base. The branch's own history is base..HEAD
+minus everything on freshly fetched --remote/--pr-base: commits already on
+main are not child-authored, so they are neither path-checked nor listed in
+`commits`. A merge commit is allowed only when every parent after the first
+is on that main (a merge of main into the branch); its diff against each of
+those parents (everything the branch then differs from main by, including a
+hand-made resolution or a reverted upstream change) is path-checked like a
+commit.
+
+First publication (no remote branch yet) also requires the branch to contain
+main's tip, and otherwise refuses with the rebase command. A published branch
+is never asked to rebase: rewriting it would need a lease push, which this
+script never does; merge main into it instead.
 
 Trust boundaries: CLI arguments come from the supervisor (trusted). The
 worktree contents and paths touched by the child's commits are child-authored
 and checked; git/gh output is trusted as reported. Every refusal check runs
-before the first mutation.
+before the first commit, push or PR.
 
 Sinks (the only mutations):
   1. `git add` / `git commit` in the worktree: only paths matching --allow.
@@ -23,6 +32,8 @@ Sinks (the only mutations):
      fast-forward only, no tags, to the single push URL, which must equal the
      fetch URL and be github.com/--repo exactly.
   3. `gh pr create` on github.com as the fixed ACCOUNT: base --pr-base.
+Local-only update: `git fetch` of --pr-base into its remote-tracking ref,
+after the remote URL checks pass.
 Read-only probes: git status/log/diff/ls-remote, `gh auth status`,
 `gh pr list`, `gh pr view`, `gh api .../branches/<branch>`.
 """
@@ -31,6 +42,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -147,6 +159,11 @@ def check_remote(worktree, remote, repo, branch):
         raise Refusal(f"refusing protected/default branch {branch}")
 
 
+def is_ancestor(worktree, commit, descendant):
+    probe = ("merge-base", "--is-ancestor", commit, descendant)
+    return git(worktree, *probe, check=False).returncode == 0
+
+
 def check_worktree(args):
     worktree = Path(args.worktree).resolve()
     top = git(worktree, "rev-parse", "--show-toplevel").stdout.strip()
@@ -163,6 +180,17 @@ def check_worktree(args):
         found = branch.stdout.strip() or "detached HEAD"
         raise Refusal(f"checked-out branch is {found}, expected {args.branch}")
     check_remote(worktree, args.remote, args.repo, args.branch)
+    tracking = f"refs/remotes/{args.remote}/{args.pr_base}"
+    git(
+        worktree,
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        args.remote,
+        f"+refs/heads/{args.pr_base}:{tracking}",
+    )
+    main = git(worktree, "rev-parse", "--verify", f"{tracking}^{{commit}}")
+    main = main.stdout.strip()
     base = git(
         worktree, "rev-parse", "--verify", f"{args.base}^{{commit}}", check=False
     )
@@ -174,14 +202,36 @@ def check_worktree(args):
     merge_base = git(worktree, "merge-base", "HEAD", base, check=False).stdout.strip()
     if merge_base != base:
         raise Refusal(f"HEAD does not descend from base {base}")
-    merges = git(worktree, "rev-list", "--merges", f"{base}..HEAD").stdout.split()
-    if merges:
-        raise Refusal(f"merge commits since base: {', '.join(merges)}")
-    return worktree, base
+    foreign = [
+        merge
+        for merge, merged in own_merges(worktree, base, main)
+        if any(not is_ancestor(worktree, parent, main) for parent in merged)
+    ]
+    if foreign:
+        raise Refusal(
+            "merge commits since base that merge something other than "
+            f"{args.remote}/{args.pr_base}: {', '.join(foreign)}"
+        )
+    return worktree, base, main
 
 
-def changed_paths(worktree, base):
-    """Every path a commit since base touched, plus the pending (dirty) set."""
+def own_range(base, main):
+    return (f"{base}..HEAD", "--not", main)
+
+
+def own_merges(worktree, base, main):
+    """(merge, parents after the first) for each branch merge since base."""
+    listed = git(worktree, "rev-list", "--merges", *own_range(base, main))
+    for merge in listed.stdout.split():
+        yield merge, git(worktree, "rev-parse", f"{merge}^@").stdout.split()[1:]
+
+
+def changed_paths(worktree, base, main):
+    """Every path a branch commit since base touched, plus the dirty set.
+
+    `git log` shows no paths for a merge, so each merge is diffed against its
+    merged (main) parents.
+    """
     quiet = ("-c", "core.quotePath=false")
     committed = paths_z(
         git(
@@ -192,9 +242,13 @@ def changed_paths(worktree, base):
             "--name-only",
             "--format=",
             "-z",
-            f"{base}..HEAD",
+            *own_range(base, main),
         ).stdout
     )
+    for merge, merged in own_merges(worktree, base, main):
+        for parent in merged:
+            diff = ("diff", "--no-renames", "--name-only", "-z", parent, merge)
+            committed |= paths_z(git(worktree, *quiet, *diff).stdout)
     dirty = set()
     for argv in (
         ("diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD"),
@@ -264,14 +318,14 @@ def verify_pr_head(args, url, head):
 
 def finish(args):
     done, skipped = [], []
-    worktree, base = check_worktree(args)
+    worktree, base, main = check_worktree(args)
     account = active_account()
     if account != ACCOUNT:
         raise Refusal(
             f"active gh account on {HOST} is {account or 'unknown'}, expected "
             f"{ACCOUNT}; run `gh auth switch --hostname {HOST} --user {ACCOUNT}`"
         )
-    committed, dirty = changed_paths(worktree, base)
+    committed, dirty = changed_paths(worktree, base, main)
     outside = sorted(p for p in committed | dirty if not allowed(p, args.allow))
     if outside:
         raise Refusal("paths outside --allow: " + ", ".join(outside))
@@ -289,6 +343,15 @@ def finish(args):
         ).returncode
     ):
         raise Refusal(f"remote {args.branch} at {remote} is not an ancestor of HEAD")
+    # Rebasing is safe only before the first push; committing below only adds
+    # descendants, so checking HEAD now covers the commit too.
+    if remote is None and not is_ancestor(worktree, main, "HEAD"):
+        raise Refusal(
+            f"first publication of {args.branch} must contain "
+            f"{args.remote}/{args.pr_base} ({main}); rebase it, then rerun: "
+            f"git -C {shlex.quote(str(worktree))} rebase --autostash "
+            f"{args.remote}/{args.pr_base}"
+        )
     pr = existing_pr(args)
     if pr is None:
         if not (args.title and args.body_file):
@@ -359,7 +422,7 @@ def finish(args):
     if published != head or remote_head(worktree, args.remote, args.branch) != head:
         raise Refusal(f"remote head {published or 'missing'} != local head {head}")
     verify_pr_head(args, url, head)
-    log = git(worktree, "log", "--reverse", "--format=%H%x09%s", f"{base}..HEAD")
+    log = git(worktree, "log", "--reverse", "--format=%H%x09%s", *own_range(base, main))
     commits = [
         dict(zip(("sha", "subject"), line.split("\t", 1)))
         for line in log.stdout.splitlines()
@@ -367,6 +430,7 @@ def finish(args):
     return {
         "head": head,
         "base": base,
+        "pr_base_head": main,
         "commits_since_base": len(commits),
         "commits": commits,
         "pr": url,
