@@ -207,9 +207,12 @@
         # The directory persists across ephemeral jobs, and a job can write
         # any files there, not just profile generations. A symlink into the
         # store anywhere under /nix/var/nix/profiles is a GC root, and nix-gc
-        # prunes only profile generations, so a same-repo PR job can pin
-        # arbitrary store paths indefinitely. That costs disk, not trust:
-        # nothing executes from the directory (a non-root user's default
+        # prunes only profile generations. Tmpfiles ages inactive non-`ci-*`
+        # entries out after about 30 days; `ci-*` is excluded so current
+        # links, generations and locks stay under Nix's control. A
+        # `ci-*`-named stray still pins arbitrary store paths indefinitely:
+        # this is disk hygiene, not a trust boundary. That costs disk, not
+        # trust: nothing executes from the directory (a non-root user's default
         # profile lives under its home, which the ephemeral wipe clears),
         # root's nix-gc only reads its links and prunes generations, and the
         # runner stays out of `trusted-users`.
@@ -220,7 +223,10 @@
         # the unit runs with `PrivateUsers = true`, which maps only the
         # service's own user and group into its namespace, and with
         # `UMask = 0066`, which leaves what it creates unwritable by a group.
-        systemd.tmpfiles.rules = map (r: "d ${r.ciProfileDir} 0755 ${r.user} ${r.user} - -") instances;
+        systemd.tmpfiles.rules = lib.concatMap (r: [
+          "d ${r.ciProfileDir} 0755 ${r.user} ${r.user} 30d -"
+          "x ${r.ciProfileDir}/ci-*"
+        ]) instances;
 
         # Fine-grained PAT scoped to ianepreston/nixos with
         # "Administration: Read and write" (the permission GitHub
@@ -279,8 +285,9 @@
             # plants in the state directories is wiped with the job. Don't
             # preserve the state dir across the impermanence wipe either. The
             # wipe does not cover this instance's CI profile directory, where
-            # a job can leave any files; nothing executes from there (the CI
-            # closure roots note on `systemd.tmpfiles.rules`).
+            # a job can leave any files, subject to the cleanup in the CI
+            # closure roots note on `systemd.tmpfiles.rules`; nothing executes
+            # from there.
             #
             # It does NOT cost us the warm /nix/store that this runner exists
             # for (#180). Ephemeral wipes the runner's own StateDirectory
