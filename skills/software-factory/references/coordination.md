@@ -42,6 +42,11 @@ When the user authorizes `hpp-1` validation, record the named host, deployments
 and non-destructive checks, and the selected batch covered by the grant. Pass
 that same scope to each validator; a session restart or child handoff alone
 does not require renewed approval. Expanding the batch or action scope does.
+`lease_push_grant` is optional: record it only when the user grants the
+supervisor lease pushes to published task branches, as their words with the
+scope (for example `"factory task branches only"`). Absent means no grant;
+never infer one. What it permits is the factory skill's **Sync with main**
+rule.
 
 `task` sets status and shallow-merges a JSON object from `--data-file` into the
 task's metadata; it does not verify the truth of a status or enforce the phase
