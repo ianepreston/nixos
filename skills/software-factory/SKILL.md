@@ -33,15 +33,43 @@ decide. This section applies once per fresh batch; for a resume use
 
 1. Run `python3 skills/software-factory/scripts/factory.py show` first, then
    `reconcile` (a dry run) to see which recorded tasks' PRs have merged or
-   closed. Settle those as **Start or resume**, step 4 describes, once you own
-   the state (after `init` or takeover). Report every other leftover claim or
-   non-terminal task (resource, issue, owner) and ask before touching it.
-   Beyond what `reconcile --apply` settles for a merged or closed PR, a fresh
-   batch never releases or adopts claims on its own, and takeover of a
-   supervisor that still holds claims needs the user's decision on them first.
+   closed, the claim it would release and the `unresolved` claims it keeps.
+   Every check below is read-only, so evaluate them all before step 2. A
+   leftover claim is **provably dead** when all of these hold:
+   1. the previous supervisor has stopped: the takeover check in **Start or
+      resume**, step 4, passes;
+   2. every PR recorded for the claim's issue is merged or closed: `reconcile`
+      proposes `merged` or `obsolete` for its task, or, for a task already
+      recorded terminal, `gh pr view` on its `pr.url` shows it;
+   3. every child recorded for that issue is confirmed stopped in the runtime
+      (in Omnigent `sys_session_get_info`: no running turn, no pending
+      prompt), and its report and history show that nothing it launched
+      (build, monitor, validator) is still running. A `build` claim also
+      needs the session that ran the build identified (a recorded child or
+      the previous supervisor) and passing the same test;
+   4. it is not a `validation` claim. A `validation` claim always needs the
+      user's or operator's confirmation (**Decisions, manual work and
+      failures**; **Review and validate**, step 6).
+
+   A check that cannot be resolved means ask: a missing or mismatched handle,
+   a child recorded only as a string (`children_unstructured`), a runtime
+   error, a session the runtime no longer finds (`session_not_found` is not
+   evidence that it stopped), an open PR, no PR or an ambiguous one (the
+   task's `reason` or `error` in the report), or a claim with no task.
+   If every leftover claim is provably dead or is one `reconcile` releases
+   itself, do not ask: take over (step 2), run `reconcile --apply`, `release`
+   each remaining worker and build claim, then the issue claim, and report
+   each release with its resource, issue, previous owner, PR number and
+   state, and each child's session ID and observed runtime status. Report any
+   other non-terminal task and ask before adopting it. Otherwise report
+   every leftover claim and non-terminal task (resource, issue, owner, the
+   check that failed) and ask before taking over or touching any. Beyond
+   this rule a fresh batch never releases or adopts claims or non-terminal
+   tasks on its own.
 2. To take over a previous supervisor, follow the takeover check in
    **Start or resume**, step 4, deriving the owner and runtime status rather
-   than asking.
+   than asking. Takeover preserves every claim; after it, release only the
+   claims step 1 proved dead.
 3. Gather context yourself: `origin/main`, open PRs with head SHAs, the
    `reconcile` report (PR state, head changes, worktrees), tasks waiting on a
    human force-push (a local branch rebased after its PR head was published),
@@ -99,7 +127,8 @@ decide. This section applies once per fresh batch; for a resume use
    runtime handle from `plan` `session`, valid only if `session_owner` equals
    that owner; read the session's status from the runtime (in Omnigent
    `sys_session_get_info`: no running turn, no pending prompt). A missing or
-   mismatched handle or an unresolved status blocks takeover: ask the user.
+   mismatched handle, a runtime error, a session the runtime no longer finds
+   or another unresolved status blocks takeover: ask the user.
    After `takeover`, update `session` and `session_owner`. Give the host
    preflight report (**Fresh batch**, step 6) before any live stage you resume.
    A missing or uncertain child remains counted until its termination is
@@ -113,11 +142,12 @@ decide. This section applies once per fresh batch; for a resume use
    records the status and PR facts and marks those children, but releases
    only an issue claim with no worker/build/validation claim beside it: a
    merged PR proves neither that a child stopped, that a build finished, nor
-   that the validation host is safe. Release each reported unresolved claim
-   with `release` once its child's termination, its build's end or its
-   validation's checks or operator confirmation are established, then release
-   the issue claim. A task whose PR is open, or with no PR or an ambiguous one,
-   is left as it is.
+   that the validation host is safe. Release each reported unresolved worker
+   or build claim with `release` once its child's termination or its build's
+   end is established by the evidence in **Fresh batch**, step 1, conditions
+   2 and 3, and a `validation` claim only once the user or operator confirms;
+   then release the issue claim. Ask when that evidence cannot be resolved.
+   A task whose PR is open, or with no PR or an ambiguous one, is left as it is.
 5. Discover the actual delegation tools. In Omnigent, read
    [the Omnigent adapter](references/omnigent.md). Other harnesses may use their
    native child tools with the same packets, limits and result contract. If

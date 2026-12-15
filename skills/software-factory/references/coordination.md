@@ -72,10 +72,12 @@ it sets `merged` or `obsolete`; merges `number`, `url`, `state`,
 `stopped-unverified`, keeping `state_before_reconcile`. It never releases a
 worker, build or validation claim: those are listed as `unresolved`, and the
 issue claim stays while any remain; one with no dependent claim is released
-under the same rule as `release`. The supervisor releases each unresolved claim
-with `release` after the same confirmation any release needs (child
-termination, the build's end, the validation checks or operator
-confirmation), then the issue claim. Children recorded as plain strings are
+under the same rule as `release`. The supervisor releases each unresolved
+worker or build claim with `release` once runtime evidence confirms the child's
+termination or the build's end, and a `validation` claim only after the user's
+or operator's confirmation, then the issue claim; the factory skill's
+**Fresh batch** step 1 lists that evidence and when to ask instead. Children
+recorded as plain strings are
 listed as `children_unstructured` and left alone. It never touches an open
 PR's task or removes a worktree.
 
