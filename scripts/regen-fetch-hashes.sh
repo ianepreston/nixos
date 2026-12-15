@@ -14,8 +14,8 @@
 # Extra flags for the `nix build` in mechanism 2 below come from the
 # REGEN_NIX_ARGS environment variable (whitespace-split). `task hashes` clears
 # it unless `LOCAL_SECRETS=true`, which sets
-# `--override-input nix-secrets path:../nix-secrets`; run directly, whatever
-# the caller exports is used.
+# an absolute nix-secrets override using scripts/secrets-dir.sh; run directly,
+# whatever the caller exports is used.
 #
 # ## Why this is needed
 #

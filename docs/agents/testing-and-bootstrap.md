@@ -214,19 +214,26 @@ To add a VM-compatible flake host, add it to the `case` allow-list in
 ## `LOCAL_SECRETS`
 
 `task bootstrap:{install,reinstall,new,rebuild}` and `task vm:install` take
-`LOCAL_SECRETS=true|false` (default `true`). True builds with
-`--override-input nix-secrets path:../nix-secrets`, picking up uncommitted
-edits in the sibling checkout; false uses `flake.lock`. Use false only to test
-against published secrets. These tasks, `vm:sops-authorize` and `vm:sops-revoke` use
-`../nix-secrets` beside the checkout they run from (bootstrap also rsyncs it to
-the target), not `SECRETS_DIR`, so run them from the primary checkout with an
-up-to-date sibling.
+`LOCAL_SECRETS=true|false` (default `true`). True builds with the local
+nix-secrets checkout, picking up uncommitted edits; false uses `flake.lock`.
+Use false only to test against published secrets. Local bootstrap pre-builds,
+`bootstrap:secrets`, `bootstrap:sync` and `LOCAL_SECRETS=true task hashes` use
+the nix-secrets checkout `scripts/secrets-dir.sh` resolves, including from a
+linked worktree (see [checkout selection](secrets.md#which-checkout)).
+`bootstrap:sync` copies the current NixOS checkout to `~/src/nixos/` and that
+secrets checkout to `~/src/nix-secrets/` on the target; `bootstrap:rebuild`
+uses this target layout.
+
+`vm:sops-authorize` and `vm:sops-revoke` use `../nix-secrets` beside the
+checkout they run from, not `SECRETS_DIR`, so run those tasks from the primary
+checkout with an up-to-date sibling. When installing the VM from another
+checkout, select that same secrets checkout through the resolver.
 
 That default exists for the cases a published pin cannot serve: first-time
 bootstrap (the new host's recipients are not published yet, and the target
 may lack credentials for the private input), disposable VM authorization, and
 recovery drills that need unpublished sops recipient changes. Fast-forward the
-sibling checkout first: a checkout behind the lock breaks every secret on the
+resolved checkout first: a checkout behind the lock breaks every secret on the
 target. After a bootstrap, push the host's keys (committed by
 `bootstrap:secrets`) and pin them with `task secrets:publish`, so routine
 rebuilds use the lock.

@@ -2128,12 +2128,12 @@ class LocalSecrets(Harness):
 class TaskRouting(Harness):
     """The real Task entry points, run end to end against the stubs."""
 
-    def task(self, *argv, **env):
+    def task(self, *argv, silent=True, **env):
         task = shutil.which("task")
         if task is None:
             self.skipTest("go-task not available")
         return subprocess.run(
-            [task, "--silent", *argv],
+            [task, *(["--silent"] if silent else []), *argv],
             check=False,
             cwd=self.repo,
             env={**self.env, **{k: str(v) for k, v in env.items()}},
@@ -2142,6 +2142,94 @@ class TaskRouting(Harness):
             stdin=subprocess.DEVNULL,
             timeout=60,
         )
+
+    def use_linked_worktree(self):
+        wt = self.tmp / "wts" / "renamed-checkout"
+        git("worktree", "add", "-q", str(wt), cwd=self.repo, env=self.base_env)
+        self.repo = wt
+
+    def test_bootstrap_dry_runs_resolve_secrets_from_a_linked_worktree(self):
+        self.use_linked_worktree()
+        secrets = self.tmp / "nix-secrets"
+        for name in ("secrets", "sync", "install"):
+            with self.subTest(task=name):
+                r = self.task(
+                    "--dry", f"bootstrap:{name}", "HOST=x", "DEST=y", silent=False
+                )
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(str(secrets), r.stderr)
+                self.assertNotIn("path:../nix-secrets", r.stderr)
+                self.assertEqual(self.lines(), [])
+                if name == "sync":
+                    self.assertIn(f"git_root={self.repo}", r.stderr)
+                    self.assertIn('"$git_root/" "ipreston@y:src/nixos/"', r.stderr)
+                    self.assertIn(
+                        '"$secrets_dir/" "ipreston@y:src/nix-secrets/"', r.stderr
+                    )
+                elif name == "install":
+                    self.assertEqual(
+                        r.stderr.count(
+                            '--override-input nix-secrets "path:$secrets_dir"'
+                        ),
+                        2,
+                    )
+
+    def test_bootstrap_dry_run_honors_an_explicit_secrets_checkout(self):
+        self.use_linked_worktree()
+        secrets = self.tmp / 'secrets $HOME "q"'
+        secrets.mkdir()
+        r = self.task(
+            "--dry",
+            "bootstrap:sync",
+            "HOST=x",
+            "DEST=y",
+            f"SECRETS_DIR={secrets}",
+            silent=False,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"secrets_dir={shlex.quote(str(secrets))}", r.stderr)
+        self.assertEqual(self.lines(), [])
+
+    def test_bootstrap_recovery_hint_runs_in_tasks_shell(self):
+        hint = next(
+            line.strip()
+            for line in (self.repo / "taskfiles" / "bootstrap.yaml")
+            .read_text()
+            .splitlines()
+            if "sops -d --extract" in line
+        )
+        secrets = self.tmp / "secrets $HOME 'q\""
+        scratch = self.tmp / "hint-task"
+        scratch.mkdir()
+        taskfile = scratch / "Taskfile.yaml"
+        taskfile.write_text(
+            "version: '3'\ntasks:\n  hint:\n    cmds:\n      - |\n"
+            "        set -euo pipefail\n"
+            f"        secrets_dir={shlex.quote(str(secrets))}\n"
+            "        host=x\n"
+            f"        {hint}\n"
+            "        echo hint-complete\n"
+        )
+        r = self.task("--taskfile", str(taskfile), "hint")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rendered, complete = r.stdout.splitlines()
+        change_dir, command = rendered.strip().split(" && ", 1)
+        self.assertTrue(change_dir.startswith("cd "), change_dir)
+        self.assertEqual(
+            command,
+            'sops -d --extract \'["ssh"]["ed25519"]\' sops/x.yaml | '
+            "ssh-keygen -y -f /dev/stdin",
+        )
+        self.assertEqual(complete, "hint-complete")
+        with taskfile.open("a") as f:
+            f.write(
+                "  roundtrip:\n    cmds:\n      - |\n"
+                f"        printf '%s' {change_dir.removeprefix('cd ')}\n"
+            )
+        decoded = self.task("--taskfile", str(taskfile), "roundtrip")
+        self.assertEqual(decoded.returncode, 0, decoded.stderr)
+        self.assertEqual(decoded.stdout, str(secrets))
+        self.assertEqual(self.lines(), [])
 
     def test_rebuild_activates_this_host_through_the_helper(self):
         r = self.task("rebuild")
@@ -2205,6 +2293,7 @@ class TaskRouting(Harness):
                     )
 
     def test_hashes_uses_the_lock_unless_local_secrets_is_true(self):
+        self.use_linked_worktree()
         regen = self.repo / "scripts" / "regen-fetch-hashes.sh"
         out = self.tmp / "regen-args"
         # one NUL-terminated record per argument, then the inherited variable
@@ -2214,7 +2303,7 @@ class TaskRouting(Harness):
         )
         regen.chmod(0o755)
         inherited = "--override-input nix-secrets path:/stale/checkout"
-        local = "--override-input nix-secrets path:../nix-secrets"
+        local = f"--override-input nix-secrets path:{self.tmp}/nix-secrets"
         for value, expected in (
             (None, ""),
             ("false", ""),
