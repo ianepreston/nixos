@@ -476,10 +476,10 @@ condition below holds at the final PR head, each recorded in the task's
    denied activation stays `awaiting_manual` until the user's reply supplies
    that record (**Denied activation**); a failed or degraded run is `blocked`.
    When the diff changes what some host deploys but the batch cannot validate
-   it (no `hpp-1` grant; no live stage planned because intake found the
-   security key or SSH master unavailable; or only hosts outside the grant are
-   affected), the task carries the *live unvalidated* qualifier with that
-   reason. A diff that
+   it (no `hpp-1` grant, or only hosts outside the grant are affected), the
+   task carries the *live unvalidated* qualifier with that reason. With the
+   grant, an unavailable security key or SSH master leaves the PR with pending
+   work until the record exists. A diff that
    changes no host's deployment (docs, skills, Mac-only tooling) meets this
    condition without validation.
 
