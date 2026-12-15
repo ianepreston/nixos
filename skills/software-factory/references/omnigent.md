@@ -98,13 +98,10 @@ technical deployment gate. Do not claim sandboxing or permission enforcement.
   and the GPT ladder's pass rate was flat. Use `system.ai.claude-fable-5-1`
   only as a verified override for a final review of high-risk code; never
   Fable 5.2, Gemini 3.8 Flash or Grok 4.7. Refresh when the Index updates.
-- **`codex` implementers append a `Co-authored-by` trailer** to every commit
-  (observed three times in batch 11, even when told not to) and `claude_code`
-  did not. For a `codex` implement packet, ask it to leave its edits
-  **uncommitted** and report the diff and checks, then commit and open the PR
-  yourself with `finish_child.py`, which refuses trailers. Check
-  `git log --format=%B base..HEAD` for the trailer on any child's commits
-  before review or publication.
+- For every harness, the default implementer packet asks for **uncommitted**
+  edits and a report of the diff and checks. The supervisor publishes with
+  `finish_child.py`. Follow the factory skill's git policy: a plan may explicitly
+  permit commit/push/PR actions where the runner is known to allow them.
 - A continuation (same title, or `session_id`) runs on the session's
   **original** model and ignores `args.model`; start a new title to change
   model or vendor, and keep the same session when a denied-action follow-up or
@@ -167,7 +164,7 @@ report when it exits." History shows the check still running and no PR. Record
 check monitor", result_at: "child history final message", resume: "next
 completion notice or resume; re-read history"}`, keep `worker:implement-123`,
 and continue independent work. When a later notice or resume shows the
-complete report with head SHA and PR URL, record it. Release
+complete diff/check report or published head SHA and PR URL, record it. Release
 `worker:implement-123` only once the child is no longer running and its report
 and history show the monitor exited with nothing else it launched still
 active; otherwise keep the claim and record what remains.
@@ -190,18 +187,17 @@ its reservation until runtime evidence confirms it has stopped. A boot
 failure removes that worker from this run's roster rather than triggering
 repeated dispatch to the same unavailable harness.
 
-**After a denied commit, push or PR.** The child's final report names the
-denied command and leaves its edits in the worktree. To have it finish or fix
-something, continue the same child with `sys_session_send(session_id=…,
-args=…)` (with `purpose`, e.g. `implement`),
+**Default handoff or denied commit, push or PR.** The child reports its diff
+and checks, plus the denied command if any, and leaves its edits in the
+worktree. To finish or fix implementation, continue the same child with
+`sys_session_send(session_id=…, args=…)` (with `purpose`, e.g. `implement`),
 under its worker claim: reuse the claim if the child still holds one (a
 claim cannot be taken twice, and a second token would use a second slot), and
 reserve a new token only if the earlier claim was released. Do not ask it to
-retry the denied action, and do not ask it to add an attribution footer.
+retry the denied action.
 If the remaining step is only commit/push/PR, the supervisor runs
 `skills/software-factory/scripts/finish_child.py` from its own shell, as the
-factory skill describes (no attribution footer, whatever the child's
-harness mandates). A supervisor without a shell reports the outstanding
+factory skill describes. A supervisor without a shell reports the outstanding
 steps and the exact script command for the human instead.
 
 **Budget errors.** A model whose budget is exhausted fails the dispatch (or

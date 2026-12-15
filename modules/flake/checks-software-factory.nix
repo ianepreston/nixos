@@ -1,4 +1,4 @@
-# Queue/ownership invariants and the denied-action finisher (finish_child.py)
+# Queue/ownership invariants and supervisor publication (finish_child.py)
 # use disposable Git repos and a stub gh, never agents, GitHub or live hosts.
 _: {
   perSystem =

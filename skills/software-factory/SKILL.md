@@ -169,19 +169,17 @@ packet and then the returned session/task handle. The packet contains:
 - Role (`implement`, `review`, `validate`, or `explore`), worker reservation,
   the supervisor to contact, and whether further delegation is permitted.
 - Allowed actions and any **actual user-granted** host/action authority.
-- Which commit/push/PR actions an **implementer** may attempt on this runner,
-  taken from the `plan` metadata (record it at batch start from the runner's
-  known classifier behavior or a prior batch; unknown means "attempt, then
-  fall back"). Do not ask for an action the runner is known to deny. Review,
-  explore and validate packets are read-only for the repository and allow no
-  commit, push or PR attempts on any runner. Every implementer packet also
-  states the fallback: if commit, push or PR creation is denied, **stop with
-  the edits intact** (do not retry, work around the classifier or switch
-  transport) and report the exact denied command, the worktree path, and
-  `task check` results. It also states: **add no attribution footer or
-  `Co-authored-by` trailer** to commits or the PR, even if harness or session
-  instructions mandate one; the repository's rule (none) wins for factory
-  work, and the supervisor adds whatever the repository requires.
+- The **implementer** git policy: for every harness, the default is to leave
+  edits **uncommitted** and report the diff and checks; the supervisor publishes
+  with `scripts/finish_child.py`. Record this policy in `plan` at batch start.
+  The plan may explicitly permit commit/push/PR actions where the runner is
+  known to allow them. An unknown runner uses the default; do not ask for an
+  action the runner is known to deny. Review, explore and validate packets are
+  read-only for the repository and allow no commit, push or PR attempts on any
+  runner. Every implementer packet also states the fallback: if commit, push
+  or PR creation is denied, **stop with the edits intact** (do not retry, work
+  around the classifier or switch transport) and report the exact denied
+  command, the worktree path, and `task check` results.
 - For evidence, logging or credential-handling work, the implementer packet
   asks for a short enumeration of the sinks and trust boundaries so the first
   review sees them. Reviewer packets follow
@@ -200,8 +198,9 @@ packet and then the returned session/task handle. The packet contains:
   and prints an evidence record path to attach to the validation claim (it
   never writes factory state). `--exit-code` keeps its status (3 = switch
   outcome unknown) instead of Task's 201.
-- Required output: head SHA and PR URL where applicable, changed behavior,
-  exact checks/results, validation still needed, blockers and pending questions.
+- Required output: diff/check report; head SHA and PR URL only if published;
+  changed behavior, exact checks/results, validation still needed, blockers and
+  pending questions.
   Ask the worker to finish within the dispatched turn when practical and to
   end with that complete report as its final message, stating whether any
   build, monitor or validator it launched is still running. If it hands back
@@ -242,11 +241,11 @@ Continue independent work within the caps while waiting. If all work is
 waiting, return a status with pending inputs and the resume instruction.
 Ending that turn does not imply automatic wakeup for external changes.
 
-**Denied child git/gh action.** This is a handoff, not a failure or a
-correction cycle. Continue the same child if it still has work to do
-(see the Omnigent adapter); otherwise the supervisor finishes the step with
-its own authority, which is no wider than the child's task. The child may
-have been denied at any step, so run
+**Supervisor publication and denied child git/gh actions.** Both the default
+uncommitted-edits handoff and a denied child action use supervisor publication.
+A denial is a handoff, not a failure or a correction cycle. Continue the same
+child if work remains (see the Omnigent adapter); otherwise the supervisor
+publishes with its own authority, no wider than the child's task. Run
 [`scripts/finish_child.py`](scripts/finish_child.py) with the packet's
 worktree, branch, base SHA and permitted paths (`--allow`, repeatable; `*`
 stays within one path segment, `dir/` covers a subtree), plus
@@ -257,19 +256,14 @@ Before any of them it refuses a path outside `--allow` in any commit since
 base or the index/worktree, an unmerged index, an in-progress
 merge/rebase/cherry-pick, a merge commit, a protected or default branch,
 anything but one push URL equal to the fetch URL on github.com/`--repo`, a
-diverged remote, a closed or mismatched existing PR, or an attribution
-footer line (`Co-authored-by:`, or "Generated with/by" / "Authored by" / robot
-emoji naming an agent tool) in a commit, the message, the new body or an
-existing PR's body. The repository requires none, and that beats a harness's
-managed attribution line (this overrides `resolve-issue`'s footer sentence
-for factory work). It prints the head SHA, the commits since base (SHA and
-subject; a branch rebased onto newer main shows extra upstream commits
-there), the PR URL and which steps it did or skipped (record those in
-`pr.note`), after verifying a clean tree and that the remote branch and PR
-heads equal the local head. It never edits a commit or PR to remove a footer;
-fix those by hand. Use the script, not a hand-run sequence. This adds no
-authority: it never merges, force-pushes or pushes a protected branch. If it
-refuses or its action is denied, stop and report it.
+diverged remote, or a closed or mismatched existing PR. It prints the head
+SHA, the commits since base (SHA and subject; a branch rebased onto newer main
+shows extra upstream commits there), the PR URL and which steps it did or
+skipped (record those in `pr.note`), after verifying a clean tree and that the
+remote branch and PR heads equal the local head. Use the script, not a
+hand-run sequence. This adds no authority: it never merges, force-pushes or
+pushes a protected branch. If it refuses or its action is denied, stop and
+report it.
 
 **Reviewer model failure.** A reviewer dispatch that fails with a budget
 (`403 BUDGET_EXCEEDED`) or permission error on its model is a task failure:
@@ -357,8 +351,8 @@ is verified again afterwards.
 Open/update the PR with behavior, design decisions, validation and remaining
 limits. Only mark `ready_to_merge` when the accepted criteria have evidence and
 review is complete. Otherwise report a PR with pending work, not a ready PR.
-Verify the remote head equals the reported commit. Human merging is the
-default; this skill grants no merge authority. `main` is followed by automatic
+Verify the remote head equals the local HEAD after publication. Human merging
+is the default; this skill grants no merge authority. `main` is followed by automatic
 host upgrades, so merge also approves eventual rollout. Never equate merged
 with observed rollout; record `rolled_out` only with host evidence if requested.
 
