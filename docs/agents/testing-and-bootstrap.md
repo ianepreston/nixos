@@ -100,8 +100,26 @@ almost every path: a run whose packages are unchanged adds only the per-commit
 paths (the flake source, about 5 MiB, plus at most ~1.3 MiB of toplevel, `etc`
 and unit files per host). The real cost is package churn: a lock bump or an
 abandoned branch's changed packages stay at least 30 days, and longer in a
-profile whose later generations are sparse. Inspect a profile with
-`nix-env -p /nix/var/nix/profiles/per-user/github-runner/ci-hpp-1 --list-generations`.
+profile whose later generations are sparse.
+
+Inspect every runner instance's CI profiles as the operator, without sudo:
+
+```sh
+ssh hpp-1 'for d in /nix/var/nix/profiles/per-user/github-runner*; do
+  for p in "$d"/ci-*; do
+    case "$p" in *-link) continue;; esac; [ -L "$p" ] || continue
+    printf "== %s (current: %s)\n" "$p" "$(readlink "$p")"
+    find "$d" -maxdepth 1 -type l -name "${p##*/}-*-link" \
+      -printf "%f  %TY-%Tm-%TdT%TH:%TM%Tz  %l\n" | sort -k1,1V
+  done
+done'
+```
+
+This read-only listing shows generation numbers in the link names, link dates
+and store paths, oldest generation first within each profile; the header names
+its current generation. Do not use `nix-env --list-generations` here: it takes
+the profile's write lock, which requires the runner user or root.
+
 The directory persists across ephemeral jobs, and a job can leave any files
 there, including symlinks that root store paths until someone removes them;
 see the CI closure roots note in `modules/system/github-runner.nix` for why
