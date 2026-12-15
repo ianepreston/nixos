@@ -123,7 +123,7 @@ owns that rule and its two mechanical guards.
 
 Fixtures are organised per *app feature*, one directory per LLM call
 an app actually makes (`tandoor-image-import`, `paperless-classify`,
-`minuspod-ads`, …), and each case replays the app's real
+`paperless-ocr`, …), and each case replays the app's real
 `/v1/chat/completions` body. That's because the app's own system
 prompt, JSON schema and tool list affect the result as much as the
 model does. Bodies are captured with a packet capture on amos1, where the

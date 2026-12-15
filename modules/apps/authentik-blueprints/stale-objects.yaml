@@ -32,6 +32,7 @@
 #   kapowarr          retired dev-only comics manager
 #   maintainerr       retired *arr-adjacent media-request janitor
 #   metube            retired yt-dlp frontend
+#   minuspod          retired podcast ad stripper
 #   readeck           retired read-it-later / bookmark archive
 #   mylar3            renamed: the live forward-auth app is `mylar`
 #   prometheus        retired
@@ -66,6 +67,15 @@ entries:
     state: absent
     identifiers:
       name: metube
+
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: minuspod
+  - model: authentik_providers_proxy.proxyprovider
+    state: absent
+    identifiers:
+      name: minuspod
 
   - model: authentik_core.application
     state: absent
