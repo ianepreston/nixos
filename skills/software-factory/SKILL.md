@@ -47,9 +47,10 @@ decide. This section applies once per fresh batch; for a resume use
       (build, monitor, validator) is still running. A `build` claim also
       needs the session that ran the build identified (a recorded child or
       the previous supervisor) and passing the same test;
-   4. it is not a `validation` claim. A `validation` claim always needs the
-      user's or operator's confirmation (**Decisions, manual work and
-      failures**; **Review and validate**, step 6).
+   4. it is not a `validation` claim. A leftover `validation` claim is
+      released only after the user or operator confirms, per the
+      `validation` release rule in
+      [the coordination contract](references/coordination.md).
 
    A check that cannot be resolved means ask: a missing or mismatched handle,
    a child recorded only as a string (`children_unstructured`), a runtime
@@ -132,7 +133,8 @@ decide. This section applies once per fresh batch; for a resume use
    After `takeover`, update `session` and `session_owner`. Give the host
    preflight report (**Fresh batch**, step 6) before any live stage you resume.
    A missing or uncertain child remains counted until its termination is
-   confirmed. Do not clear an interrupted validation claim by age.
+   confirmed. An interrupted validation claim follows the coordination
+   contract's `validation` release rule and is never cleared by age.
    Settle merged or closed PRs with `reconcile`: its dry run lists, per task,
    the PR found, the proposed status (`merged`, or `obsolete` for closed
    unmerged), a final head that differs from the recorded one, the children
@@ -145,8 +147,8 @@ decide. This section applies once per fresh batch; for a resume use
    that the validation host is safe. Release each reported unresolved worker
    or build claim with `release` once its child's termination or its build's
    end is established by the evidence in **Fresh batch**, step 1, conditions
-   2 and 3, and a `validation` claim only once the user or operator confirms;
-   then release the issue claim. Ask when that evidence cannot be resolved.
+   2 and 3, and a leftover `validation` claim only by the coordination
+   contract's `validation` release rule; then release the issue claim. Ask when that evidence cannot be resolved.
    A task whose PR is open, or with no PR or an ambiguous one, is left as it is.
 5. Discover the actual delegation tools. In Omnigent, read
    [the Omnigent adapter](references/omnigent.md). Other harnesses may use their
