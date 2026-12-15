@@ -1,0 +1,12 @@
+--- a/tests/helpers/test_debounce.py
++++ b/tests/helpers/test_debounce.py
+@@ -359,3 +359,8 @@
+-async def test_not_immediate_works_schedule_call(hass: HomeAssistant) -> None:
++async def test_not_immediate_works_schedule_call(
++    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
++) -> None:
+     """Test immediate works with schedule call."""
++    # The cooldown must not expire while the event loop is descheduled.
++    loop_time = hass.loop.time()
++    monkeypatch.setattr(hass.loop, "time", lambda: loop_time)
+     calls = []

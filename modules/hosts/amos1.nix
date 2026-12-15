@@ -30,7 +30,7 @@
     ])
     ++ [
       (
-        { config, ... }:
+        { config, lib, ... }:
         {
           home-manager.sharedModules = with inputs.self.modules.homeManager; [
             ssh-homelan
@@ -57,9 +57,8 @@
             #     are not among the ones this board's \AMW0.WMBD
             #     implements.
             # frankcrawford/it87 — nixpkgs' `it87` — is the maintained
-            # fork that does carry IT8665E. It lands on the same
-            # modules-tree path as the in-tree driver and so replaces
-            # it.
+            # fork that does carry IT8665E. Give it priority in the
+            # modules tree: it shares a path with the in-tree driver.
             #
             # No `acpi_enforce_resources=lax`, despite that being the
             # stock ASUS advice: the DSDT declares the hwmon window
@@ -72,7 +71,7 @@
             # Loaded explicitly because the driver's DMI autoload table
             # lists PRIME B350-PLUS, not this board; detection itself is
             # by chip ID, so the missing alias is the only gap.
-            extraModulePackages = [ config.boot.kernelPackages.it87 ];
+            extraModulePackages = [ (lib.hiPrio config.boot.kernelPackages.it87) ];
             kernelModules = [ "it87" ];
           };
 

@@ -57,17 +57,22 @@
       # orjson is unpatched (ACE when serializing, deserialization cache
       # poisoning); the meteorjson fork replaces it. See
       # lib/orjsonMeteorjson.nix.
-      homeAssistant = pkgsUnstable.home-assistant.override {
-        packageOverrides = lib.composeExtensions (import ../../lib/orjsonMeteorjson.nix) (
-          _final: prev: {
-            airgradient = prev.airgradient.overridePythonAttrs (old: {
-              patches = (old.patches or [ ]) ++ [
-                ./_homeassistant/airgradient-null-temperature-unit.patch
-              ];
-            });
-          }
-        );
-      };
+      homeAssistant =
+        (pkgsUnstable.home-assistant.override {
+          packageOverrides = lib.composeExtensions (import ../../lib/orjsonMeteorjson.nix) (
+            _final: prev: {
+              airgradient = prev.airgradient.overridePythonAttrs (old: {
+                patches = (old.patches or [ ]) ++ [
+                  ./_homeassistant/airgradient-null-temperature-unit.patch
+                ];
+              });
+            }
+          );
+        }).overrideAttrs
+          (old: {
+            # Keep the debounce test's event-loop clock fixed while it simulates time.
+            patches = (old.patches or [ ]) ++ [ ./_homeassistant/debounce-test-clock.patch ];
+          });
 
       secretsFile = config.sops.templates."homeassistant-secrets.yaml".path;
 
