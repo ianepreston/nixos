@@ -16,6 +16,7 @@
         "^scripts/dconf\\.sh$"
         "^\\.envrc$"
       ];
+      ciGuardPython = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
     in
     {
       # Use prek (a fast Rust reimplementation of pre-commit) as the hook
@@ -113,6 +114,17 @@
           enable = true;
           name = "doc-links";
           entry = "${pkgs.python3}/bin/python3 scripts/doc-links.py";
+          always_run = true;
+          pass_filenames = false;
+        };
+
+        # Whole-workflow check: deletions and renames must fail too, even when
+        # no remaining YAML file matches a commit's changed-file list.
+        ci-eval-hosts = {
+          enable = true;
+          name = "ci-eval-hosts";
+          package = ciGuardPython;
+          entry = "${ciGuardPython}/bin/python3 scripts/ci-eval-hosts.py";
           always_run = true;
           pass_filenames = false;
         };

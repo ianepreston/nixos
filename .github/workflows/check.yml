@@ -88,8 +88,8 @@ jobs:
       # DEFERRED): `build <host>` evaluates the same toplevel before building
       # it, so evaluating it here too cost ~2m per run for nothing (#1308). An
       # eval error in one of them fails its `build <host>` job instead.
-      # KEEP THIS LIST EQUAL TO build.strategy.matrix.host: a host dropped
-      # from the matrix but still listed here would be evaluated by no job.
+      # scripts/ci-eval-hosts.py enforces equality with build.strategy.matrix.host:
+      # a host dropped from the matrix but still excluded is evaluated by no job.
       # The driver fails on a name that is not a nixosConfiguration.
       - name: Eval each configuration
         run: >-
@@ -139,7 +139,8 @@ jobs:
         # hpp-1 hit the warm store for everything except host-specific
         # hardware/wm bits — net: a few seconds-to-minutes cold, free
         # warm. (Test/VM/ISO targets stay excluded.) flake-check's
-        # `--exclude-config` list must name exactly these hosts.
+        # `--exclude-config` list must name exactly these hosts, enforced by
+        # scripts/ci-eval-hosts.py in pre-commit.
         host: [hpp-1, terra, amos1, luna]
     steps:
       - name: Checkout
