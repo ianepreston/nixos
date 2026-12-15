@@ -114,8 +114,8 @@ decide. This section applies once per fresh batch; for a resume use
    implementer or validator and an independent reviewer). If the user requests
    overlap, allow two active issues, still within the configured child cap. Count all
    descendants, including workers behind an issue-level Polly. There is one
-   live-validation slot across the batch, regardless of target host. Admit
-   only one expensive build/check at a time using the `build` reservation.
+   live-validation slot across the batch, regardless of target host, and one
+   expensive command at a time under the `build` claim (**Build claim**).
 3. Read [the coordination contract](references/coordination.md) and initialize
    the helper with a unique supervisor/session ID. It stores state beneath the
    Git common directory, shared by this checkout's worktrees and outside git.
@@ -162,6 +162,56 @@ decide. This section applies once per fresh batch; for a resume use
    native child tools with the same packets, limits and result contract. If
    no child runtime is usable, report that limitation and offer serial work
    in the current session; do not claim independent review occurred.
+
+## Build claim
+
+This is the one definition of what the `build` claim covers. It covers these
+commands, run by the supervisor or any descendant (implementer, reviewer,
+validator, nested worker):
+
+- `task check`, `task check:linux` and any `scripts/flake-checks.sh` mode;
+- any `nix build` or `nix flake check`, directly or through a task
+  (`task build`, `task build-all`, `task docs:options`);
+- `nix eval` of a host configuration or a flake check
+  (`.#nixosConfigurations.<host>…`, `.#checks.<system>.<name>…`);
+- `task validate:<host>`, which builds the closure and also needs the
+  `validation` claim;
+- mutation-test loops: a check or test rerun against deliberately broken
+  inputs. Run the iterations one after another, never in parallel; the whole
+  loop is one covered command;
+- `task hashes` and other network prefetch loops over many pins.
+
+Cheap checks stay outside it: a single script's tests, `shellcheck`, `ruff`,
+`nixfmt` on edited files, `python3 scripts/doc-links.py`,
+`python3 scripts/skill-adapters.py` and `git diff --check`.
+
+- **Who holds it.** Only the supervisor claims `build`
+  (`claim build --issue <n>`), for one covered command or one agreed sequence
+  at a time across the batch. Before starting, record the command, timeout,
+  expected duration, log path and start time in the task's `evidence` so a
+  resume can tell what holds the claim.
+- **Descendants.** A descendant runs a covered command only while the
+  supervisor holds `build` for it: either its packet's **Expensive steps**
+  field grants that exact command, or it asks the supervisor and waits for
+  the grant. Any other covered command, including a variant with different
+  flags or attributes, needs a new grant. A nested orchestrator asks the same
+  way; it never claims `build` itself.
+- **Form.** Every covered command runs in the foreground under
+  `timeout <seconds>`, with its output written to a log file and its real
+  exit status read (`timeout 3600 task check >"$log" 2>&1; echo "exit=$?"`;
+  never piped into `tail` or `head`). The runner neither backgrounds it nor
+  ends its turn while it runs. On a Mac, an `x86_64-linux` check uses the
+  remote-builder form in **Ready to merge**, condition 4, never a parallel
+  local build. A timeout (exit 124) is a failed run: report it with the log,
+  do not rerun it unasked.
+- **Status.** Every status to the user while a covered command runs (when it
+  starts, at each update while waiting, and whenever the user asks whether it
+  is stuck) names the command, the elapsed time against the expected
+  duration, and the log path. Past the expected duration, say so and read the
+  log's latest lines before calling it hung.
+- **Release.** Release `build` only after the command has exited: the
+  supervisor saw its exit status, or the child's report lists it under
+  `checks` and names nothing covered under `still-running`.
 
 ## Triage and dispatch
 
@@ -301,13 +351,18 @@ packet and then the returned session/task handle. The packet contains:
   final result, never mid-run; a failed probe, degraded observation or
   activation error retains the `validation` claim and stops live work as
   below.
-- Long gates run in the foreground under a timeout, with the expected
-  duration stated in the packet (for example `timeout 3600 task check` and
-  how long it usually takes), so the child neither backgrounds the gate nor
-  ends its turn while it runs.
+- **Expensive steps:** each command covered by the **Build claim** that the
+  child may run, as the exact command in its remote-builder form where one
+  applies, wrapped in `timeout <seconds>`, with its expected duration and log
+  path, for example
+  `timeout 1800 nix build .#checks.x86_64-linux.<name> --no-link`, expected
+  `<duration>`, log `<path>`. The field grants only while the supervisor
+  holds `build` for this issue; a packet without it grants no covered
+  command.
 
 Children may not expand the batch, merge, activate a host by default, or
-silently delegate again. Only the supervisor grants build/validation access.
+silently delegate again. Only the supervisor grants build (**Build claim**)
+and validation access.
 Do not give a nested orchestrator an unbounded assignment: it must reserve
 every descendant through this same helper before dispatch, or use a direct
 implementation worker instead. Reserve slots before launch, including with
@@ -512,8 +567,8 @@ review or live validation, and is verified again afterwards.
    command's real exit status (never pipe it into `tail` or `head`, which
    masks it). On a Mac, `task check` reports `x86_64-linux` checks
    `DEFERRED`; build the ones the diff affects as **Ready to merge**,
-   condition 4, describes. Coordinate
-   expensive commands with the `build` claim, including commands run by children.
+   condition 4, describes. Run every covered command under the **Build
+   claim** rules, including commands run by children.
    Missing live access defers that stage; it need not stop independent edits
    or local checks. A deferred/failed check is never a pass.
 3. Before live validation, give a current host preflight report (**Fresh
@@ -600,8 +655,8 @@ condition below holds at the final PR head, each recorded in the task's
    definitions (`modules/flake/git-hooks.nix`), a local hook implementation
    it runs (such as `scripts/skill-adapters.py`, `scripts/doc-links.py`,
    `scripts/ci-eval-hosts.py`), hook configuration such as `ruff.toml`, or
-   the `git-hooks` or nixpkgs pins in `flake.lock`. Under the `build` claim,
-   run one of:
+   the `git-hooks` or nixpkgs pins in `flake.lock`. Under the `build` claim
+   (**Build claim**), run one of:
    - `nix build .#checks.x86_64-linux.<name> --no-link` for each affected
      check, or
    - `task check:linux` (every check), when the affected set is unclear, for

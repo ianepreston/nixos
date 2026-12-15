@@ -28,7 +28,9 @@ python3 "$factory_cli" --owner "$factory_owner" claim worker:implement-123 --iss
 
 `init` is idempotent for the same owner and limits, and refuses a different
 owner. The initial version supports one or two active issues and one or two
-children; validation and expensive builds each have one slot. A worker/build/
+children; `validation` and `build` each have one slot. The commands `build`
+covers, and who may run them, are the factory skill's **Build claim**
+definition ([SKILL.md](../SKILL.md#build-claim)). A worker/build/
 validation claim requires an existing issue claim. Resource names are exactly
 `issue:<number>`, `worker:<token>`, `build`, and `validation`. Tokens use letters,
 digits, dots, underscores or hyphens. Different tokens count as different
