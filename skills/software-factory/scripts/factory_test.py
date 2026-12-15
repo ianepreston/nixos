@@ -177,7 +177,6 @@ class FactoryTests(unittest.TestCase):
 
     def test_resources_need_issue_and_prevent_premature_release(self):
         self.call("init")
-        self.call("claim", "issue:1", ok=False)
         self.call("task", "1")
         self.call("claim", "build", "--issue", "1", ok=False)
         self.call("claim", "issue:1")
@@ -186,6 +185,81 @@ class FactoryTests(unittest.TestCase):
         self.call("release", "issue:1", ok=False)
         self.call("release", "build")
         self.call("release", "issue:1")
+
+    def test_issue_claim_records_missing_task_as_queued(self):
+        self.call("init")
+        self.call("claim", "worker:x", "--issue", "999", ok=False)
+        self.call("claim", "build", "--issue", "999", ok=False)
+        self.assertEqual(self.call("show")["tasks"], [])
+        state = self.call("claim", "issue:999")
+        self.assertEqual(
+            state["tasks"], [{"issue": 999, "status": "queued", "data": {}}]
+        )
+        self.assertTrue(state["events"][-1]["data"]["created_task"])
+        self.call("release", "issue:999")
+        # The worker claim still needs the issue claim, task or no task.
+        self.call("claim", "worker:x", "--issue", "999", ok=False)
+        # A claim refused by the cap leaves no task behind.
+        self.call("claim", "issue:999")
+        self.call("claim", "issue:1000", ok=False)
+        self.assertEqual([t["issue"] for t in self.call("show")["tasks"]], [999])
+
+    def test_show_brief_lists_claims_and_live_task_lines_only(self):
+        self.prepare(1, 2)
+        self.call("claim", "worker:impl-1", "--issue", "1")
+        blob = "x" * 5000
+        self.task(
+            1,
+            "reviewing",
+            {
+                "packet": {"scope": blob},
+                "pr": {"url": "https://github.com/ianepreston/nixos/pull/11"},
+                "children": {
+                    "impl-1": {"state": "done", "log": blob},
+                    "review-1": {"state": "running"},
+                    "legacy": "plain string",
+                },
+            },
+        )
+        self.task(2, "implementing", {"packet": {"scope": blob}})
+        self.task(3, "merged", {"packet": {"scope": blob}})
+        brief = self.call("show", "--brief")
+        self.assertEqual(
+            brief["supervisor"],
+            {"owner": "supervisor-a", "max_active": 2, "max_workers": 2},
+        )
+        self.assertEqual(
+            brief["claims"],
+            [
+                {"resource": "issue:1", "issue": 1},
+                {"resource": "issue:2", "issue": 2},
+                {"resource": "worker:impl-1", "issue": 1},
+            ],
+        )
+        self.assertEqual(
+            brief["tasks"],
+            [
+                (
+                    "1 reviewing https://github.com/ianepreston/nixos/pull/11 "
+                    "impl-1=done,review-1=running,legacy=unstructured"
+                ),
+                "2 implementing - -",
+            ],
+        )
+        self.assertEqual(len(brief["events"]), 5)
+        self.assertEqual(brief["events"][-1]["issue"], 3)
+        self.assertEqual(brief["events"][-1]["status"], "merged")
+        text = json.dumps(brief)
+        self.assertNotIn(blob, text)
+        self.assertNotIn('"data"', text)
+        # The default snapshot keeps every task with its metadata.
+        full = self.call("show")
+        self.assertEqual(len(full["tasks"]), 3)
+        self.assertIn(blob, json.dumps(full))
+        # Mutations take the same flag.
+        echoed = self.call("release", "worker:impl-1", "--brief")
+        self.assertNotIn(blob, json.dumps(echoed))
+        self.assertEqual(len(echoed["claims"]), 2)
 
     def test_validation_is_exclusive_even_across_supervisor_restart(self):
         self.prepare(1, 2)
