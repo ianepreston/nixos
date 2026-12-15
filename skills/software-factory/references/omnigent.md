@@ -227,7 +227,25 @@ different code. `sys_advise_models` does not know about the budget and may
 keep recommending that model. Read it from the `sys_session_send` result or
 `sys_session_get_history`, record the model unavailable for the run, and
 redispatch on a model that worked earlier. This is a task failure, not a boot
-failure.
+failure. A 401 or 403 without `BUDGET_EXCEEDED` whose message concerns
+authentication is a sign-in loss instead.
+
+**Sign-in and gateway loss.** The factory skill's **Sign-in or connectivity
+loss** rule applies when Omnigent shows any of:
+
+- `claude_sdk_auth_failed` (a 403 from the `claude_code` harness), or another
+  401/403 whose body names authentication, in the `sys_session_send` result,
+  a failed `sys_read_inbox` item, or the child's `sys_session_get_history`;
+- a harness whose `configured_harnesses` value in `sys_session_get_info({})`
+  is `needs-auth`;
+- a refused or timed-out connection to the model gateway in those same
+  places on two consecutive dispatches to one harness.
+
+The remedy for an auth signal is to sign that harness in again on the bound
+host through Omnigent; for a gateway timeout or refusal it is restoring the
+VPN or network route. To re-check after the user reports it done, confirm
+`configured_harnesses` reports the harness `true`, then send one bounded
+dispatch to it before resuming the waiting tasks.
 
 Completion wakes cover children, not arbitrary external events. If only a
 human answer, hardware change or upstream release can unblock work, leave a
