@@ -34,7 +34,24 @@ and the deploy-key jobs. The driver decides what to evaluate and build, in
 what order, and reports what it did not run; output-shape validation is nix's
 own (`nix flake check`), not re-implemented. It needs `nix`, `bash` and `jq` on
 `PATH` (the NixOS runner and ubuntu-latest have all three; on a Mac `jq` comes
-from the home-manager profile or Homebrew). Modes:
+from the home-manager profile or Homebrew).
+
+To prove an organization-only change preserves rendered configurations, run
+`task compare:configs BASE=origin/main -- --expect-same-all` (or assert selected
+names with `--expect-same amos1 hpp-1`). This evaluates base/head drvPaths one
+at a time, without building. The comparison pins `nix.registry.self.to` because
+[the base profile](../../modules/profiles/base.nix) embeds the flake source in
+registry JSON and `NIX_PATH`; otherwise even a comment changes every NixOS
+toplevel. All configuration kinds pin only an existing `self` registry via
+`extendModules`, leaving configurations without one unpinned; Darwin also skips
+the pin when `nix.enable` is false. The summary names each configuration and
+revision side evaluated unpinned. Differences are informational unless
+asserted; evaluation failures and added/removed configurations always fail.
+`--flake REF` selects a different head; `BASE` resolves in its local repository,
+or in the script's checkout for a remote head. Merge/rebase worktrees are refused.
+Keep the head tree unchanged throughout the run.
+
+Modes:
 
 | Mode | Does | CI job |
 | --- | --- | --- |
