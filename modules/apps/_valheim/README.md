@@ -50,7 +50,7 @@ PlayFab can reject the offered code and mint a replacement, and a
 candidate can fail the server's own `Retry join-code check`, so the first
 two shapes can name a code no remote client can resolve while anyone
 holding the real one connects fine (#661). valheim-joincode-notify
-(`joincode.nix`) keys on the same `is active` line this runbook does.
+(`joincode-notify.sh`) keys on the same `is active` line this runbook does.
 
 **If that grep returns nothing for the current container run, the
 server is broken — it is not that no code was issued.** There is a fourth
@@ -67,7 +67,7 @@ the notifier both key on `is active`, both go quiet rather than wrong —
 and a quiet notifier is indistinguishable from an idle healthy server.
 amos1 once sat in this state for 3h32m until a player noticed (#683).
 
-valheim-joincode-watchdog (`joincode.nix`) announces this state to
+valheim-joincode-watchdog (`joincode-watchdog.sh`) announces this state to
 Discord within ~3m, and ValheimJoinCodeUnconfirmed (`metrics.nix`) alerts
 on it.
 
@@ -159,7 +159,7 @@ about a freeze.
 
 What is left is visibility: `valheim_peer_relay_stall_total` and
 `valheim_zrpc_timeout_total` from the valheim-metrics exporter
-(`metrics.nix`). A 90s stall is over before anyone could act on a page,
+(`metrics.sh`). A 90s stall is over before anyone could act on a page,
 so these are for trending, not alerting, and there is deliberately no
 vmalert rule. They are also the only way to tell whether a future image
 or game update helped. A host switched to the Steam backend should read
@@ -292,7 +292,7 @@ with large worlds and week-long uptimes, which is not this.
 
 ### Weekly, not daily (#458)
 
-The valheim-metrics exporter (`metrics.nix`) exists to answer whether
+The valheim-metrics exporter (`metrics.sh`) exists to answer whether
 that insurance is worth paying for. Seven days of
 `valheim_server_rss_bytes` against `valheim_server_uptime_seconds` on
 amos1 under the daily cron, spanning 8 restart cycles and a real
@@ -702,7 +702,7 @@ counter. So an empty server can read as busy, and that skips
 `UPDATE_IF_IDLE` / `RESTART_IF_IDLE` work and keeps `BACKUPS_IF_IDLE=false`
 backups running. It is not stuck busy, though: the 2026-09-11 amos1 restart
 came from `UPDATE_CRON` with `UPDATE_IF_IDLE` at its default. That is why
-`valheim_players_online` (in `_valheim/metrics.nix`) is derived from the
+`valheim_players_online` (in `_valheim/metrics.sh`) is derived from the
 player-notify roster and not from anything the image reports. Treat every
 `*_IF_IDLE` gate as best-effort.
 
@@ -816,7 +816,7 @@ starting, but the data comes from A2S queries, which upstream says private
 under crossplay anyway. This module sets both, so the page would serve a
 timeout error at best. The player count
 it would carry is already published by the module's own exporter
-(`_valheim/metrics.nix` and the player-notify roster).
+(`_valheim/metrics.sh` and the player-notify roster).
 
 ### Remote syslog
 
@@ -829,7 +829,7 @@ it would carry is already published by the module's own exporter
 Unused because stdout already reaches journald through podman's log driver,
 and vector ships it to VictoriaLogs from there. Note that setting
 `SYSLOG_REMOTE_AND_LOCAL=false` would drop the server's output from the
-journal, and with it everything `joincode.nix`, `player-notify.nix` and
+journal, and with it everything `joincode-notify.sh`, `player-notify.sh` and
 `JournalLogRateHigh` read.
 
 ### Log filters

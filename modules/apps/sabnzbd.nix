@@ -295,30 +295,7 @@ _: {
                 }"
               ];
             };
-            script = ''
-              set -eu
-              oldest=0
-              if [ -d "$INCOMPLETE_DIR" ]; then
-                oldest_mtime=$(find "$INCOMPLETE_DIR" -type f -printf '%T@\n' 2>/dev/null | sort -n | head -1 || true)
-                if [ -n "$oldest_mtime" ]; then
-                  now=$(date +%s)
-                  oldest=$(awk -v now="$now" -v t="$oldest_mtime" 'BEGIN { printf "%d", now - t }')
-                fi
-              fi
-              bytes=$(du -sb "$INCOMPLETE_DIR" 2>/dev/null | awk '{print $1}')
-              : ''${bytes:=0}
-              tmp=$(mktemp -p "$(dirname "$OUT")" .sabnzbd.prom.XXXXXX)
-              {
-                echo "# HELP sabnzbd_incomplete_oldest_seconds Age in seconds of the oldest file under sabnzbd's incomplete dir."
-                echo "# TYPE sabnzbd_incomplete_oldest_seconds gauge"
-                echo "sabnzbd_incomplete_oldest_seconds $oldest"
-                echo "# HELP sabnzbd_incomplete_dir_bytes Total bytes under sabnzbd's incomplete dir."
-                echo "# TYPE sabnzbd_incomplete_dir_bytes gauge"
-                echo "sabnzbd_incomplete_dir_bytes $bytes"
-              } > "$tmp"
-              chmod 0644 "$tmp"
-              mv "$tmp" "$OUT"
-            '';
+            script = builtins.readFile ./_sabnzbd/incomplete-metrics.sh;
           };
 
           # Per-category age and size of what is left in the NFS complete
@@ -373,25 +350,21 @@ _: {
               RemainAfterExit = true;
               EnvironmentFile = config.sops.templates."apprise-sabnzbd.env".path;
             };
-            script = ''
-              set -e
-              install -d -m 0750 -o ${toString serverUid} -g ${toString serverGid} ${appriseConfigDir}
-              umask 027
-              # Apprise needs Discord webhooks in discord://ID/TOKEN form,
-              # not the raw https URL stored in sops (which alertmanager
-              # consumes directly). Discord accepts (and pastes from its UI)
-              # both discord.com and the legacy discordapp.com hostnames, so
-              # strip either prefix — the second expansion is a no-op when
-              # the first matched.
-              discord_path="''${DISCORD_WEBHOOK#https://discord.com/api/webhooks/}"
-              discord_path="''${discord_path#https://discordapp.com/api/webhooks/}"
-              cat > ${appriseConfigFile} <<EOF
-              urls:
-                - discord://$discord_path
-              EOF
-              chown ${toString serverUid}:${toString serverGid} ${appriseConfigFile}
-              chmod 0640 ${appriseConfigFile}
-            '';
+            script =
+              lib.replaceStrings
+                [
+                  "@serverUid@"
+                  "@serverGid@"
+                  "@configDir@"
+                  "@configFile@"
+                ]
+                [
+                  (toString serverUid)
+                  (toString serverGid)
+                  appriseConfigDir
+                  appriseConfigFile
+                ]
+                (builtins.readFile ./_sabnzbd/apprise-config.sh);
           };
         };
 

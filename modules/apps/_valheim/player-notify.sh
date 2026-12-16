@@ -34,7 +34,7 @@ post() {
   # frozen non-empty roster blocks recovery; a frozen empty
   # one permits a container restart with players on. Bare,
   # not `--retry` — see the note on `notify` in
-  # joincode.nix.
+  # joincode-notify.sh.
   if printf 'url = "%s"\n' "$webhook" |
     "$curl" -fsS --max-time 15 -K - \
       -X POST -H 'Content-Type: application/json' -d "$payload"; then

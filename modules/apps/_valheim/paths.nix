@@ -28,7 +28,7 @@ let
   # All four live in the notifier's RuntimeDirectory, which is /run and
   # therefore cleared on reboot — wanted, since a reboot restarts the
   # server, which re-registers. `marker` is also dropped by `handle_active` in
-  # joincode.nix when an unconfirmed code is finally confirmed.
+  # joincode-notify.sh when an unconfirmed code is finally confirmed.
   #
   #   marker    the code last announced to Discord. Suppresses a repeat
   #             of an unchanged code.

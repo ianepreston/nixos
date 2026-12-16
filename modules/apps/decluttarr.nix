@@ -137,40 +137,31 @@ _: {
         # an empty key and starts once, this retries for 30s, fails the
         # start when any key stays empty, and re-reads every key on
         # every container start.
-        preStart = ''
-          set -euo pipefail
-
-          ${lib.concatMapStrings (u: ''
-            read_${u.app}_key() {
-            ${(reader u.key).readScript or ""}
-            }
-          '') upstreams}
-          read_key() {
-            local label="$1"
-            local val=""
-            for _ in 1 2 3 4 5 6 7 8 9 10; do
-              val="$("read_''${label}_key" 2>/dev/null | tr -d '\n\r' || true)"
-              [ -n "$val" ] && { printf '%s' "$val"; return 0; }
-              sleep 3
-            done
-            echo "decluttarr-config: failed to read $label after retries" >&2
-            return 1
-          }
-
-          ${lib.concatMapStrings (u: ''
-            ${u.app}_key="$(read_key ${u.app})"
-          '') upstreams}
-
-          tmp="${configFile}.tmp"
-          printf ${lib.escapeShellArg configFormat} \
-          ${
-            lib.concatMapStrings (u: ''
-              ${lib.escapeShellArg (builtins.toJSON (containerUrl u.app))} "''$${u.app}_key" \
-            '') upstreams
-          }  > "$tmp"
-          chmod 0444 "$tmp"
-          mv "$tmp" ${configFile}
-        '';
+        preStart =
+          lib.replaceStrings
+            [
+              "@readers@"
+              "@keys@"
+              "@configFile@"
+              "@configFormat@"
+              "@configArgs@"
+            ]
+            [
+              (lib.concatMapStrings (u: ''
+                read_${u.app}_key() {
+                ${(reader u.key).readScript or ""}
+                }
+              '') upstreams)
+              (lib.concatMapStrings (u: ''
+                ${u.app}_key="$(read_key ${u.app})"
+              '') upstreams)
+              configFile
+              (lib.escapeShellArg configFormat)
+              (lib.concatMapStrings (u: ''
+                ${lib.escapeShellArg (builtins.toJSON (containerUrl u.app))} "''$${u.app}_key" \
+              '') upstreams)
+            ]
+            (builtins.readFile ./_decluttarr/materialize-config.sh);
       };
 
       # Not on myContainerApp: decluttarr is stateless (no state
