@@ -125,15 +125,6 @@ _: {
                   defaultText = lib.literalExpression ''if dynamicUser then "0755" else "0700"'';
                   description = "Mode of the preserved directory.";
                 };
-                backupPath = lib.mkOption {
-                  type = lib.types.nullOr lib.types.str;
-                  default = null;
-                  description = ''
-                    Path to back up with restic. Null (the default) backs
-                    up `stateDir`; override only when the backup source
-                    differs from the preserved directory.
-                  '';
-                };
                 backup = lib.mkOption {
                   type = lib.types.bool;
                   default = true;
@@ -243,12 +234,9 @@ _: {
             // lib.optionalAttrs (a.group != null) { inherit (a) group; }
           ) apps;
 
-          # Restic path per app that participates in backup: the explicit
-          # backupPath, else the stateDir. Preservation always follows
-          # stateDir, even for preserve-only entries.
-          services.restic.backups.server.paths = map (
-            a: if a.backupPath != null then a.backupPath else a.stateDir
-          ) (lib.filter (a: a.backup) apps);
+          # Backup and preservation share the same state directory;
+          # preserve-only entries stay out of restic.
+          services.restic.backups.server.paths = map (a: a.stateDir) (lib.filter (a: a.backup) apps);
         }
 
         {
