@@ -25,7 +25,9 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
    and similar metadata are declared once beside the service and rendered for
    every consumer. `myAppState` renders the preservation entry, restic path,
    and `expectedPreservedDirs` guard; `myRecovery.apps` generates the recovery
-   dispatcher manifest. No parallel Taskfile or profile inventory.
+   dispatcher manifest. No parallel Taskfile or profile inventory: a task's
+   host inventory comes from `hostSpecs` or flake evaluation
+   (`nixosConfigurations`), not a hand-maintained host list.
 4. **Cross-module consumers use a published contract, not a private read.** A
    producer publishes only what a consumer needs — `myServiceEndpoints` for a
    URL + readiness unit (plus `containerUrl`, never loopback, when containers
@@ -35,14 +37,18 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
    `services.*` / container attrset, and no shared literal is copied between
    producer and consumer; the contract owner does duplicate/conflict checking.
 5. **Keep executable source inspectable.** Nix owns dependencies, environment,
-   and unit wiring; a nontrivial, independently understandable Python or shell
-   program goes in a colocated tracked file read with `builtins.readFile`
-   (`modules/<tier>/_<app>/<script>.py`). Split a large module by concern into
-   a private `_<app>/` directory behind a stable public file (see
+   and unit wiring; executable Python or shell goes in a colocated tracked
+   file read with `builtins.readFile` (`modules/<tier>/_<app>/<script>.py`).
+   A branch (`if`, `case`, a conditional expression), a loop, or more than
+   about ten lines of executable shell/Python is a concrete trigger to
+   extract; below it, inline wiring (an `ExecStart` line, a one-step
+   `ExecStartPre`) stays in Nix. The threshold forces extraction but doesn't
+   license inlining: a shorter snippet that is an independently
+   understandable program also moves out. Split a large module by concern
+   into a private `_<app>/` directory behind a stable public file (see
    `modules/apps/valheim.nix`). App-local operational notes and active
    why-nots go in a nearby `README.md`, not atop the module — same
    current-state rules as [comments-and-docs.md](comments-and-docs.md).
-   Judge by boundary and responsibility, not line count.
 6. **Keep an option surface navigable.** Public option declarations and the
    implementation blocks consuming them run in the same order, unless a local
    comment explains a stronger dependency ordering.
@@ -65,6 +71,50 @@ Before introducing or changing a cross-cutting feature, be able to name:
   routes; and
 - the **rendered configuration** that proves an organization-only change moved
   no behaviour.
+
+## Anti-pattern checklist
+
+Walk this when authoring or reviewing a change. Each hit needs the stated fix
+in the change, or an explicitly linked issue that owns it.
+
+1. **Escape hatch without a typed common case.** An option typed
+   `types.lines`, `attrsOf` with unspecified values (`attrs`, `anything`,
+   `unspecified`), or `listOf attrs` needs a typed field for the common case,
+   and its `description` states when the escape hatch is allowed instead. A
+   plain reverse proxy written as raw `myCaddy.apps.<app>.routeConfig` is
+   such a common case.
+2. **Copied literal.** For each host, port, CIDR, URL or unit name copied
+   from another module or host, name the published contract it comes from
+   (rule 4), or add the missing contract or an explicitly linked issue.
+   Cross-host facts need a producer-host or fleet-level published contract
+   that Taskfile tasks and client tables read rather than mirror; a
+   host-local contract alone leaves every consumer on another host
+   duplicating it.
+3. **Second implementation mirroring a surface.** A second implementation of
+   a role never re-declares another `my*` surface's attributes "for
+   compatibility". Extract and publish the shared contract and make both
+   implementations adapters to it; consumers read the contract, not either
+   implementation's surface.
+4. **App knowledge in infrastructure.** An app or unit name in an
+   infrastructure renderer (a special case, a regex, a hardcoded list) moves
+   into that app's typed contribution (rules 1 and 2); if the platform lacks
+   the option, add it.
+
+## Engine/app swap sweep
+
+When one engine or app replaces another behind the same role, or a `my*`
+surface is renamed, the same change sweeps every reference to the old one
+(`rg -n '<old option or name>'`):
+
+- skills and runbooks that `nix eval` a specific `my*` surface;
+- Taskfile host defaults and task variables;
+- client tables on other hosts, such as `modules/programs/vibes.nix`;
+- flake checks naming the old option;
+- `_<x>/README.md` contract sections; and
+- comments describing the old engine or app.
+
+Each surviving engine-specific reference needs an actual engine-specific
+purpose; anything else reads the shared contract.
 
 ## Cross-cutting option surfaces
 

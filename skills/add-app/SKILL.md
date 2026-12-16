@@ -56,8 +56,12 @@ with `task secrets:publish`, which pins the input to that commit; restore the
 
 ## 4. Write `modules/apps/<app>.nix`
 
-Everything the app owns lives in this one file (or a private
-`modules/apps/_<app>/` for nontrivial scripts). Checklist:
+Everything the app owns lives in this one file, with scripts that meet rule
+5's extraction threshold in
+[architecture.md](../../docs/agents/architecture.md) in a private
+`modules/apps/_<app>/` read with `builtins.readFile`. Walk that guide's
+[anti-pattern checklist](../../docs/agents/architecture.md#anti-pattern-checklist)
+over the module as well. Checklist:
 
 - [ ] Service / container, with any sops env via
       `sops.templates."<app>.env"` — `restartUnits` on the template only

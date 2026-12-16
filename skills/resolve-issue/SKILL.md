@@ -222,15 +222,21 @@ each, labelled per the finding labels in
 3. **Existing contracts** — published option surfaces and contracts keep their
    shape (or the change is called out), the `AGENTS.md` architecture rules
    hold, and docs or skills describing the touched behaviour still match it.
-4. **Comments and docs** — the diff leaves no stale or history-narrating
+4. **Architecture anti-patterns** — walk the
+   [anti-pattern checklist](../../docs/agents/architecture.md#anti-pattern-checklist)
+   (escape hatches, copied literals, mirrored surfaces, app knowledge in
+   infrastructure), rule 5's extraction threshold, and, for an engine/app
+   swap or rename, the
+   [swap sweep](../../docs/agents/architecture.md#engineapp-swap-sweep).
+5. **Comments and docs** — the diff leaves no stale or history-narrating
    comments/docs for the touched behaviour
    ([comments-and-docs.md](../../docs/agents/comments-and-docs.md)); Phase 6
    covered the ancillary sweep.
-5. **Failure behavior** — when a dependency, secret, host or network is
+6. **Failure behavior** — when a dependency, secret, host or network is
    missing, it fails in the intended direction and visibly; nothing is
    silently skipped or reported as success.
-6. **Privacy** — scan the diff, regenerated outputs (`docs/reference/options.md` and other generated docs), rendered option `description` strings, commit messages, the PR body and evidence (including quoted logs) for PII and secret material per [the review packet](../software-factory/references/review-packet.md).
-7. **Validation** — every claim the PR makes is backed by a check that ran and
+7. **Privacy** — scan the diff, regenerated outputs (`docs/reference/options.md` and other generated docs), rendered option `description` strings, commit messages, the PR body and evidence (including quoted logs) for PII and secret material per [the review packet](../software-factory/references/review-packet.md).
+8. **Validation** — every claim the PR makes is backed by a check that ran and
    fits the change; failed, skipped and deferred checks are named.
 
 A review facility the runner provides (a harness review skill or command) may
