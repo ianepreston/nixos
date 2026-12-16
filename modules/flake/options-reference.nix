@@ -1,7 +1,7 @@
 # Generated reference for the public `my*` option surfaces (#1026).
 #
 # `packages.<system>.options-reference` renders docs/reference/options.md from
-# the option *declarations* (`options`, never `config`) of three fixtures, each
+# the option *declarations* (`options`, never `config`) of two fixtures, each
 # classified by its own guard:
 #   - tests-server: the server configuration that imports every shared
 #     surface, plus the modules the server profiles omit (llama-cpp, basalt,
@@ -11,10 +11,7 @@
 #     stub `nix-secrets` input, so no private value can reach a default and
 #     generation needs no access to the private secrets flake;
 #   - home-manager: a stub user with only the `vibes` module (which imports
-#     `pi`), for `myPi` and `myVibes`;
-#   - nix-darwin: a stub aarch64-darwin system with only the Darwin
-#     `llama-cpp` module, for the Darwin-only `myLlamaCpp` options. Reading
-#     options needs no Darwin build or host, so it evaluates on Linux CI.
+#     `pi`), for `myPi` and `myVibes`.
 # Only declarations, descriptions and declared defaults are read. Nothing is
 # built for a host, no secret is decrypted and no host is contacted: an
 # options walk forces no service
@@ -85,22 +82,6 @@ let
           homeDirectory = "/home/fixture";
           stateVersion = "23.05";
         };
-      }
-    ];
-  };
-
-  # Stub nix-darwin system. The placeholder primary user gives the data
-  # directory default (derived from the user's home) a path to render.
-  darwinFixture = inputs.nix-darwin.lib.darwinSystem {
-    modules = [
-      inputs.self.modules.darwin.llama-cpp
-      {
-        nixpkgs.hostPlatform = "aarch64-darwin";
-        system = {
-          stateVersion = 6;
-          primaryUser = "fixture";
-        };
-        users.users.fixture.home = "/Users/fixture";
       }
     ];
   };
@@ -203,19 +184,6 @@ let
     }
   ];
 
-  darwinGroups = [
-    {
-      title = "Local LLM inference (nix-darwin)";
-      roots = [ "myLlamaCpp" ];
-      # The shared `myLlamaCpp` options are already listed under "Local LLM
-      # inference"; only what the Darwin module itself declares is added. It is
-      # attributed to the file that registers the module, which imports
-      # `_llama-cpp/darwin.nix`, so that is the declaring file to match.
-      onlyDeclaredIn = "modules/system/llama-cpp.nix";
-      intro = "Options the nix-darwin side of `myLlamaCpp` adds to the shared ones above (`modules/system/_llama-cpp/darwin.nix`, registered by `modules/system/llama-cpp.nix`); evaluated here in a stub `aarch64-darwin` system with only that module.";
-    }
-  ];
-
   fixtures = [
     {
       name = fixtureName;
@@ -226,11 +194,6 @@ let
       name = "home-manager";
       inherit (homeFixture) options;
       groups = homeGroups;
-    }
-    {
-      name = "nix-darwin";
-      inherit (darwinFixture) options;
-      groups = darwinGroups;
     }
   ];
 
@@ -290,11 +253,11 @@ let
       f:
       map (
         g:
-        removeAttrs g [ "onlyDeclaredIn" ]
+        g
         // {
-          options = lib.filter (
-            o: g.onlyDeclaredIn or null == null || lib.elem g.onlyDeclaredIn o.declarations
-          ) (map docOption (lib.filter public (lib.optionAttrSetToDocList (lib.getAttrs g.roots f.options))));
+          options = map docOption (
+            lib.filter public (lib.optionAttrSetToDocList (lib.getAttrs g.roots f.options))
+          );
         }
       ) f.groups
     ) fixtures;

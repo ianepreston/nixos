@@ -397,7 +397,7 @@ tasks:
       - nix shell --inputs-from . nixpkgs#python3 -c python3 scripts/llm-pairwise-eval.py report {{.RUNS}}
 
   models:
-    desc: 'List cached GGUFs on HOST against the configured set (Darwin: local). Vars: HOST (default terra)'
+    desc: 'List cached GGUFs or Basalt packs on HOST against the configured set. Vars: HOST (default terra)'
     # The remote body is a heredoc; echoing it back drowns the listing.
     silent: true
     vars:
@@ -406,10 +406,6 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        platform=$(python3 scripts/llm-local.py --host "{{.HOST}}" platform)
-        if [ "$platform" = darwin ]; then
-          exec python3 scripts/llm-local.py --host "{{.HOST}}" models
-        fi
         if [ "$(scripts/llm-host-attr.sh "{{.HOST}}" engine)" = basalt ]; then
           exec scripts/llm-basalt-packs.sh "{{.HOST}}" "{{.TARGET_USER}}" list
         fi
@@ -472,7 +468,7 @@ tasks:
       - echo -e "\x1B[32m[+] prune what isn't configured with 'task llm:models:prune HOST={{.HOST}}'\x1B[0m"
 
   models:fetch:
-    desc: 'Fetch every configured model on HOST (Darwin: local; llama-server also loads each model). Vars: HOST (default terra)'
+    desc: 'Fetch every configured model on HOST (llama-server also loads each model). Vars: HOST (default terra)'
     silent: true
     vars:
       HOST: '{{.HOST | default "terra"}}'
@@ -489,10 +485,6 @@ tasks:
       # is what forces the child to resolve, fetch and load the weights.
       - |
         set -euo pipefail
-        platform=$(python3 scripts/llm-local.py --host "{{.HOST}}" platform)
-        if [ "$platform" = darwin ]; then
-          exec python3 scripts/llm-local.py --host "{{.HOST}}" fetch
-        fi
         if [ "$(scripts/llm-host-attr.sh "{{.HOST}}" engine)" = basalt ]; then
           exec scripts/llm-basalt-packs.sh "{{.HOST}}" "{{.TARGET_USER}}" fetch
         fi
@@ -531,10 +523,6 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        platform=$(python3 scripts/llm-local.py --host "{{.HOST}}" platform)
-        if [ "$platform" = darwin ]; then
-          exec python3 scripts/llm-local.py --host "{{.HOST}}" prune --apply "{{.APPLY}}"
-        fi
         if [ "$(scripts/llm-host-attr.sh "{{.HOST}}" engine)" = basalt ]; then
           exec scripts/llm-basalt-packs.sh "{{.HOST}}" "{{.TARGET_USER}}" prune "{{.APPLY}}"
         fi

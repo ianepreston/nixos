@@ -37,8 +37,7 @@ Where each kind of documentation lives, and who owns it, is set out in the
   [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) and Taskfile
   tasks
 - Custom NixOS recovery/installer ISO
-- Local LLM inference: CUDA on Linux with TLS + SSO via the prod server,
-  and a loopback-only Apple Metal API on `work`
+- Local LLM inference: CUDA on Linux with TLS + SSO via the prod server
 - Theming via stylix
 - Task automation via [go-task](https://taskfile.dev/) (`Taskfile.yaml`)
 
@@ -164,10 +163,9 @@ configuration imports (container plumbing, service endpoints, state and
 recovery, runtime credentials, observability, MQTT, and the Omnigent and
 Valheim app options), is listed with its type, default and declaring file in
 the generated [option reference](docs/reference/options.md), which also covers
-the NixOS-side `myLlamaCpp` options and `myLlmMetrics`, `myBambuddy`, the
-home-manager options `myPi` and `myVibes`, and the Darwin-only `myLlamaCpp`
-options. The module conventions an app must follow (registration, container
-runtime, NFS UID alignment, networking, image pins, volumes, Postgres, secrets) are in
+the `myLlamaCpp` options and `myLlmMetrics`, `myBambuddy`, and the
+home-manager options `myPi` and `myVibes`. The module conventions an app must
+follow (registration, container runtime, NFS UID alignment, networking, image pins, volumes, Postgres, secrets) are in
 [server app conventions](docs/server-apps.md); adding an app end to end is the
 [`add-app` workflow](skills/add-app/SKILL.md).
 
@@ -187,7 +185,7 @@ file:
 | [Authentik (SSO)](docs/runbooks/authentik-sso.md) | blueprints, adding an OIDC app, forward-auth |
 | [Jellyfin](docs/runbooks/jellyfin.md) | LDAP authentication via authentik, hardware transcoding |
 | [Home Assistant](docs/runbooks/home-assistant.md) | native deployment, adding devices, declarative vs stateful config |
-| [Local LLM inference](docs/runbooks/local-llm.md) | llama.cpp on Apple Silicon and CUDA hosts, sizing, coding agents |
+| [Local LLM inference](docs/runbooks/local-llm.md) | llama.cpp and Basalt on CUDA hosts, sizing, coding agents |
 | [Paperless lookup for agent sessions](docs/runbooks/paperless-lookup.md) | `paperless-lookup` CLI, reader account, moving to prod |
 | [Vault search (QMD)](docs/runbooks/vault-search.md) | keyword and semantic search over the Obsidian vault on terra |
 | [Coding sandboxes](docs/coding-sandbox.md) | the sandboxed coding-agent runtime |
@@ -265,7 +263,7 @@ via Task's `includes:`, so `task --list` shows the full prefixed surface
 | `task secrets:secret APP=x KEY=k`                | Generic high-entropy hex secret at `<app>.<key>`                                 |
 | `task secrets:edit:<host>`                       | Open a host's sops yaml in `$EDITOR`                                             |
 | `task secrets:view:<host>`                       | Decrypt and print a host's sops yaml                                             |
-| `task llm:models [HOST=x]`                       | List cached GGUFs against the configured set (default HOST=terra; local on Darwin) |
+| `task llm:models [HOST=x]`                       | List cached GGUFs or Basalt packs against the configured set (default HOST=terra)  |
 | `task llm:models:prune [HOST=x] [APPLY=true]`    | Remove unconfigured cached GGUFs; dry run unless `APPLY=true`                    |
 | `task secrets:sops-config [CHECK=true]`          | Regenerate nix-secrets' `.sops.yaml` from what each host reads, rekey what changed |
 | `task secrets:rekey`                             | Re-encrypt every `sops/*.yaml` against current `.sops.yaml`                      |

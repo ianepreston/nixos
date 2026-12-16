@@ -11,16 +11,10 @@ let
 in
 {
   options.myLlamaCpp.operator = {
-    platform = exported (lib.types.enum [
-      "linux"
-      "darwin"
-    ]) "Where operator commands run.";
+    platform = exported (lib.types.enum [ "linux" ]) "Where operator commands run.";
     cacheDirectory = exported lib.types.str "Persistent GGUF cache directory on the serving host.";
     apiKeyFile = exported lib.types.str "Runtime credential file on the serving host; never its contents.";
-    apiKeyFormat = exported (lib.types.enum [
-      "env"
-      "raw"
-    ]) "Credential file encoding.";
+    apiKeyFormat = exported (lib.types.enum [ "env" ]) "Credential file encoding.";
     port = (exported lib.types.port "Loopback API port on the serving host.") // {
       default = cfg.port;
     };

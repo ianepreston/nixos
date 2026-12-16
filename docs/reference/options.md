@@ -12,8 +12,8 @@ the `options-reference` flake check fails when it is stale.
 Defaults are shown as declared (`defaultText`) where the declaration gives
 one, otherwise as evaluated against the option declarations of the
 `tests-server` module set with a placeholder host (`fixture.example`), so no
-host's own settings appear. Groups for home-manager and nix-darwin options
-say so in their introduction and are evaluated in a minimal stub of that
+host's own settings appear. Groups for home-manager options say so in their
+introduction and are evaluated in a minimal stub of that
 context instead. `<name>` in an option path and `‹name›` in a
 default stand for the attribute name of an entry in an attribute set of
 submodules. Option descriptions say what an option does; when and why to use
@@ -35,7 +35,6 @@ it is in [server app conventions](../server-apps.md) and the
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
 - [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myVibes`
-- [Local LLM inference (nix-darwin)](#local-llm-inference-nix-darwin): `myLlamaCpp`
 
 ## Container plumbing
 
@@ -1805,7 +1804,6 @@ over every `models.<name>` entry. Put those in `models`.
 Bind address. Leave at loopback when a reverse proxy on the
 same host fronts the service. NixOS may widen it in combination
 with `allowedClients`, which decides who can reach the port.
-Darwin requires 127.0.0.1.
 
 - **Type:** `string`
 - **Default:** `"127.0.0.1"`
@@ -1998,7 +1996,7 @@ Runtime credential file on the serving host; never its contents.
 
 Credential file encoding.
 
-- **Type:** `one of "env", "raw"`
+- **Type:** `value "env" (singular enum)`
 - **Default:** none (required)
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
@@ -2034,7 +2032,7 @@ Configured routing names, including idle models.
 
 Where operator commands run.
 
-- **Type:** `one of "linux", "darwin"`
+- **Type:** `value "linux" (singular enum)`
 - **Default:** none (required)
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
@@ -2675,33 +2673,3 @@ The coding-agent CLIs this aspect installs, keyed by name.
 - **Default:** `{ }`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/programs/vibes.nix`](../../modules/programs/vibes.nix)
-
-## Local LLM inference (nix-darwin)
-
-Options the nix-darwin side of `myLlamaCpp` adds to the shared ones above (`modules/system/_llama-cpp/darwin.nix`, registered by `modules/system/llama-cpp.nix`); evaluated here in a stub `aarch64-darwin` system with only that module.
-
-### `myLlamaCpp.dataDirectory`
-
-User-owned persistent model data and local API credential; outside the Nix store.
-
-- **Type:** `string`
-- **Default:** `"/Users/fixture/Library/Application Support/llama-cpp"`
-- **Declared in:** [`modules/system/llama-cpp.nix`](../../modules/system/llama-cpp.nix)
-
-### `myLlamaCpp.operator.prunePackage`
-
-Darwin prune executable with the same algorithm and GNU runtime as Linux.
-
-- **Type:** `package`
-- **Default:** none (required)
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/llama-cpp.nix`](../../modules/system/llama-cpp.nix)
-
-### `myLlamaCpp.piProvider`
-
-Published pi provider metadata for the local router; contains a runtime key-file reference.
-
-- **Type:** `attribute set of (JSON value)`
-- **Default:** `{ }`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/llama-cpp.nix`](../../modules/system/llama-cpp.nix)

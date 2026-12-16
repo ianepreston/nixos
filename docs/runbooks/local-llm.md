@@ -1,99 +1,13 @@
 # Local LLM Inference
 
-Two engines serve the fleet. `modules/system/llama-cpp.nix` (llama.cpp) runs on
-amos1 and the Apple Silicon `work` host, with a common typed model schema and
-preset renderer under `_llama-cpp/`; NixOS uses CUDA/systemd, Apple Silicon
-uses Metal/launchd. terra runs [Basalt](#terra-basalt) instead
+Two engines serve the fleet, both on NixOS. `modules/system/llama-cpp.nix`
+(llama.cpp, CUDA/systemd) runs on amos1, with a typed model schema and preset
+renderer under `_llama-cpp/`. terra runs [Basalt](#terra-basalt) instead
 (`modules/system/basalt.nix`, #1232). Both publish the same operator contract
-(`myLlamaCpp.operator` / `myBasalt.operator`: platform, cache, API URL,
-credential path and configured model names) and `evalTargets`, and operator
-tasks read whichever a host enables through `scripts/llm-host-attr.sh`, never
-private service settings.
-
-## Apple Silicon (`work`)
-
-The logged-in primary user's launchd agent serves **http://127.0.0.1:8080/v1**.
-`myLlamaCpp.port` is configurable; check availability with
-`lsof -nP -iTCP:8080 -sTCP:LISTEN` before changing/activating it. The bind is
-restricted to `127.0.0.1`, the bundled web UI is disabled (`--no-webui`), and
-there is no proxy, TLS, SSO or LAN listener.
-
-Both `code` and `text` select **gpt-oss-20b MXFP4**, at **32768**
-tokens with f16 KV cache, all layers on Metal and no CPU expert offload.
-Aliases, context and cache types come from `modules/hosts/work.nix` once;
-the preset and local pi provider are generated from that declaration. Only one
-model is resident at a time, and it sleeps after 600 idle seconds. A first
-request downloads uncached weights; activation itself downloads no models.
-The 48 GB unified memory is shared with macOS and applications. Start at 32k;
-measure memory pressure and real client behavior before raising it. Linux
-throughput measurements below do not predict Mac performance.
-
-Validated on the M4 Pro with Chrome, Safari, Slack, Teams and Obsidian running:
-pi 0.80.3 completed a streamed request and a `read` tool-call/result round trip.
-A synthetic 4989-token prompt with 128 generated tokens measured **662 tok/s
-prefill and 58 tok/s generation**, with normal macOS memory pressure and zero
-swap. Logs confirm **25/25 layers on Metal** and a 32768-token slot context.
-These are one throughput sample, not a coding-quality comparison. A temporary
-5-second idle setting released GPU allocations and woke successfully; the
-configured timeout remains 600 seconds. A temporary small second model also
-verified eviction in both directions under the one-resident-model limit.
-
-Data survives rebuilds, agent restarts and Nix GC under
-`~/Library/Application Support/llama-cpp/` (`myLlamaCpp.dataDirectory`):
-
-- `models/`: downloaded GGUFs, outside the Nix store (about 12 GB for the initial model).
-- `api-key`: a separate local credential, generated on first launch with mode
-  `0600`, read into the server environment at runtime. It never appears in the
-  plist, server argv, or Nix store. Clients read the same file. Missing keys are
-  generated; malformed/insecure existing files cause startup to fail.
-
-Activate after reviewing the build with `task build_darwin:work`. Inspect and
-control the agent as the primary user in their GUI login session:
-
-```sh
-launchctl print "gui/$(id -u)/org.nixos.llama-cpp"
-launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/org.nixos.llama-cpp.plist"
-launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/org.nixos.llama-cpp.plist"
-tail -f "$HOME/Library/Logs/llama-cpp/server.log"
-
-task llm:models HOST=work                 # local status and cache listing; no SSH
-task llm:models:fetch HOST=work           # explicit sequential download/load, one token per model
-task llm:models:prune HOST=work           # dry run
-task llm:models:prune HOST=work APPLY=true
-```
-
-Prune uses the same algorithm as Linux, with pinned GNU tools on Darwin. Its
-keep-set includes **every configured model**, including idle ones. It refuses
-to delete when the router is unreachable, a configured model is absent, or a
-candidate path holds a loaded configured model. It never prunes automatically.
-`HOST=terra` and `HOST=amos1` retain the existing remote SSH operations.
-
-Home Manager installs pi and combines the local provider with private work
-providers in `~/.pi/agent/models.json`. The local contribution consumes the
-published `myLlamaCpp.piProvider`; its aliases and limits are generated from
-the serving configuration. `settings.json`, authentication state and sessions
-remain writable and are not managed.
-
-The same local provider is available as `/etc/llama-cpp/pi-models.json` for
-standalone clients. It uses the OpenAI completions API and resolves the key
-through `!cat <credential-path>`. To try it with an isolated agent directory:
-
-```sh
-mkdir -p "$HOME/.pi/local-llama"
-cp /etc/llama-cpp/pi-models.json "$HOME/.pi/local-llama/models.json"
-PI_CODING_AGENT_DIR="$HOME/.pi/local-llama" pi --provider local --model code
-```
-
-For another OpenAI-compatible harness, set its base URL to
-`http://127.0.0.1:8080/v1`, model to `code` (or `text`), context to 32768 and
-have it read the local key file at runtime. Compatibility requires checking
-streaming and a complete tool-call/result exchange; API resemblance alone is
-not a guarantee for every harness. No `vibes` import or fleet sops key is needed.
-
-To roll back, remove the Darwin `llama-cpp` import and `myLlamaCpp` block from
-`work.nix`, including its `myPi.providers.local` contribution, then rebuild.
-Remove any manually copied provider example separately.
-Downloaded weights and the credential remain until explicitly deleted.
+(`myLlamaCpp.operator` / `myBasalt.operator`: cache, API URL, credential path
+and configured model names) and `evalTargets`, and operator tasks read
+whichever a host enables through `scripts/llm-host-attr.sh`, never private
+service settings.
 
 ## Linux (amos1 llama.cpp)
 
@@ -386,7 +300,7 @@ Current budgets (details in `modules/hosts/amos1.nix` and
 
 The arithmetic above sizes a *dense* model with global attention. Longer
 context or a file bigger than the card needs a different lever. These apply to
-llama.cpp hosts (amos1, `work`, and any future CUDA llama.cpp peer); Basalt
+llama.cpp hosts (amos1 and any future CUDA llama.cpp peer); Basalt
 places experts itself and does not take `-ncmoe`.
 
 **Sliding-window attention makes long context nearly free — gpt-oss-20b.**
@@ -395,8 +309,7 @@ with the prompt. Naive bytes-per-token arithmetic predicts ~3.1 GB of KV at
 131072; measured, KV *and* compute buffers together come to ~1254 MiB on top of
 12.1 GB of weights — 13352 MiB resident in all, for 1.5 GB of host RAM. MXFP4
 weights and ~3.6B active parameters of 20B do the rest. f16 KV at that context
-still OOMs, so `q8_0` is a prerequisite here and not a tuning choice. (`work`
-serves this model at 32768 today.)
+still OOMs, so `q8_0` is a prerequisite here and not a tuning choice.
 
 **`nCpuMoeLayers` puts a model bigger than the card on the card — MoE GGUFs.**
 When weights exceed VRAM, `-ngl` is the wrong tool: dropping whole layers to
@@ -786,9 +699,9 @@ IDs within a provider fail evaluation. Credentials are runtime references,
 never token values embedded in Nix.
 
 `vibes` imports this module and contributes the Linux inference providers;
-`work` imports it directly and contributes the local Metal provider. Internal
-work endpoints, model lists and OAuth helper commands live in the private
-`nix-secrets` work Home Manager module, which contributes to the same option.
+`work` imports it directly without a local provider. Internal work endpoints,
+model lists and OAuth helper commands live in the private `nix-secrets` work
+Home Manager module, which contributes to the same option.
 Each enabled host gets one Nix-managed pi installation, without pulling the
 rest of `vibes` into the Mac.
 

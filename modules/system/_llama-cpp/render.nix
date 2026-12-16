@@ -1,6 +1,6 @@
 { lib, cfg }:
 {
-  # Shared router policy; platform adapters add only platform/service flags.
+  # Router policy; the service adapter adds only service flags.
   routerFlags = [
     "--models-max"
     "1"
