@@ -216,7 +216,11 @@ each, labelled per the finding labels in
 
 1. **Correctness** — it does what the issue asks, including edge cases (absent
    vs zero, empty input, first run, restart). Where it matters, check the
-   rendered config or output, not just the source.
+   rendered config or output, not just the source. An organization-only change
+   (architecture rule 8) proves its "no rendered change" claim with
+   `task compare:configs BASE=origin/<default> -- --expect-same-all`, or names
+   the configurations it intends to change
+   ([how](../../docs/agents/testing-and-bootstrap.md#flake-checks-task-check-and-ci)).
 2. **Scope** — nothing the issue ruled out, no unrelated churn, and every
    ancillary change was approved in Phase 6.
 3. **Existing contracts** — published option surfaces and contracts keep their
