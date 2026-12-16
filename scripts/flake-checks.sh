@@ -7,16 +7,19 @@
 # in what order, and how to report what it did not run. Output-shape and
 # derivation validation is nix's own: `eval-outputs` IS
 # `nix flake check --no-build --all-systems`, not a re-implementation.
-# Requires nix, bash and jq on PATH.
+# Requires nix, bash and jq on PATH; compare-configs also needs git.
 #
 #   flake-checks.sh [--flake REF] MODE [options]
 #
-# Modes (compose them; each is one CI step):
+# Modes (validation modes also serve as individual CI steps):
 #   lock           assert flake.lock matches flake.nix without re-locking
 #   eval-configs   evaluate the drvPath of every nixos/darwin configuration
 #                  toplevel and home activationPackage, one at a time;
 #                  names are discovered, never listed here, and each of
 #                  the three kinds must exist and be non-empty
+#   compare-configs compare base/head configuration drvPaths, normalizing the
+#                  self registry source; differences are informational unless
+#                  --expect-same or --expect-same-all asserts equality
 #   eval-outputs   `nix flake check --no-build --all-systems`: nix's own
 #                  output-shape, derivation, overlay, module and app checks
 #                  for every system, evaluated but not built (local only; its
@@ -31,7 +34,8 @@
 # Options:
 #   --flake REF       flake to check (default: the checkout holding this script);
 #                     every stage passes REF to nix verbatim (git metadata,
-#                     ?dir= and all), so every stage checks the same flake
+#                     ?dir= and all), so every stage checks the same flake;
+#                     compare-configs also evaluates the resolved --base
 #   --system S        lint/build-checks platform (default: `nix config show system`)
 #   --remote-builder  allow a --system this machine cannot build natively, once
 #                     `nix config show builders` declares a machine for it with
@@ -56,6 +60,12 @@
 #                     (repeatable); it is reported DEFERRED, never PASS. For CI,
 #                     where the build matrix evaluates those hosts anyway. Every
 #                     NAME must be a discovered nixosConfiguration, or it FAILs.
+#   --base REV        compare-configs: required Git revision in the head's local
+#                     repository (or this script's checkout for a remote head)
+#   --expect-same NAME...
+#                     compare-configs: require these names to be SAME across all
+#                     kinds containing them (repeatable; unknown names fail)
+#   --expect-same-all  compare-configs: require every configuration to be SAME
 #
 # Every nix call passes --no-update-lock-file: the committed lock is what is
 # checked, and nothing here writes flake.lock. Every build requests all of a
@@ -75,12 +85,17 @@
 #   0  every executed item passed (DEFERRED items were not executed)
 #   1  at least one item failed, or a stage could not run
 #   2  usage error, a nix setting could not be read, or a platform this
-#      machine may not build
+#      machine may not build, or an unsafe comparison worktree
 set -euo pipefail
 
 # Empty until main: --flake, or default_flake (the checkout holding this file).
 FLAKE=""
+BASE_FLAKE=""
+COMPARE_APPLY=""
+COMPARE_DRV=""
 NIX_FLAGS=(--no-update-lock-file)
+# Normalizes both registry JSON and NIX_PATH derived from registry.self.to.
+SELF_PIN='c.extendModules { modules = [ ({ lib, ... }: { nix.registry.self.to = lib.mkForce { type = "path"; path = "/nix/store/00000000000000000000000000000000-self"; }; }) ]; }'
 NAME_RE='^[A-Za-z0-9_][A-Za-z0-9_+.-]*$'
 SYSTEM_RE='^[a-z0-9_]+-[a-z0-9_]+$'
 # nixosConfigurations/darwinConfigurations share the toplevel path; Home
@@ -99,10 +114,11 @@ PARTS=()
 BUILDERS=()
 NATIVES=()
 TRIMMED=""
+URI_PATH=""
 
 die_usage() {
   echo "flake-checks: $*" >&2
-  echo "usage: flake-checks.sh [--flake REF] {lock|eval-configs|eval-outputs|lint|build-checks|local} [--system S] [--remote-builder] [--exclude NAME]... [--shard I/N] [--list] [--exclude-config NAME]..." >&2
+  echo "usage: flake-checks.sh [--flake REF] {lock|eval-configs|compare-configs|eval-outputs|lint|build-checks|local} [--system S] [--remote-builder] [--exclude NAME]... [--shard I/N] [--list] [--exclude-config NAME]... [--base REV] [--expect-same NAME...] [--expect-same-all]" >&2
   exit 2
 }
 
@@ -140,14 +156,14 @@ in_ci() { [ "${GITHUB_ACTIONS:-}" = true ]; }
 group_start() { if in_ci; then echo "::group::$1"; else echo "==> $1"; fi; }
 group_end() { if in_ci; then echo "::endgroup::"; fi; }
 
-# record STATUS LABEL [DETAIL] — STATUS is PASS, FAIL, DEFERRED or NOT-RUN.
+# record STATUS LABEL [DETAIL] — validation or comparison status.
 # Must run in the main shell (never inside $(...)), or the result is lost;
 # DETAIL must already be computed and status-checked by the caller.
 record() {
   local line
   printf -v line '%-8s %s%s' "$1" "$2" "${3:+  ($3)}"
   RESULTS+=("$line")
-  case $1 in FAIL | NOT-RUN) FAILED=1 ;; esac
+  case $1 in FAIL | NOT-RUN | ADDED | REMOVED | EVAL-FAIL) FAILED=1 ;; esac
 }
 
 summary() {
@@ -420,6 +436,188 @@ stage_eval_configs() {
   done
 }
 
+# URI paths must be decoded before inspecting Git state, or an encoded path
+# could bypass the merge/rebase guard. Plain filesystem references stay literal.
+decode_uri_path() {
+  local rest=$1 hex char
+  URI_PATH=""
+  while [[ $rest == *%* ]]; do
+    URI_PATH="$URI_PATH${rest%%\%*}"
+    rest=${rest#*%}
+    hex=${rest:0:2}
+    [[ $hex =~ ^[0-9A-Fa-f]{2}$ ]] && [ "$hex" != 00 ] || refuse "invalid escape in local flake URI"
+    printf -v char '%b' "\\x$hex"
+    URI_PATH="$URI_PATH$char"
+    rest=${rest:2}
+  done
+  URI_PATH="$URI_PATH$rest"
+}
+
+# Resolve REV once, so a moving branch cannot change the base between hosts.
+# Only local head refs have a worktree to guard; remote heads use this script's
+# repository for the base. Nix still receives the head reference verbatim.
+comparison_base() {
+  local rev=$1 head_dir=${FLAKE%%\?*} repo saved prefix query field state state_path sha encoded
+  case $head_dir in
+    path:*)
+      decode_uri_path "${head_dir#path:}"
+      head_dir=$URI_PATH
+      ;;
+    git+file://*)
+      decode_uri_path "${head_dir#git+file://}"
+      head_dir=$URI_PATH
+      ;;
+    *:*) head_dir="" ;;
+  esac
+  if [ -n "$head_dir" ] && [ -d "$head_dir" ]; then
+    repo=$head_dir
+    for state in MERGE_HEAD rebase-merge rebase-apply; do
+      state_path=$(git -C "$repo" rev-parse --path-format=absolute --git-path "$state") || refuse "cannot inspect head worktree $repo"
+      if [ -e "$state_path" ] || [ -L "$state_path" ]; then
+        refuse "head worktree has an in-progress merge or rebase ($state); finish it before comparing"
+      fi
+    done
+    prefix=$(git -C "$repo" rev-parse --show-prefix) || refuse "cannot locate head flake in its repository"
+    prefix=$(jq -nr --arg path "$prefix" '$path | split("/") | map(@uri) | join("/")') || refuse "cannot encode base flake directory"
+  else
+    saved=$FLAKE
+    default_flake
+    repo=$FLAKE
+    FLAKE=$saved
+    prefix=""
+  fi
+  repo=$(git -C "$repo" rev-parse --show-toplevel) || refuse "cannot locate Git repository for --base"
+  sha=$(git -C "$repo" rev-parse --verify --end-of-options "$rev^{commit}") || refuse "--base does not resolve to a commit: $rev"
+  encoded=$(jq -nr --arg path "$repo" '$path | split("/") | map(@uri) | join("/")') || refuse "cannot encode base repository path"
+  # Keep a subflake's directory on the base as well as the verbatim head.
+  query=""
+  case $FLAKE in *\?*) query=${FLAKE#*\?} ;; esac
+  split_on '&' "$query"
+  for field in ${PARTS[@]+"${PARTS[@]}"}; do
+    case $field in dir=*) prefix="$prefix${field#dir=}" ;; esac
+  done
+  BASE_FLAKE="git+file://$encoded?rev=$sha"
+  if [ -n "$prefix" ]; then
+    prefix=${prefix%/}
+    BASE_FLAKE="$BASE_FLAKE&dir=$prefix"
+  fi
+}
+
+# Darwin's unmanaged-Nix defaults throw if registry is accessed, so test enable
+# first. Do not add self to a registry that does not already embed it.
+comparison_apply() {
+  local kind=$1 path=$2 condition='c.config.nix.registry ? self'
+  if [ "$kind" = darwinConfigurations ]; then
+    condition="c.config.nix.enable && $condition"
+  fi
+  COMPARE_APPLY="c: let pinned = $condition; rendered = if pinned then $SELF_PIN else c; in (if pinned then \"pinned \" else \"unpinned \") + rendered.$path.drvPath"
+}
+
+# The pin marker and drvPath come from the same evaluation, so reporting does
+# not need another read of a potentially changing head tree.
+comparison_drv() {
+  local installable=$1 label=$2 side=$3 output pin
+  COMPARE_DRV=ERROR
+  if ! output=$(nix eval --raw "$installable" --apply "$COMPARE_APPLY" "${NIX_FLAGS[@]}"); then
+    return 1
+  fi
+  case $output in
+    "pinned "*)
+      pin=pinned
+      output=${output#pinned }
+      ;;
+    "unpinned "*)
+      pin=unpinned
+      output=${output#unpinned }
+      ;;
+    *) return 1 ;;
+  esac
+  [ -n "$output" ] || return 1
+  COMPARE_DRV=$output
+  if [ "$pin" = unpinned ]; then
+    record INFO "compare $label" "compared unpinned at $side"
+  fi
+  return 0
+}
+
+stage_compare_configs() {
+  local base=$1 expect_all=$2 kind_spec kind path name base_ok head_ok b h status
+  local same=0 diff=0 added=0 removed=0 errors=0 total=0
+  local -a base_names head_names names seen=()
+  shift 2
+  comparison_base "$base"
+  echo "flake-checks: compare base=$BASE_FLAKE head=$FLAKE"
+  echo "flake-checks: do not change the head tree during this run; each configuration reads it separately."
+  echo "flake-checks: self is pinned only when registered (Darwin also requires nix.enable); otherwise compared unpinned."
+  for kind_spec in "${CONFIG_KINDS[@]}"; do
+    kind=${kind_spec%% *}
+    path=${kind_spec#* }
+    base_ok=true head_ok=true
+    base_names=() head_names=() names=()
+    if read_names "$BASE_FLAKE#$kind" "compare base $kind"; then
+      base_names=(${NAMES[@]+"${NAMES[@]}"})
+    else
+      base_ok=false
+    fi
+    if read_names "$FLAKE#$kind" "compare head $kind"; then
+      head_names=(${NAMES[@]+"${NAMES[@]}"})
+    else
+      head_ok=false
+    fi
+    for name in ${base_names[@]+"${base_names[@]}"} ${head_names[@]+"${head_names[@]}"}; do
+      in_list "$name" ${names[@]+"${names[@]}"} || names+=("$name")
+    done
+    if [ ${#names[@]} -eq 0 ] && { [ "$base_ok" = false ] || [ "$head_ok" = false ]; }; then
+      record EVAL-FAIL "$kind * ERROR ERROR"
+      errors=$((errors + 1))
+    fi
+    comparison_apply "$kind" "$path"
+    for name in ${names[@]+"${names[@]}"}; do
+      seen+=("$name")
+      total=$((total + 1))
+      b=- h=-
+      if [ "$base_ok" = false ]; then
+        b=ERROR
+      elif in_list "$name" ${base_names[@]+"${base_names[@]}"}; then
+        if comparison_drv "$BASE_FLAKE#$kind.\"$name\"" "$kind.$name" base; then
+          b=$COMPARE_DRV
+        else
+          b=ERROR
+        fi
+      fi
+      if [ "$head_ok" = false ]; then
+        h=ERROR
+      elif in_list "$name" ${head_names[@]+"${head_names[@]}"}; then
+        if comparison_drv "$FLAKE#$kind.\"$name\"" "$kind.$name" head; then
+          h=$COMPARE_DRV
+        else
+          h=ERROR
+        fi
+      fi
+      if [ "$b" = ERROR ] || [ "$h" = ERROR ]; then
+        status=EVAL-FAIL errors=$((errors + 1))
+      elif [ "$b" = - ]; then
+        status=ADDED added=$((added + 1))
+      elif [ "$h" = - ]; then
+        status=REMOVED removed=$((removed + 1))
+      elif [ "$b" = "$h" ]; then
+        status=SAME same=$((same + 1))
+      else
+        status=DIFF diff=$((diff + 1))
+      fi
+      record "$status" "$kind $name $b $h"
+      if [ "$status" != SAME ] && { [ "$expect_all" = true ] || in_list "$name" "$@"; }; then
+        record FAIL "compare $kind.$name" "expected SAME, got $status"
+      fi
+    done
+  done
+  for name in "$@"; do
+    in_list "$name" ${seen[@]+"${seen[@]}"} || record FAIL "compare $name" "--expect-same names no such configuration"
+  done
+  [ "$total" -gt 0 ] || record FAIL "compare configs" "no configurations"
+  record INFO "compare configs: SAME=$same DIFF=$diff ADDED=$added REMOVED=$removed EVAL-FAIL=$errors"
+}
+
 stage_eval_outputs() {
   group_start "eval outputs: nix flake check --no-build --all-systems"
   if nix flake check --no-build --all-systems "$FLAKE" "${NIX_FLAGS[@]}"; then
@@ -570,6 +768,7 @@ flake-checks: $system checks were evaluated but NOT built; they remain deferred 
 
 main() {
   local mode="" system="" remote=false shard="" list=false excludes=() config_excludes=()
+  local base="" expect_all=false expected=()
   while [ $# -gt 0 ]; do
     case $1 in
       --flake)
@@ -609,11 +808,31 @@ main() {
         config_excludes+=("$2")
         shift 2
         ;;
+      --base)
+        [ $# -ge 2 ] && [ -n "$2" ] || die_usage "--base needs a non-empty revision"
+        [ -z "$base" ] || die_usage "--base given twice"
+        base=$2
+        shift 2
+        ;;
+      --expect-same)
+        shift
+        [ $# -gt 0 ] && [[ $1 =~ $NAME_RE ]] || die_usage "--expect-same needs configuration names"
+        while [ $# -gt 0 ]; do
+          case $1 in --*) break ;; esac
+          [[ $1 =~ $NAME_RE ]] || die_usage "invalid configuration name: $1"
+          expected+=("$1")
+          shift
+        done
+        ;;
+      --expect-same-all)
+        expect_all=true
+        shift
+        ;;
       -h | --help)
         sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
         exit 0
         ;;
-      lock | eval-configs | eval-outputs | lint | build-checks | local)
+      lock | eval-configs | compare-configs | eval-outputs | lint | build-checks | local)
         [ -z "$mode" ] || die_usage "one mode per invocation (got $mode and $1)"
         mode=$1
         shift
@@ -632,6 +851,11 @@ main() {
   [ "$mode" = build-checks ] || [ ${#excludes[@]} -eq 0 ] || die_usage "--exclude applies to build-checks only"
   [ "$mode" = build-checks ] || { [ -z "$shard" ] && [ "$list" = false ]; } || die_usage "--shard/--list apply to build-checks only"
   [ "$mode" = eval-configs ] || [ ${#config_excludes[@]} -eq 0 ] || die_usage "--exclude-config applies to eval-configs only"
+  if [ "$mode" = compare-configs ]; then
+    [ -n "$base" ] || die_usage "compare-configs requires --base REV"
+  else
+    [ -z "$base" ] && [ "$expect_all" = false ] && [ ${#expected[@]} -eq 0 ] || die_usage "--base/--expect-same/--expect-same-all apply to compare-configs only"
+  fi
   command -v jq >/dev/null || refuse "jq is required on PATH"
 
   if [ "$mode" = lint ] || [ "$mode" = build-checks ] || [ "$mode" = local ]; then
@@ -646,6 +870,7 @@ main() {
   case $mode in
     lock) stage_lock ;;
     eval-configs) stage_eval_configs ${config_excludes[@]+"${config_excludes[@]}"} ;;
+    compare-configs) stage_compare_configs "$base" "$expect_all" ${expected[@]+"${expected[@]}"} ;;
     eval-outputs) stage_eval_outputs ;;
     lint) stage_lint "$system" ;;
     build-checks) stage_build_checks "$system" "${shard:-1/1}" "$list" ${excludes[@]+"${excludes[@]}"} ;;

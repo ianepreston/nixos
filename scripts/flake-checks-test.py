@@ -29,6 +29,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 REPO = (
     Path(sys.argv.pop(1)).resolve()
@@ -62,6 +63,8 @@ for ov in fx.get("overrides", []):
 
 
 def same_flake(flake):
+    if flake == os.environ.get("STUB_BASE_FLAKE"):
+        return True
     want = os.environ["STUB_FLAKE"]
     if ":" in want or "?" in want:
         return flake == want
@@ -121,16 +124,32 @@ elif args[:2] == ["flake", "check"]:
         print("error: flake attribute 'checks.x.y' is not a derivation", file=sys.stderr)
         sys.exit(1)
 elif args[0] == "eval":
+    installable = next(a for a in args[1:] if "#" in a)
+    if installable.partition("#")[0] == os.environ.get("STUB_BASE_FLAKE"):
+        fx = fx.get("base", fx)
     if fx.get("stale_lock"):
         sys.exit(1)
-    installable = next(a for a in args[1:] if "#" in a)
     parts = attr_path(installable)
     failing("fail_eval", parts)
     key = ".".join(parts)
     if "--raw" in args:
-        assert parts[-1] == "drvPath", parts
-        lookup(parts[:2])
-        print(f"/nix/store/0000-{parts[1]}.drv", end="")
+        node = lookup(parts[:2])
+        drv = fx.get("drv_paths", {}).get(".".join(parts[:2]),
+              f"/nix/store/0000-{parts[1]}.drv")
+        if "--apply" in args:
+            assert len(parts) == 2, parts
+            apply = args[args.index("--apply") + 1]
+            assert apply.endswith(".drvPath"), args
+            has_self = node.get("registry_self", parts[0] == "nixosConfigurations")
+            pinned = "c.config.nix.registry ? self" not in apply or has_self
+            if "c.config.nix.enable &&" in apply:
+                pinned = pinned and node.get("nix_enable", True)
+            if not pinned:
+                drv = node.get("unpinned_drv", drv)
+            print(("pinned " if pinned else "unpinned ") + drv, end="")
+        else:
+            assert parts[-1] == "drvPath", parts
+            print(drv, end="")
     elif args[args.index("--apply") + 1] == "builtins.attrNames":
         if key in fx.get("raw_json", {}):
             sys.stdout.write(fx["raw_json"][key])
@@ -223,7 +242,7 @@ class Harness(unittest.TestCase):
     def drive(self, *argv, **env):
         self.log.write_text("")
         return subprocess.run(
-            [BASH, str(DRIVER), "--flake", self.flake, *argv],
+            [BASH, str(getattr(self, "driver", DRIVER)), "--flake", self.flake, *argv],
             check=False,
             env={**self.env, **env},
             capture_output=True,
@@ -275,6 +294,381 @@ class Harness(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         for line in lines:
             self.assertIn(line, r.stdout)
+
+
+class Comparison(Harness):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp.resolve() / "comparison repo"
+        (self.repo / "scripts").mkdir(parents=True)
+        self.driver = self.repo / "scripts" / DRIVER.name
+        shutil.copy(DRIVER, self.driver)
+        (self.repo / "flake.nix").write_text("{ outputs = _: {}; }\n")
+        self.env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git(
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        )
+        self.sha = self.git("rev-parse", "HEAD").stdout.strip()
+        self.base_ref = f"git+file://{quote(str(self.repo))}?rev={self.sha}"
+        self.flake = str(self.repo)
+        self.env.update(STUB_FLAKE=self.flake, STUB_BASE_FLAKE=self.base_ref)
+
+    def git(self, *argv):
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *argv],
+            env=self.env,
+            check=True,
+            text=True,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        )
+
+    def compare(self, *args, **env):
+        return self.drive("compare-configs", "--base", "HEAD", *args, **env)
+
+    def rows(self, r):
+        return [
+            line.split()
+            for line in r.stdout.splitlines()
+            if line.split()
+            and line.split()[0] in ("SAME", "DIFF", "ADDED", "REMOVED", "EVAL-FAIL")
+        ]
+
+    def test_same_and_the_actual_pin_on_both_sides(self):
+        r = self.compare("--expect-same-all")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rows = self.rows(r)
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(s == "SAME" and b == h for s, _, _, b, h in rows))
+        self.assertIn("SAME=4 DIFF=0 ADDED=0 REMOVED=0 EVAL-FAIL=0", r.stdout)
+        self.assertIn("do not change the head tree", r.stdout)
+        self.assertIn("otherwise compared unpinned", r.stdout)
+        raw = [c for c in self.calls() if "--raw" in c]
+        self.assertEqual(len(raw), 8)
+        pin = 'nix.registry.self.to = lib.mkForce { type = "path"; path = "/nix/store/00000000000000000000000000000000-self"; }'
+        for i, call in enumerate(raw):
+            ref = next(a for a in call if "#" in a)
+            self.assertEqual(
+                ref.partition("#")[0], self.base_ref if i % 2 == 0 else self.flake
+            )
+            apply = call[call.index("--apply") + 1]
+            self.assertIn(pin, apply)
+            self.assertIn("c.extendModules", apply)
+            if "darwinConfigurations" in ref:
+                self.assertIn(
+                    "c.config.nix.enable && c.config.nix.registry ? self", apply
+                )
+            else:
+                self.assertIn("pinned = c.config.nix.registry ? self", apply)
+            if "homeConfigurations" in ref:
+                self.assertTrue(apply.endswith(".activationPackage.drvPath"))
+        self.assertEqual(self.built(), [])
+        self.assert_lock_preserved()
+
+    def test_removing_self_registry_is_different_and_reports_unpinned_head(self):
+        self.set_fixture(
+            flake={
+                "nixosConfigurations": {
+                    "hpp-1": {
+                        "registry_self": False,
+                        "unpinned_drv": "/nix/store/no-self-registry.drv",
+                    },
+                    "terra": {},
+                }
+            },
+            base=fixture(),
+        )
+        for args, status in (((), 0), (("--expect-same", "hpp-1"), 1)):
+            with self.subTest(args=args):
+                r = self.compare(*args)
+                self.assertEqual(r.returncode, status, r.stdout + r.stderr)
+                self.assertIn(
+                    [
+                        "DIFF",
+                        "nixosConfigurations",
+                        "hpp-1",
+                        "/nix/store/0000-hpp-1.drv",
+                        "/nix/store/no-self-registry.drv",
+                    ],
+                    self.rows(r),
+                )
+                self.assertIn(
+                    "compare nixosConfigurations.hpp-1  (compared unpinned at head)",
+                    r.stdout,
+                )
+                self.assertNotIn(
+                    "compare nixosConfigurations.hpp-1  (compared unpinned at base)",
+                    r.stdout,
+                )
+
+    def test_unpinned_notes_name_each_configuration_and_side(self):
+        self.set_fixture(
+            flake={
+                "darwinConfigurations": {
+                    "work": {"registry_self": True, "nix_enable": False}
+                }
+            },
+            base=fixture(),
+        )
+        summary = self.tmp / "summary.md"
+        r = self.compare(GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for output in (r.stdout, summary.read_text()):
+            for name in ("darwinConfigurations.work", "homeConfigurations.penguin"):
+                for side in ("base", "head"):
+                    self.assertIn(
+                        f"compare {name}  (compared unpinned at {side})", output
+                    )
+            self.assertNotIn(
+                "compare nixosConfigurations.hpp-1  (compared unpinned", output
+            )
+            self.assertNotIn(
+                "compare nixosConfigurations.terra  (compared unpinned", output
+            )
+
+    def test_diff_is_informational_and_expectations_are_selective(self):
+        self.set_fixture(
+            drv_paths={"nixosConfigurations.terra": "/nix/store/changed.drv"},
+            base=fixture(),
+        )
+        for args, status in (
+            ((), 0),
+            (("--expect-same", "hpp-1", "work", "penguin"), 0),
+            (("--expect-same", "terra"), 1),
+            (("--expect-same", "work", "--expect-same", "terra"), 1),
+            (("--expect-same-all",), 1),
+        ):
+            with self.subTest(args=args):
+                r = self.compare(*args)
+                self.assertEqual(r.returncode, status, r.stdout + r.stderr)
+                self.assertEqual(
+                    [row[2] for row in self.rows(r) if row[0] == "DIFF"], ["terra"]
+                )
+                if status:
+                    self.assertIn("expected SAME, got DIFF", r.stdout)
+
+    def test_unknown_expectation_fails(self):
+        r = self.compare("--expect-same", "absent")
+        self.assert_failed(r, "--expect-same names no such configuration")
+
+    def test_expectation_applies_to_every_kind_with_that_name(self):
+        self.set_fixture(
+            flake={"homeConfigurations": {"terra": {}}},
+            drv_paths={"homeConfigurations.terra": "/nix/store/changed.drv"},
+            base=fixture(flake={"homeConfigurations": {"terra": {}}}),
+        )
+        r = self.compare("--expect-same", "terra")
+        self.assert_failed(r, "compare homeConfigurations.terra")
+        self.assertIn("SAME     nixosConfigurations terra", r.stdout)
+
+    def test_added_and_removed_are_not_evaluation_failures(self):
+        self.set_fixture(
+            flake={
+                "nixosConfigurations": {"new": {}, "terra": {}},
+                "homeConfigurations": {},
+            },
+            base=fixture(),
+        )
+        r = self.compare()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual({row[0] for row in self.rows(r)}, {"SAME", "ADDED", "REMOVED"})
+        rows = {tuple(row[:3]): row[3:] for row in self.rows(r)}
+        self.assertEqual(rows[("ADDED", "nixosConfigurations", "new")][0], "-")
+        self.assertEqual(rows[("REMOVED", "nixosConfigurations", "hpp-1")][1], "-")
+        self.assertEqual(rows[("REMOVED", "homeConfigurations", "penguin")][1], "-")
+        self.assertIn("SAME=2 DIFF=0 ADDED=1 REMOVED=2 EVAL-FAIL=0", r.stdout)
+
+    def test_eval_failures_on_either_side_never_compare_same_and_continue(self):
+        for head, base in ((True, False), (False, True), (True, True)):
+            with self.subTest(head=head, base=base):
+                self.set_fixture(
+                    fail_eval=["nixosConfigurations.hpp-1"] if head else [],
+                    base=fixture(
+                        fail_eval=["nixosConfigurations.hpp-1"] if base else []
+                    ),
+                )
+                r = self.compare()
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                rows = self.rows(r)
+                self.assertEqual(rows[0][0], "EVAL-FAIL")
+                self.assertEqual(rows[0][3] == "ERROR", base)
+                self.assertEqual(rows[0][4] == "ERROR", head)
+                self.assertEqual(sum(row[0] == "SAME" for row in rows), 3)
+
+    def test_empty_drv_is_a_failure_including_for_an_added_configuration(self):
+        for base in (fixture(), fixture(flake={"nixosConfigurations": {}})):
+            self.set_fixture(drv_paths={"nixosConfigurations.hpp-1": ""}, base=base)
+            r = self.compare()
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn(
+                ["EVAL-FAIL", "nixosConfigurations", "hpp-1"],
+                [row[:3] for row in self.rows(r)],
+            )
+
+    def test_discovery_failure_is_not_treated_as_an_absent_configuration(self):
+        for bad in (
+            {"raw_names": {"nixosConfigurations": ["good", "bad name"]}},
+            {"raw_json": {"nixosConfigurations": "["}},
+            {"fail_eval": ["nixosConfigurations"]},
+        ):
+            for side in ("head", "base", "both"):
+                with self.subTest(bad=bad, side=side):
+                    self.set_fixture(
+                        **(bad if side != "base" else {}),
+                        base=fixture(**(bad if side != "head" else {})),
+                    )
+                    r = self.compare()
+                    self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                    self.assertTrue(any(row[0] == "EVAL-FAIL" for row in self.rows(r)))
+                    self.assertFalse(
+                        any(row[0] in ("ADDED", "REMOVED") for row in self.rows(r))
+                    )
+                    self.assertIn("SAME     homeConfigurations penguin", r.stdout)
+
+    def test_no_configurations_cannot_pass_vacuously(self):
+        empty = {
+            k: {}
+            for k in (
+                "nixosConfigurations",
+                "darwinConfigurations",
+                "homeConfigurations",
+            )
+        }
+        self.set_fixture(flake=empty, base=fixture(flake=empty))
+        r = self.compare()
+        self.assert_failed(r, "no configurations")
+
+    def test_base_is_required_and_revision_is_validated_before_nix(self):
+        for args in (
+            ("compare-configs",),
+            ("compare-configs", "--base", "missing"),
+            ("compare-configs", "--base", "--help"),
+        ):
+            with self.subTest(args=args):
+                r = self.drive(*args)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_refuses_merge_and_both_rebase_states_in_a_linked_worktree(self):
+        linked = self.tmp / "linked worktree"
+        self.git("worktree", "add", "--detach", str(linked), "HEAD")
+        for state in ("MERGE_HEAD", "rebase-merge", "rebase-apply"):
+            state_path = Path(
+                self.git(
+                    "-C",
+                    str(linked),
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-path",
+                    state,
+                ).stdout.strip()
+            )
+            state_path.touch()
+            try:
+                for ref in (
+                    str(linked),
+                    f"path:{quote(str(linked))}",
+                    f"git+file://{quote(str(linked))}",
+                ):
+                    with self.subTest(state=state, ref=ref):
+                        r = self.compare("--flake", ref)
+                        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                        self.assertIn("in-progress merge or rebase", r.stderr)
+                        self.assertEqual(self.calls(), [])
+            finally:
+                state_path.unlink()
+
+    def test_head_ref_is_verbatim_and_subflake_dir_reaches_base(self):
+        sub = self.repo / "sub dir"
+        sub.mkdir()
+        for ref, suffix in (
+            (f"path:{self.repo}?dir=sub%20dir", "&dir=sub%20dir"),
+            (
+                f"git+file://{quote(str(self.repo))}?dir=sub%20dir&rev={self.sha}",
+                "&dir=sub%20dir",
+            ),
+            (str(sub), "&dir=sub%20dir"),
+            ("github:example/flake/revision", ""),
+        ):
+            with self.subTest(ref=ref):
+                r = self.compare(
+                    "--flake",
+                    ref,
+                    STUB_FLAKE=ref,
+                    STUB_BASE_FLAKE=self.base_ref + suffix,
+                )
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                refs = [
+                    a.partition("#")[0] for c in self.calls() for a in c if "#" in a
+                ]
+                self.assertEqual(set(refs), {ref, self.base_ref + suffix})
+                self.assert_lock_preserved()
+
+    def test_comparison_results_reach_step_summary(self):
+        summary = self.tmp / "summary.md"
+        r = self.compare(GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("SAME     darwinConfigurations work", summary.read_text())
+        self.assertIn("SAME=4", summary.read_text())
+
+    def test_task_requires_base_and_quotes_revision_and_extra_arguments(self):
+        task = shutil.which("task")
+        if task is None:
+            self.skipTest("go-task not available")
+        text = (REPO / "Taskfile.yaml").read_text()
+        head, _, rest = text.partition("includes:")
+        (self.repo / "Taskfile.yaml").write_text(head + rest[rest.index("\ntasks:") :])
+
+        def run(*args, **env):
+            self.log.write_text("")
+            return subprocess.run(
+                [task, "--silent", "compare:configs", *args],
+                cwd=self.repo,
+                env={**self.env, **env},
+                check=False,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=120,
+            )
+
+        r = run()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BASE", r.stdout + r.stderr)
+        self.assertEqual(self.calls(), [])
+        r = run("BASE=HEAD", "--", "--expect-same-all")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("SAME=4", r.stdout)
+
+        marker = self.tmp / "injected"
+        r = run(f"BASE=HEAD; touch {marker}")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(marker.exists())
+        ref = f"github:example/flake/$(touch {marker}); echo oops"
+        r = run(
+            "BASE=HEAD",
+            "--",
+            "--flake",
+            ref,
+            "--expect-same",
+            "work",
+            "penguin",
+            STUB_FLAKE=ref,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(marker.exists())
 
 
 class Discovery(Harness):
@@ -1182,6 +1576,17 @@ class Interface(Harness):
             ["local", "--shard", "1/2"],
             ["local", "--exclude-config", "hpp-1"],
             ["--flake", "", "lock"],
+            ["compare-configs"],
+            ["compare-configs", "--base"],
+            ["compare-configs", "--base", ""],
+            ["compare-configs", "--base", "a", "--base", "b"],
+            ["compare-configs", "--base", "a", "--expect-same"],
+            ["compare-configs", "--base", "a", "--expect-same", "bad name"],
+            ["compare-configs", "--base", "a", "--expect-same", "--expect-same-all"],
+            ["compare-configs", "--base", "a", "--system", "x86_64-linux"],
+            ["eval-configs", "--base", "HEAD"],
+            ["eval-configs", "--expect-same", "hpp-1"],
+            ["eval-configs", "--expect-same-all"],
         ):
             with self.subTest(argv=argv):
                 r = self.drive(*argv)
