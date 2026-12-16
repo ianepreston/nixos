@@ -265,16 +265,6 @@ downloads, derived metrics, or re-downloadable caches.
 - **Default:** `true`
 - **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
 
-### `myAppState.<name>.backupPath`
-
-Path to back up with restic. Null (the default) backs
-up `stateDir`; override only when the backup source
-differs from the preserved directory.
-
-- **Type:** `null or string`
-- **Default:** `null`
-- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
-
 ### `myAppState.<name>.dynamicUser`
 
 The owning service uses systemd `DynamicUser=` with a
