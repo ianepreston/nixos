@@ -1,4 +1,3 @@
-# Minimal User - Simple Aspect
 # Temp password for minimal builds like installer and ISO
 _: {
   flake.modules.nixos.minimal-user =

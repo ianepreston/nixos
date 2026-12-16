@@ -1,4 +1,3 @@
-# Server backups - Simple Aspect
 # Two-phase backup strategy for server hosts:
 #   1. services.postgresqlBackup dumps every postgres database to
 #      /var/backup/postgresql; services.mysqlBackup dumps every mariadb

@@ -189,8 +189,9 @@ Full rules, rationale, and examples: [docs/agents/architecture.md](docs/agents/a
 
 - `modules/system/*.nix` — NixOS modules (`flake.modules.nixos.<name>`),
   including cross-cutting `my*` option surfaces declared beside the service
-  that consumes them. Also multi-context aspects pairing a NixOS module with a
-  tightly coupled HM module (`ssh.nix`, `sops.nix`, `hm-core.nix`).
+  that consumes them. Also multi-context
+  [aspects](README.md#module-system) (`ssh.nix`, `sops.nix`) and the shared
+  home-manager core (`hm-core.nix`).
 - `modules/programs/*.nix` — home-manager-only modules for user programs.
   (Anomaly: `printing.nix` is NixOS-only and belongs in `modules/system/`;
   move on a drive-by.)

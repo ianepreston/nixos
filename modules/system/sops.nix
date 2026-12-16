@@ -1,4 +1,3 @@
-# sops-nix - Multi Context Aspect
 # Consolidates NixOS + home-manager secrets management
 #
 # Two age identities with separate jobs, kept on separate paths (#504):

@@ -1,4 +1,3 @@
-# Caddy - Simple Aspect
 # Reverse proxy for server apps.
 #
 # Cert strategy: a single `*.${serverDomain}` virtualHost. Caddy issues

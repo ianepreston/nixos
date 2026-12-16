@@ -1,4 +1,3 @@
-# Flatpak - Simple Aspect
 # Flatpak runtime with Discord, BambuStudio, Headlamp
 { inputs, ... }:
 {

@@ -1,4 +1,3 @@
-# OCI containers - Simple Aspect
 # Podman backend for virtualisation.oci-containers. Backend-agnostic
 # container declarations live in their own service modules.
 #

@@ -1,4 +1,3 @@
-# NFS Client - Simple Aspect
 # NFS mounts for laconia (Synology). Each server gets its own
 # environment's content/backups at predictable paths (/mnt/content,
 # /mnt/backups) and the other environment exposed read-only at

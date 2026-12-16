@@ -1,4 +1,3 @@
-# Darwin Desktop - Simple Aspect
 # macOS system settings for keyboard-driven workflow.
 #
 # Native macOS Spaces for workspaces (ctrl+number, ctrl+arrows).

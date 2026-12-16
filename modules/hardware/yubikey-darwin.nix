@@ -1,4 +1,3 @@
-# YubiKey Darwin - Simple Aspect
 # YubiKey PAM authentication for sudo on macOS
 _: {
   flake.modules.darwin.yubikey =

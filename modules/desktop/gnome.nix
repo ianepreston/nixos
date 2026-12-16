@@ -1,4 +1,3 @@
-# GNOME Desktop - Multi Context Aspect
 # Consolidates NixOS + home-manager GNOME configuration
 # When a host imports flake.modules.nixos.gnome, the HM config is automatically included
 { inputs, ... }:

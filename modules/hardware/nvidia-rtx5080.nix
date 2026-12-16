@@ -1,4 +1,3 @@
-# NVIDIA RTX 5080 - Simple Aspect
 # Open-source drivers when available, proprietary fallback
 _: {
   flake.modules.nixos.nvidia-rtx5080 =

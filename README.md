@@ -110,6 +110,13 @@ flake.modules.homeManager.gnome = { ... };
 Available namespaces: `flake.modules.nixos`, `flake.modules.darwin`,
 `flake.modules.homeManager`, `flake.modules.generic`.
 
+An *aspect* is one file under `modules/` that registers a feature under one or
+more of these `flake.modules.<class>.<name>` namespaces. A *multi-context*
+aspect registers the same feature in more than one class (for example a NixOS
+module and its tightly coupled home-manager half, as in `ssh.nix` or
+`sops.nix`) so the halves stay in one file. The registrations in each file
+show its classes; module headers don't repeat them.
+
 Hosts compose their configuration by importing modules:
 
 ```nix

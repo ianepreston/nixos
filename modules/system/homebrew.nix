@@ -1,4 +1,3 @@
-# Homebrew - Simple Aspect
 # Base Homebrew configuration with common packages for darwin hosts
 _: {
   flake.modules.darwin.homebrew = _: {

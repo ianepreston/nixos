@@ -1,4 +1,3 @@
-# NVIDIA GTX 1060 - Simple Aspect
 # Proprietary drivers with PRIME offload for Intel+NVIDIA laptop
 #
 # The driver branch is pinned to the 580 LTSB line on purpose. The GTX 1060

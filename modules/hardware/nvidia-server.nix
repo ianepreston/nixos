@@ -1,4 +1,3 @@
-# NVIDIA server - Simple Aspect
 # Headless proprietary driver wiring for a server with an NVIDIA GPU.
 # Sized for Jellyfin transcoding (NVENC/NVDEC); no X server, no PRIME
 # offload, no nvidia-settings.

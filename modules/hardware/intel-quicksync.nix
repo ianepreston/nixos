@@ -1,4 +1,3 @@
-# Intel QuickSync - Simple Aspect
 # VAAPI / oneVPL stack for Intel iGPUs (Kaby Lake / HD 630 and newer).
 # Drives jellyfin's Intel QSV transcoding via /dev/dri/renderD128.
 _: {

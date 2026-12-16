@@ -1,4 +1,3 @@
-# Nix maintenance - Simple Aspect
 # Periodic store garbage collection + automatic store optimisation,
 # plus an interactive-session nofile bump so `sudo nixos-rebuild` and
 # other client-side nix invocations don't EMFILE during parallel

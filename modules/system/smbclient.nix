@@ -1,4 +1,3 @@
-# SMB Client - Simple Aspect
 # CIFS mounts for laconiatrust shares
 { inputs, ... }:
 let
