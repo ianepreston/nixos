@@ -45,6 +45,15 @@ Include in the packet:
   [AGENTS.md](../../../AGENTS.md#pii-never-goes-in-git-or-github), quoting the
   matching list item. Entries covered by **Not PII** are never privacy findings.
 - **Scope.** Judge the diff against the acceptance contract; do not widen it.
+- **Architecture.** Within that scope, flag what the diff adds or touches
+  against the
+  [anti-pattern checklist](../../../docs/agents/architecture.md#anti-pattern-checklist):
+  a copied literal with no published contract or second source of truth; an
+  escape hatch without a typed common case and a stated reason; an
+  app-name exception in infrastructure or a mirrored `my*` option shape; and
+  references left stale by a rename or engine/app swap (the
+  [swap sweep](../../../docs/agents/architecture.md#engineapp-swap-sweep)).
+  Pre-existing instances the diff doesn't touch are not findings.
 - **Comments and docs.** Flag stale or history-narrating comments/docs left
   by the change (finished migrations, "previously/used to/was replaced by",
   restated code). Present-tense why-nots, safety constraints, and valid
