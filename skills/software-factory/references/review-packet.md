@@ -53,7 +53,11 @@ Include in the packet:
   app-name exception in infrastructure or a mirrored `my*` option shape; and
   references left stale by a rename or engine/app swap (the
   [swap sweep](../../../docs/agents/architecture.md#engineapp-swap-sweep)).
-  Pre-existing instances the diff doesn't touch are not findings.
+  Pre-existing instances the diff doesn't touch are not findings. When the
+  packet claims an organization-only change (rule 8), the supervisor's
+  `task compare:configs` result is the evidence for unchanged toplevels; review
+  what it cannot see, such as option values consumed by tasks and checks,
+  assertion messages and generated docs.
 - **Comments and docs.** Flag stale or history-narrating comments/docs left
   by the change (finished migrations, "previously/used to/was replaced by",
   restated code). Present-tense why-nots, safety constraints, and valid

@@ -58,8 +58,9 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
    worse than none.
 8. **Separate organization from behaviour.** A boundary or extraction refactor
    preserves rendered configuration and is proved by a generated-config or
-   closure comparison; behaviour changes are separate work unless inseparable
-   for correctness.
+   closure comparison (`task compare:configs BASE=<rev>`; see
+   [proving an organization-only change](testing-and-bootstrap.md#flake-checks-task-check-and-ci));
+   behaviour changes are separate work unless inseparable for correctness.
 
 Before introducing or changing a cross-cutting feature, be able to name:
 
