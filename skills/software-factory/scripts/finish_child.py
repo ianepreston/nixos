@@ -26,8 +26,13 @@ worktree contents and paths touched by the child's commits are child-authored
 and checked; git/gh output is trusted as reported. Every refusal check runs
 before the first commit, push or PR.
 
+Untracked files: the child `git add -N`s every new file it means to ship, so
+an untracked (not intent-to-add, not ignored) file anywhere in the worktree is
+a stray and is refused by name; one outside --allow is refused as outside.
+
 Sinks (the only mutations):
-  1. `git add` / `git commit` in the worktree: only paths matching --allow.
+  1. `git add` / `git commit` in the worktree: only tracked or intent-to-add
+     paths matching --allow.
   2. `git push`: the checked branch to a non-default remote branch,
      fast-forward only, no tags, to the single push URL, which must equal the
      fetch URL and be github.com/--repo exactly.
@@ -227,7 +232,9 @@ def own_merges(worktree, base, main):
 
 
 def changed_paths(worktree, base, main):
-    """Every path a branch commit since base touched, plus the dirty set.
+    """Paths branch commits since base touched, the dirty set, and untracked.
+
+    The dirty set includes the untracked files, which are also returned alone.
 
     `git log` shows no paths for a merge, so each merge is diffed against its
     merged (main) parents.
@@ -249,15 +256,17 @@ def changed_paths(worktree, base, main):
         for parent in merged:
             diff = ("diff", "--no-renames", "--name-only", "-z", parent, merge)
             committed |= paths_z(git(worktree, *quiet, *diff).stdout)
-    dirty = set()
+    untracked = paths_z(
+        git(worktree, *quiet, "ls-files", "--others", "--exclude-standard", "-z").stdout
+    )
+    dirty = set(untracked)
     for argv in (
         ("diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD"),
         ("diff", "--no-renames", "--name-only", "-z"),
         ("diff", "--no-renames", "--name-only", "-z", "HEAD"),
-        ("ls-files", "--others", "--exclude-standard", "-z"),
     ):
         dirty |= paths_z(git(worktree, *quiet, *argv).stdout)
-    return committed, dirty
+    return committed, dirty, untracked
 
 
 def remote_head(worktree, remote, branch):
@@ -325,10 +334,15 @@ def finish(args):
             f"active gh account on {HOST} is {account or 'unknown'}, expected "
             f"{ACCOUNT}; run `gh auth switch --hostname {HOST} --user {ACCOUNT}`"
         )
-    committed, dirty = changed_paths(worktree, base, main)
+    committed, dirty, untracked = changed_paths(worktree, base, main)
     outside = sorted(p for p in committed | dirty if not allowed(p, args.allow))
     if outside:
         raise Refusal("paths outside --allow: " + ", ".join(outside))
+    if untracked:
+        raise Refusal(
+            "untracked files under --allow (`git add -N` each one to ship it, "
+            "otherwise remove it): " + ", ".join(sorted(untracked))
+        )
 
     message = Path(args.message_file).read_text() if args.message_file else None
     if dirty and message is None:

@@ -241,6 +241,7 @@ class FinishChildTests(unittest.TestCase):
     def test_full_run_then_rerun_is_a_no_op(self):
         self.write("skills/a.md", "changed\n")
         self.write("skills/new dir/b.md", "new\n")
+        self.wgit("add", "-N", "skills/new dir/b.md")
         first = self.run_cli()
         self.assertEqual(first["done"], ["commit", "push", "pr"])
         self.assertEqual(first["head"], self.remote())
@@ -279,6 +280,26 @@ class FinishChildTests(unittest.TestCase):
         self.run_cli()
         tree = self.wgit("ls-tree", "-r", "--name-only", "HEAD")
         self.assertNotIn("skills/a.md", tree.split())
+
+    def test_untracked_file_under_allow_refused_by_name(self):
+        self.write("skills/a.md", "changed\n")
+        self.write("skills/stray dir/left.md", "stray\n")
+        self.write("skills/kept.md", "kept\n")
+        self.wgit("add", "-N", "skills/kept.md")
+        error = self.run_cli(ok=False)
+        self.assertIn("untracked files under --allow", error)
+        self.assertIn("skills/stray dir/left.md", error)
+        self.assertNotIn("skills/kept.md", error)
+        self.assert_untouched()
+
+    def test_intent_to_add_file_is_published(self):
+        self.write("skills/new.md", "new\n")
+        self.wgit("add", "-N", "skills/new.md")
+        result = self.run_cli()
+        self.assertEqual(result["done"], ["commit", "push", "pr"])
+        shown = self.wgit("show", f"{result['head']}:skills/new.md")
+        self.assertEqual(shown, "new")
+        self.assertEqual(self.remote(), result["head"])
 
     def test_existing_matching_pr_is_reused_and_head_verified(self):
         self.write("skills/a.md", "changed\n")
@@ -351,6 +372,7 @@ class FinishChildTests(unittest.TestCase):
         self.assert_untouched()
         (self.wt / "skills/a/b.md").unlink()
         self.write("skills/c.md", "flat\n")
+        self.wgit("add", "-N", "skills/c.md")
         process = subprocess.run(
             process.args, check=False, capture_output=True, text=True, env=self.env
         )
