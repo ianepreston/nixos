@@ -557,15 +557,32 @@ alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
 
   Every probe is synthetic, so the table it prints can go straight
   into an issue. It needs no fixtures and exits non-zero on any failure.
-- **`task llm:eval HOST=<host> MODEL=<router name> TRIALS=3 [ALIAS=…] [FEATURE=…]`**
+- **`task llm:eval HOST=<host> MODEL=<router name> TRIALS=3 [ALIAS=…] [FEATURE=…] [REQUEST_EXTRA='<JSON object>']`**
   is tier 1. It replays the private fixtures and writes scored results
   into the fixtures repo's `results/`. `ALIAS` limits the run to cases
   whose `meta.toml` targets that alias. Per-case spread is about ±3
   checks out of 40, so `TRIALS=3` is the minimum for a comparison.
+  `REQUEST_EXTRA` replaces matching top-level fields of each captured request;
+  nested objects are replaced whole. The harness rejects overrides of `model`,
+  `stream` and `cache_prompt`, which it controls. Invalid JSON and non-objects
+  fail before any API request. Unset or `{}` preserves the default replay.
+  For a thinking-off replay, run a separate evaluation beside the default one:
+
+  ```sh
+  task llm:eval HOST=<host> MODEL=<router name> ALIAS=<alias> TRIALS=3 REQUEST_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}'
+  ```
+
+  To score thinking explicitly on, use the same command with `true`. These
+  kwargs send no `reasoning_effort`, avoiding templates that reject it with
+  thinking off. Nonempty extras are saved as `request_extra` in `run.json`
+  and add a stable settings hash to the run directory name, so default and
+  thinking-off runs started in the same minute use different directories.
 - **`task llm:eval:compare RUNS="<run dir> …" [PUBLIC=true]`** renders
   runs side by side. Without `PUBLIC=true` the output is private: its
   failed-check labels (`tags:must:<name>`) carry expected values.
   `PUBLIC=true` reduces them to field and rule kind.
+  Each run's header includes `request_extra` (also for saved runs); settings
+  hashes in the labels distinguish runs of the same model.
 - **`task llm:eval:audit FILE=<draft>`** fails if a draft comment or PR
   body names any expected value. Run it before anything eval-derived
   goes on GitHub, since hand-written prose is the one path `PUBLIC=true`

@@ -215,6 +215,20 @@ user's call.
 A trial that ends with `finish_reason=length` is a real failure, usually a
 reasoning model that ran out of context. Don't re-run until it goes away.
 
+Score thinking off and on as separate paired runs when the model supports
+the thinking toggle. For the off pair, use:
+
+```sh
+task llm:eval HOST=<host> MODEL=<alias>-next ALIAS=<alias> TRIALS=3 FIXTURES="$fixtures_path" REQUEST_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}'
+task llm:eval HOST=<host> MODEL=<alias> ALIAS=<alias> TRIALS=3 FIXTURES="$fixtures_path" REQUEST_EXTRA='{"chat_template_kwargs":{"enable_thinking":false}}'
+```
+
+Use `true` for an explicit thinking-on pair, or the default runs when the
+model thinks by default. Compare and report both settings; thinking-off
+results do not erase default-run failures. The runbook's
+[task reference](../../docs/runbooks/local-llm.md#evaluating-a-model)
+defines `REQUEST_EXTRA` merge rules and result labels.
+
 ## 5. Tier 2: agentic coding
 
 Only for aliases that coding tasks target (`code` and `text`). pi attempts

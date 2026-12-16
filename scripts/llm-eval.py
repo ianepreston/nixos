@@ -4,8 +4,9 @@
 Fixtures live in the private sibling checkout `../nix-eval-fixtures`; see the
 Evaluation section of modules/system/_llama-cpp/README.md for the contract.
 Each case is `<feature>/<case>/{request.json,expected.json,meta.toml}`.
-`request.json` is the app's real captured /v1/chat/completions body. The only
-changes made to it are `model` (the model under test) and `stream` (off).
+`request.json` is the app's real captured /v1/chat/completions body. Run-level
+`--request-extra` fields replace its top-level fields; the harness controls
+`model` (the model under test), `stream` (off) and `cache_prompt` (off).
 
 Nothing here prints fixture content. Output goes to the fixtures repo's
 `results/` directory, which is private for the same reason the fixtures are.
@@ -468,6 +469,35 @@ def slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text).strip("_")
 
 
+def parse_request_extra(raw: str) -> dict:
+    def reject_constant(value: str):
+        raise argparse.ArgumentTypeError(
+            f"request extra contains invalid JSON: {value}"
+        )
+
+    try:
+        extra = json.loads(raw, parse_constant=reject_constant)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(
+            f"request extra must be a JSON object: {exc.msg}"
+        ) from exc
+    if not isinstance(extra, dict):
+        raise argparse.ArgumentTypeError("request extra must be a JSON object")
+    reserved = sorted(extra.keys() & {"model", "stream", "cache_prompt"})
+    if reserved:
+        raise argparse.ArgumentTypeError(
+            "request extra cannot set harness-controlled fields: " + ", ".join(reserved)
+        )
+    return extra
+
+
+def request_extra_suffix(extra: dict) -> str:
+    if not extra:
+        return ""
+    digest = hashlib.sha256(json.dumps(extra, sort_keys=True).encode()).hexdigest()[:12]
+    return f"-extra-{digest}"
+
+
 def cmd_run(ns: argparse.Namespace) -> int:
     fixtures = Path(ns.fixtures)
     if not fixtures.is_dir():
@@ -486,13 +516,15 @@ def cmd_run(ns: argparse.Namespace) -> int:
         return 1
 
     stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%MZ")
-    run_dir = fixtures / "results" / f"{stamp}-{slug(ns.host)}-{slug(ns.model)}"
+    suffix = request_extra_suffix(ns.request_extra)
+    run_dir = fixtures / "results" / f"{stamp}-{slug(ns.host)}-{slug(ns.model)}{suffix}"
     (run_dir / "responses").mkdir(parents=True)
 
     run = {
         "host": ns.host,
         "model": ns.model,
         "resolved_model": resolved,
+        **({"request_extra": ns.request_extra} if ns.request_extra else {}),
         "endpoint": endpoint,
         "trials": ns.trials,
         "filter": {"alias": ns.alias, "feature": ns.feature},
@@ -504,7 +536,8 @@ def cmd_run(ns: argparse.Namespace) -> int:
     for case in cases:
         # cache_prompt off: replays repeat the same prompt back to back, and a
         # cache hit would report a near-zero prefill instead of the real one.
-        body = dict(case["request"], model=ns.model, stream=False, cache_prompt=False)
+        body = dict(case["request"], **ns.request_extra)
+        body.update(model=ns.model, stream=False, cache_prompt=False)
         record = {
             "feature": case["feature"],
             "case": case["case"],
@@ -1029,7 +1062,7 @@ def render_gates(result: dict) -> str:
 
 
 def label(run: dict) -> str:
-    return f"{run['host']} `{run['model']}`"
+    return f"{run['host']} `{run['model']}{request_extra_suffix(run.get('request_extra') or {})}`"
 
 
 def case_score(record: dict) -> tuple[float, int]:
@@ -1069,7 +1102,8 @@ def render(runs: list[dict], public: bool = False) -> str:
     for r in runs:
         lines.append(
             f"- {label(r)} = `{r['resolved_model']}`, {r['trials']} trial(s), "
-            f"started {r['started']}, fixtures `{r['fixtures_commit']}`"
+            f"started {r['started']}, fixtures `{r['fixtures_commit']}`, "
+            f"request_extra `{json.dumps(r.get('request_extra') or {}, sort_keys=True)}`"
         )
     case_sets = {frozenset((c["feature"], c["case"]) for c in r["cases"]) for r in runs}
     if len(case_sets) > 1:
@@ -1280,6 +1314,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--feature")
     run.add_argument("--alias", help="only cases whose meta.toml targets this alias")
     run.add_argument("--trials", type=int, default=1)
+    run.add_argument(
+        "--request-extra",
+        type=parse_request_extra,
+        default={},
+        help="JSON object replacing case request fields; model/stream/cache_prompt are reserved",
+    )
     run.set_defaults(func=cmd_run)
     rescore = sub.add_parser("rescore")
     rescore.add_argument("--fixtures", required=True)
