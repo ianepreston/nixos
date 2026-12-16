@@ -110,8 +110,9 @@ technical deployment gate. Do not claim sandboxing or permission enforcement.
   Fable 5.2, Gemini 3.8 Flash or Grok 4.7. Refresh when the Index updates.
 - For every harness, the default implementer packet asks for **uncommitted**
   edits and a report of the diff and checks. The supervisor publishes with
-  `finish_child.py`. Follow the factory skill's git policy: a plan may explicitly
-  permit commit/push/PR actions where the runner is known to allow them.
+  `finish_child.py`. Follow the factory skill's git policy
+  ([packets.md](packets.md#packet-fields)): a plan may explicitly permit
+  commit/push/PR actions where the runner is known to allow them.
 - A continuation (same title, or `session_id`) runs on the session's
   **original** model and ignores `args.model`; start a new title to change
   model or vendor, and keep the same session when a denied-action follow-up or
@@ -133,16 +134,16 @@ An inbox entry marks the end of a child turn, not the outcome of its work.
 Summaries can arrive truncated or as a single progress sentence while the full
 report sits in the child's history; a child can also yield with work still
 running (a monitor, or a covered command from an interrupted or noncompliant
-run, which the factory skill's **Build claim** forbids), then finish a later
-turn without another notice.
+run, which the factory skill's [Build claim](build-claim.md) forbids), then
+finish a later turn without another notice.
 
-Check for the FACTORY-REPORT block first, as the factory skill's
-**Collecting the report** describes: run `factory_report.py` on the inbox
-entry or, when that is truncated, on the child's last assistant message from
-`sys_session_get_history` (`tail_items=1`, paged as this section describes).
-A parsed block is the turn's outcome; with `still-running` other than `none`
-it is the **Work may still be active** case. Inspect the **same recorded
-child** with both tools when:
+Check for the FACTORY-REPORT block first, as the factory skill's [Collecting
+the report](packets.md#collecting-the-report) describes: run
+`factory_report.py` on the inbox entry or, when that is truncated, on the
+child's last assistant message from `sys_session_get_history` (`tail_items=1`,
+paged as this section describes). A parsed block is the turn's outcome; with
+`still-running` other than `none` it is the **Work may still be active** case.
+Inspect the **same recorded child** with both tools when:
 
 - the block is still missing or unparsable after the one continuation that
   asked for it; or
@@ -192,10 +193,10 @@ has exited, and `worker:implement-123` only once the child is no longer
 running and its report and history show nothing it launched still active;
 otherwise keep the claims and record what remains.
 
-The packet's required output (see the factory skill) ends every child turn
-with the FACTORY-REPORT block; its `still-running` field says what is still
-running and where its result can be read. For a covered command that is the
-recovery case above, not a permitted handoff.
+The packet's required output (see [packets.md](packets.md#packet-fields)) ends
+every child turn with the FACTORY-REPORT block; its `still-running` field says
+what is still running and where its result can be read. For a covered command
+that is the recovery case above, not a permitted handoff.
 
 Forward a genuine question to the human with the issue and resume condition.
 Do not answer a child's protected-action approval on the user's behalf.
@@ -219,24 +220,25 @@ claim cannot be taken twice, and a second token would use a second slot), and
 reserve a new token only if the earlier claim was released. Do not ask it to
 retry the denied action.
 If the remaining step is only commit/push/PR, the supervisor runs
-`skills/software-factory/scripts/finish_child.py` from its own shell, as the
-factory skill describes. A supervisor without a shell reports the outstanding
-steps and the exact script command for the human instead.
+`skills/software-factory/scripts/finish_child.py` from its own shell, as
+[publishing.md](publishing.md#supervisor-publication) describes. A supervisor
+without a shell reports the outstanding steps and the exact script command for
+the human instead.
 
 **Runner notes: activation denials.** A validator runs `task validate:<host>`
 as its packet's **Expensive steps** command, under the `build` and
-`validation` claims the supervisor holds (the factory skill's **Build
-claim**). A worker's own permission layer can refuse a command the user's
-grant covers. The Claude Code auto-mode
-classifier can deny `task --exit-code validate:hpp-1 -- --switch …` as a
-remote shell write or a production deploy; the batch grant does not change
-its verdict, and rewording the command or switching transport to get past it
-is not permitted. Record each denial in `plan` runner notes (harness, the
-exact command, the category it reported) and pass those notes to every later
-validator packet as its pre-approval list. Do not dispatch an activation to a
-runner recorded as denying it: hand the switch to the user through the
-factory skill's denied-activation handoff and let the validator run only
-the stages its runner allows.
+`validation` claims the supervisor holds (the factory skill's [Build
+claim](build-claim.md)). A worker's own permission layer can refuse a command
+the user's grant covers. The Claude Code auto-mode classifier can deny
+`task --exit-code validate:hpp-1 -- --switch …` as a remote shell write or a
+production deploy; the batch grant does not change its verdict, and rewording
+the command or switching transport to get past it is not permitted. Record each
+denial in `plan` runner notes (harness, the exact command, the category it
+reported) and pass those notes to every later validator packet as its
+pre-approval list. Do not dispatch an activation to a runner recorded as
+denying it: hand the switch to the user through the factory skill's
+[denied-activation handoff](validation.md#denied-activation) and let the
+validator run only the stages its runner allows.
 
 **Budget errors.** A model whose budget is exhausted fails the dispatch (or
 the child's first turn) with a 403 whose body carries `BUDGET_EXCEEDED`, e.g.
@@ -248,8 +250,9 @@ redispatch on a model that worked earlier. This is a task failure, not a boot
 failure. A 401 or 403 without `BUDGET_EXCEEDED` whose message concerns
 authentication is a sign-in loss instead.
 
-**Sign-in and gateway loss.** The factory skill's **Sign-in or connectivity
-loss** rule applies when Omnigent shows any of:
+**Sign-in and gateway loss.** The factory skill's [Sign-in or connectivity
+loss](failures.md#sign-in-or-connectivity-loss) rule applies when Omnigent
+shows any of:
 
 - `claude_sdk_auth_failed` (a 403 from the `claude_code` harness), or another
   401/403 whose body names authentication, in the `sys_session_send` result,
