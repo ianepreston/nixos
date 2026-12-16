@@ -17,7 +17,10 @@ hand-made resolution or a reverted upstream change) is path-checked like a
 commit.
 
 First publication (no remote branch yet) also requires the branch to contain
-main's tip, and otherwise refuses with the rebase command. A published branch
+main's tip, and otherwise refuses with a recovery that fits the worktree: a
+fast-forward when the branch has no commits of its own, a rebase when it has
+commits and a clean tree, and no command when it has both commits and
+uncommitted edits. None of them uses the stash. A published branch
 is never asked to rebase: rewriting it would need a lease push, which this
 script never does; merge main into it instead.
 
@@ -325,6 +328,29 @@ def verify_pr_head(args, url, head):
     raise Refusal(f"PR {url} head {found} != local head {head}")
 
 
+def stale_base_message(args, worktree, main, dirty):
+    """The recovery for a first publication that lacks main's tip.
+
+    Never a stash: the stash is shared by every worktree of the repository.
+    """
+    upstream = f"{args.remote}/{args.pr_base}"
+    prefix = f"first publication of {args.branch} must contain {upstream} ({main})"
+    wt = shlex.quote(str(worktree))
+    if is_ancestor(worktree, "HEAD", main):
+        # No commits of its own: a fast-forward keeps uncommitted edits in place.
+        return (
+            f"{prefix}; fast-forward it, then rerun: "
+            f"git -C {wt} merge --ff-only {upstream} (if git refuses because "
+            f"{upstream} changed an edited path, stop and report; do not stash)"
+        )
+    if dirty:
+        return (
+            f"{prefix}; the branch has unpushed commits and uncommitted edits, "
+            "so commit the edits or stop and report before syncing (do not stash)"
+        )
+    return f"{prefix}; rebase it, then rerun: git -C {wt} rebase {upstream}"
+
+
 def finish(args):
     done, skipped = [], []
     worktree, base, main = check_worktree(args)
@@ -360,12 +386,7 @@ def finish(args):
     # Rebasing is safe only before the first push; committing below only adds
     # descendants, so checking HEAD now covers the commit too.
     if remote is None and not is_ancestor(worktree, main, "HEAD"):
-        raise Refusal(
-            f"first publication of {args.branch} must contain "
-            f"{args.remote}/{args.pr_base} ({main}); rebase it, then rerun: "
-            f"git -C {shlex.quote(str(worktree))} rebase --autostash "
-            f"{args.remote}/{args.pr_base}"
-        )
+        raise Refusal(stale_base_message(args, worktree, main, dirty))
     pr = existing_pr(args)
     if pr is None:
         if not (args.title and args.body_file):

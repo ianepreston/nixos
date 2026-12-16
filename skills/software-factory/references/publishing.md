@@ -9,9 +9,10 @@ supervisor publication with `finish_child.py` and the lease-push digest.
 the branch must contain freshly fetched `origin/main`, without rewriting
 anything already pushed:
 
-- **Not yet published:** rebase onto `origin/main` (`finish_child.py` refuses
-  a first push that does not contain it and prints the command). Fix commit
-  messages and trailers now too.
+- **Not yet published:** bring in `origin/main` with the recovery
+  `finish_child.py` prints when it refuses a first push that does not contain
+  it; the message fits the worktree's state and never uses the stash. Fix
+  commit messages and trailers now too.
 - **Published:** run `git fetch origin main && git merge --no-edit
   origin/main` in the worktree and publish with `finish_child.py`, a
   fast-forward push; it path-checks a conflict resolution like any commit.
@@ -48,7 +49,8 @@ fetched `origin/main` into the branch, a protected or default branch,
 anything but one push URL equal to the fetch URL on github.com/`--repo`, a
 diverged remote, a closed or mismatched existing PR, or a first publication
 (no remote branch yet) that does not contain `origin/main`'s tip, for which it
-prints the `git rebase` command to run before rerunning. It prints the head
+prints the recovery that fits the worktree's state ([Sync with
+main](#sync-with-main)) before rerunning. It prints the head
 SHA, `origin/main`'s SHA, the branch's own commits since base (SHA and
 subject; commits already on `origin/main` are excluded), the PR URL and which
 steps it did or skipped (record those in `pr.note`), after verifying a clean

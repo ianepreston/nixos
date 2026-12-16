@@ -552,16 +552,27 @@ class FinishChildTests(unittest.TestCase):
 
     # Rebase only before first publication; merge main afterwards.
 
-    def test_first_publication_from_stale_base_refused_with_rebase_command(self):
+    def stale_base_command(self, verb):
+        return f"git -C '{self.wt.resolve()}' {verb} origin/main"
+
+    def assert_no_stash(self):
+        self.assertEqual(self.wgit("stash", "list"), "")
+
+    def test_stale_base_with_only_edits_refused_with_fast_forward(self):
         upstream = self.advance_main()
         self.write("skills/a.md", "changed\n")
         error = self.run_cli(ok=False)
-        command = f"git -C '{self.wt.resolve()}' rebase --autostash origin/main"
+        command = self.stale_base_command("merge --ff-only")
         self.assertIn(upstream, error)
         self.assertIn(command, error)
+        self.assertIn("stop and report; do not stash", error)
+        self.assertNotIn("rebase", error)
         self.assert_untouched()
 
-        self.wgit("rebase", "--quiet", "--autostash", "origin/main")
+        subprocess.run(
+            shlex.split(command), check=True, capture_output=True, env=self.env
+        )
+        self.assertEqual(self.wt.joinpath("skills/a.md").read_text(), "changed\n")
         result = self.run_cli()
         self.assertEqual(result["done"], ["commit", "push", "pr"])
         self.assertEqual(result["pr_base_head"], upstream)
@@ -569,6 +580,53 @@ class FinishChildTests(unittest.TestCase):
         # The upstream commit touches a path outside --allow but is on main.
         self.assertEqual(result["commits_since_base"], 1)
         self.assertEqual(result["commits"][0]["subject"], "docs: example change")
+        self.assert_no_stash()
+
+    def test_stale_base_with_clean_commits_refused_with_rebase(self):
+        self.write("skills/a.md", "changed\n")
+        self.commit("docs: own change")
+        own = self.head()
+        upstream = self.advance_main()
+        error = self.run_cli(ok=False)
+        command = self.stale_base_command("rebase")
+        self.assertIn(upstream, error)
+        self.assertIn(command, error)
+        self.assertNotIn("stash", error)
+        self.assertEqual(self.head(), own)
+        self.assertIsNone(self.remote())
+        self.assertEqual(self.calls(["pr", "create"]), [])
+
+        subprocess.run(
+            [*shlex.split(command), "--quiet"],
+            check=True,
+            capture_output=True,
+            env=self.env,
+        )
+        result = self.run_cli()
+        self.assertEqual(result["done"], ["push", "pr"])
+        self.assertEqual(result["pr_base_head"], upstream)
+        self.assertEqual(self.head("HEAD~1"), upstream)
+        self.assertEqual(result["commits"][0]["subject"], "docs: own change")
+        self.assertEqual(self.remote(), self.head())
+        self.assert_no_stash()
+
+    def test_stale_base_with_commits_and_edits_refused_without_command(self):
+        self.write("skills/a.md", "changed\n")
+        self.commit("docs: own change")
+        own = self.head()
+        upstream = self.advance_main()
+        self.write("skills/b.md", "edit\n")
+        self.wgit("add", "-N", "skills/b.md")
+        error = self.run_cli(ok=False)
+        self.assertIn(upstream, error)
+        self.assertIn("commit the edits or stop and report", error)
+        self.assertIn("do not stash", error)
+        self.assertNotIn("git -C", error)
+        self.assertEqual(self.head(), own)
+        self.assertIsNone(self.remote())
+        self.assertEqual(self.calls(["pr", "create"]), [])
+        self.assertEqual(self.wt.joinpath("skills/b.md").read_text(), "edit\n")
+        self.assert_no_stash()
 
     def test_published_branch_is_not_asked_to_rebase(self):
         self.write("skills/a.md", "one\n")
