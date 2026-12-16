@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/llm-eval.py's scorer. Synthetic data only: real
+"""Unit tests for scripts/llm-eval.py. Synthetic data only: real
 fixtures are private and never belong in this repo."""
 
 from __future__ import annotations
@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -623,6 +624,17 @@ class Compare(unittest.TestCase):
         self.assertEqual(private.split("## Failed")[0], public.split("## Failed")[0])
         self.assertEqual(private.split("## Speed")[1], public.split("## Speed")[1])
 
+    def test_request_extra_distinguishes_saved_runs_and_accepts_legacy_runs(self):
+        default = self.run_of([llm_eval.score_case(EXPECTED, tool_response({}))])
+        extra = {"chat_template_kwargs": {"enable_thinking": False}}
+        changed = dict(default, request_extra=extra)
+        self.assertNotEqual(llm_eval.label(default), llm_eval.label(changed))
+        for public in (False, True):
+            with self.subTest(public=public):
+                report = llm_eval.render([default, changed], public=public)
+                self.assertIn("request_extra `{}`", report)
+                self.assertIn(f"request_extra `{json.dumps(extra)}`", report)
+
     def test_public_labels_count_distinct_checks_per_rule_kind(self):
         record = {
             "trials": [
@@ -668,6 +680,137 @@ class Compare(unittest.TestCase):
             llm_eval.failed_labels(record, public=False),
             ["*:parses (bad)", "tags:must:a", "tags:must:b"],
         )
+
+
+class Replay(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.fixtures = Path(tmp.name)
+        self.request = {
+            "messages": [{"role": "user", "content": "Synthetic replay"}],
+            "model": "captured-model",
+            "stream": True,
+            "cache_prompt": True,
+            "temperature": 0.8,
+            "chat_template_kwargs": {
+                "enable_thinking": True,
+                "reasoning_effort": "low",
+            },
+        }
+        for name in ("one", "two"):
+            case = self.fixtures / "synthetic" / name
+            case.mkdir(parents=True)
+            (case / "request.json").write_text(json.dumps(self.request))
+            (case / "expected.json").write_text("{}")
+
+    def args(self, *extra):
+        return [
+            "run",
+            "--fixtures",
+            str(self.fixtures),
+            "--endpoint",
+            "http://stub",
+            "--host",
+            "test-host",
+            "--model",
+            "text",
+            "--trials",
+            "2",
+            *extra,
+        ]
+
+    def replay(self, *extra):
+        with (
+            mock.patch.object(llm_eval, "http_json") as http,
+            mock.patch.object(llm_eval, "git_head", return_value="abc1234"),
+            mock.patch.object(llm_eval.dt, "datetime") as date,
+            mock.patch.object(llm_eval.time, "monotonic", return_value=10),
+            mock.patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            date.now.return_value.strftime.return_value = "2026-12-16T1200Z"
+            http.side_effect = lambda url, *args, **kwargs: (
+                {"data": [{"id": "text"}]} if url.endswith("/models") else {}
+            )
+            self.assertEqual(llm_eval.main(self.args(*extra)), 0)
+        bodies = [
+            c.args[2] for c in http.call_args_list if c.args[0].endswith("/completions")
+        ]
+        return bodies
+
+    def test_extra_replaces_top_level_fields_in_every_case_and_trial(self):
+        extra = {
+            "chat_template_kwargs": {"enable_thinking": False},
+            "temperature": 0.2,
+            "max_tokens": 42,
+        }
+        bodies = self.replay("--request-extra", json.dumps(extra))
+        self.assertEqual(len(bodies), 4)
+        for body in bodies:
+            self.assertEqual(body["messages"], self.request["messages"])
+            self.assertEqual(
+                body["chat_template_kwargs"], extra["chat_template_kwargs"]
+            )
+            self.assertEqual(body["temperature"], 0.2)
+            self.assertEqual(body["max_tokens"], 42)
+            self.assertEqual(body["model"], "text")
+            self.assertIs(body["stream"], False)
+            self.assertIs(body["cache_prompt"], False)
+        run_path = next((self.fixtures / "results").glob("*/run.json"))
+        self.assertEqual(json.loads(run_path.read_text())["request_extra"], extra)
+        self.assertIn("-extra-", run_path.parent.name)
+
+    def test_unset_and_empty_object_keep_default_body_and_metadata(self):
+        bodies = self.replay()
+        default_dir = next((self.fixtures / "results").iterdir())
+        self.assertEqual(default_dir.name, "2026-12-16T1200Z-test-host-text")
+        saved = (default_dir / "run.json").read_bytes()
+        self.assertNotIn("request_extra", json.loads(saved))
+        expected = dict(self.request, model="text", stream=False, cache_prompt=False)
+        self.assertEqual([json.dumps(b) for b in bodies], [json.dumps(expected)] * 4)
+        # Move the output so the explicit-empty replay can use the default name.
+        default_dir.rename(default_dir.with_name("saved-default"))
+        self.assertEqual(self.replay("--request-extra", "{}"), bodies)
+        self.assertEqual((default_dir / "run.json").read_bytes(), saved)
+
+    def test_same_minute_default_and_extra_runs_have_distinct_directories(self):
+        self.replay()
+        self.replay(
+            "--request-extra", '{"chat_template_kwargs":{"enable_thinking":false}}'
+        )
+        self.assertEqual(len(list((self.fixtures / "results").iterdir())), 2)
+        self.assertEqual(
+            llm_eval.request_extra_suffix({"temperature": 0, "seed": 1}),
+            llm_eval.request_extra_suffix({"seed": 1, "temperature": 0}),
+        )
+
+    def test_invalid_extra_fails_before_any_request_or_output(self):
+        invalid = [
+            "",
+            "{broken",
+            "[]",
+            "null",
+            "false",
+            "1",
+            '"text"',
+            '{"temperature":NaN}',
+            '{"temperature":Infinity}',
+        ]
+        invalid.extend(
+            json.dumps({field: False}) for field in ("model", "stream", "cache_prompt")
+        )
+        for raw in invalid:
+            with (
+                self.subTest(raw=raw),
+                mock.patch.object(llm_eval, "http_json") as http,
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                llm_eval.main(self.args("--request-extra", raw))
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn("request extra", stderr.getvalue())
+            http.assert_not_called()
+            self.assertFalse((self.fixtures / "results").exists())
 
 
 class CompareCaseSets(unittest.TestCase):

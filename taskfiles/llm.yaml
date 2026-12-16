@@ -77,7 +77,7 @@ tasks:
   # and writes scored results back into that repo's results/ — never into
   # this one. Absent checkout is a warning, not a failure.
   eval:
-    desc: 'Replay private fixtures against MODEL on HOST and score them. Vars: HOST (default terra), MODEL (router name or alias, default text), FEATURE, ALIAS (cases targeting this alias), TRIALS (default 1), FIXTURES (default ../nix-eval-fixtures)'
+    desc: 'Replay private fixtures against MODEL on HOST and score them. Vars: HOST (default terra), MODEL (router name or alias, default text), FEATURE, ALIAS (cases targeting this alias), TRIALS (default 1), FIXTURES (default ../nix-eval-fixtures), REQUEST_EXTRA (optional JSON object replacing request fields)'
     silent: true
     vars:
       HOST: '{{.HOST | default "terra"}}'
@@ -87,6 +87,7 @@ tasks:
       EVAL_ALIAS: '{{if eq .ALIAS .TASK}}{{else}}{{.ALIAS}}{{end}}'
       TRIALS: '{{.TRIALS | default "1"}}'
       FIXTURES: '{{.FIXTURES | default "../nix-eval-fixtures"}}'
+      REQUEST_EXTRA: '{{.REQUEST_EXTRA | default "{}"}}'
     cmds:
       - |
         set -euo pipefail
@@ -99,7 +100,7 @@ tasks:
         alias="{{.EVAL_ALIAS}}"
         scripts/llm-eval-connect.sh "{{.HOST}}" run --fixtures "$fixtures" \
           --model "{{.MODEL}}" --trials "{{.TRIALS}}" ${feature:+--feature "$feature"} \
-          ${alias:+--alias "$alias"}
+          ${alias:+--alias "$alias"} --request-extra {{.REQUEST_EXTRA | shellQuote}}
 
   # PUBLIC=true redacts the expected values that failed-check labels carry
   # (`tags:must:<name>` becomes `tags:must`), so the output can go in an
