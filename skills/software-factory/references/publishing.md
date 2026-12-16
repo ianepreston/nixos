@@ -64,14 +64,20 @@ denied, stop and report it.
 **Lease-push digest.** A published head that must be replaced (a branch
 rewritten despite **Sync with main**, with no `lease_push_grant` covering it)
 moves its task to `awaiting_manual`. Collect every such task into one
-checklist per status or handoff rather than one request each:
+checklist rather than one request each, and repeat its outstanding rows in
+every status and handoff:
 
 | Issue | PR | Worktree | Branch | Command | Expected `headRefOid` |
 | --- | --- | --- | --- | --- | --- |
 | #`<issue>` | #`<pr>` | `<worktree>` | `<branch>` | `git -C <worktree> push --force-with-lease=<branch>:<published-sha> origin HEAD:refs/heads/<branch>` | `<local head SHA>` |
 
 `<published-sha>` is the PR head the factory last verified; the lease fails if
-the remote moved since. Start no new live validation in the batch until every
-row's `gh pr view <pr> --json headRefOid` equals its expected SHA; then resume
-those tasks, whose evidence reopens like any other edit ([Ready to
-merge](ready-to-merge.md)).
+the remote moved since. Until a row's `gh pr view <pr> --json headRefOid`
+equals its expected SHA, start no new live validation for that task or for
+any task that depends on it (a shared or stacked branch, or an ordering
+dependency) or overlaps its scope as compared for [Parallel
+pairing](intake.md#parallel-pairing); sharing the single
+validation or build slot is not overlap here, since those claims already
+serialize it. Other tasks validate as usual, each still guarded by the
+published-head check above. When a row matches, resume its task; its
+evidence reopens like any other edit ([Ready to merge](ready-to-merge.md)).
