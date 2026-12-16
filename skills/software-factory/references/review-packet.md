@@ -5,6 +5,22 @@ required by **Review and validate** in `SKILL.md`.
 
 Include in the packet:
 
+- **Acceptance bar.** The bar recorded in the task's packet at dispatch
+  (**Triage and dispatch** in `SKILL.md`), against which every finding is
+  judged.
+- **Finding labels.** Every finding carries `reachable-in-normal-use` (a
+  normal operator or user action, input or configuration triggers it) or
+  `theoretical` (it needs a contrived sequence, environment or capability).
+  Only `reachable-in-normal-use` findings can block; `theoretical` ones are
+  non-blocking notes. In a delta review, a finding of a class cycle 1 did not
+  raise also carries `new-class`.
+- **Delta review (cycle 2 on).** The packet gives the reviewer the prior
+  cycle's findings, the diff since the last reviewed head (when `origin/main`
+  was merged in between, the interdiff of the PR's own base/head diffs, not
+  main's changes) and the acceptance bar. The reviewer verifies each prior
+  finding as fixed or still open and reviews only the changed lines. A new
+  finding outside the changed lines is non-blocking unless it is a
+  `reachable-in-normal-use` correctness, security or data-loss defect.
 - **Verdict format.** Report blocking issues only, plus short non-blocking
   notes. End the turn with the complete report followed by the FACTORY-REPORT
   block (the packet's required output in `SKILL.md`), with `role: review`,
@@ -27,5 +43,6 @@ Include in the packet:
   current lifecycle phrasing stay. See
   [comments-and-docs.md](../../../docs/agents/comments-and-docs.md).
 
-The review bar and the two-cycle default are unchanged. Implementer sink
-lists and cap escalation are in `SKILL.md`.
+Implementer sink lists and the correction-cycle cap with its
+document-and-hand-off default are in `SKILL.md` (**Decisions, manual work and
+failures**).

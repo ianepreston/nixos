@@ -209,7 +209,9 @@ PR.
 
 Self-review is mandatory and needs nothing outside this repo. Read the whole
 diff against the base (`git diff origin/<default>...HEAD` plus any uncommitted
-changes) and work through this checklist, noting a finding or "clear" for each:
+changes) and work through this checklist, noting a finding or "clear" for
+each, labelled per the finding labels in
+[the review packet](../software-factory/references/review-packet.md):
 
 1. **Correctness** — it does what the issue asks, including edge cases (absent
    vs zero, empty input, first run, restart). Where it matters, check the
