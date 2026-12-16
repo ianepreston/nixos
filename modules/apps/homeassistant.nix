@@ -121,11 +121,11 @@
         # it is replaced. The span deliberately stops short of `hash`, which
         # is regenerated in CI (scripts/regen-fetch-hashes.sh).
         # renovate: datasource=github-releases depName=greghesp/ha-bambulab
-        version = "3.0.0";
+        version = "3.0.1";
         src = pkgsUnstable.fetchFromGitHub {
           owner = "greghesp";
           repo = "ha-bambulab";
-          tag = "v3.0.0";
+          tag = "v3.0.1";
           hash = "sha256-TG721ufE56FD8avqAmxz7fT02Wh9duf/WtE9o35K8ms=";
         };
         dependencies = [ hapy.beautifulsoup4 ];
