@@ -61,12 +61,16 @@ technical deployment gate. Do not claim sandboxing or permission enforcement.
 
 - Call `sys_advise_models` before every dispatch. For a **new** session pass
   its recommended model as `args.model` (IDs carry the `system.ai.` prefix);
-  a model recorded unavailable in `plan` metadata is excluded from advice
-  and fallbacks alike. Precedence: a verified override; when retrying after a
-  model failure, the last model known to work for that worker; else the
-  advice; else the last model known to work; else a fallback not recorded
-  unavailable (`system.ai.gpt-6-2-sol` for `codex`,
-  `system.ai.claude-opus-5-5` for `claude_code`), else the worker default.
+  a model in `plan.unavailable_models` or on the [known-bad
+  list](#known-bad-models) is excluded from advice and fallbacks alike.
+  Precedence: a verified override; when retrying after a model failure, the
+  last model known to work for that worker; else the advice; else the last
+  model known to work; else a fallback not recorded unavailable
+  (`system.ai.gpt-6-2-sol` for `codex`, `system.ai.claude-opus-5-5` for
+  `claude_code`), else the worker default. Whatever this yields is then held
+  to the cell's [model floor](#model-floors). Every candidate, fallbacks and
+  the worker default included, is usable only once its [smoke
+  test](#model-smoke-test) passes.
 - **How the router really behaves** (read from Omnigent 0.22.0, observed in
   batch 11). One LLM judge call per **task**, however many `agents` you list:
   the entries are merged into one menu and the judge picks the worker **and**
@@ -82,11 +86,8 @@ technical deployment gate. Do not claim sandboxing or permission enforcement.
   call with only that agent** (one task per call or per worker); listing
   several workers asks the router to choose among them. (2) Do not read the
   rationale as a capability claim; check that the returned model is in the
-  ladder you passed and that its position matches the work (first = simple,
-  middle = moderate, last = complex). Record any mismatch in `plan` routing
-  notes, and apply the verified-override precedence above instead of
-  accepting a pick that contradicts the task (a security-sensitive or
-  correctness review on the cheapest entry, or a trivial edit on the last).
+  ladder you passed and meets the task's [model floor](#model-floors), which
+  overrides a pick below it.
   (3) Put complexity and risk in the first lines of `task`, since only the
   head is judged.
 - Pass the worker's ladder below as that agent entry's `models` list on every
@@ -106,8 +107,8 @@ technical deployment gate. Do not claim sandboxing or permission enforcement.
   Source: the Databricks AI Index coding frontier (cost per completed task,
   pass rate; 2026-11-24). Sonnet 5.5 scored above Opus 5.5 at half the cost
   and the GPT ladder's pass rate was flat. Use `system.ai.claude-fable-5-1`
-  only as a verified override for a final review of high-risk code; never
-  Fable 5.2, Gemini 3.8 Flash or Grok 4.7. Refresh when the Index updates.
+  only as a verified override for a final review of high-risk code. Refresh
+  when the Index updates.
 - For every harness, the default implementer packet asks for **uncommitted**
   edits and a report of the diff and checks. The supervisor publishes with
   `finish_child.py`. Follow the factory skill's git policy
@@ -118,6 +119,79 @@ technical deployment gate. Do not claim sandboxing or permission enforcement.
   model or vendor, and keep the same session when a denied-action follow-up or
   a pending report needs the same child.
 - Set `purpose` on every `sys_session_send`, including continuations.
+
+### Model floors
+
+The supervisor sets each task's complexity from the issue and diff scope, not
+from the router. **Simple**: docs, comments, a one-line config value.
+**Moderate**: an ordinary code or module change. **Complex or
+security-adjacent**: cross-cutting or multi-module work, or anything touching
+auth, SSO, secrets, activation, backups or data loss. Each cell is the lowest
+ladder position (in the worker's ladder in [Dispatch
+arguments](#dispatch-arguments)) the dispatched model may hold:
+
+| role \ complexity | simple | moderate | complex or security-adjacent |
+| ----------------- | ------ | -------- | ---------------------------- |
+| implement         | first  | middle   | last                         |
+| review            | middle | last     | last, different vendor       |
+| validate          | middle | middle   | middle                       |
+
+"Different vendor" compares model vendors, not harnesses: the `pi` and
+`opencode` ladders end in a Claude model, so against a Claude implementer only
+the `codex` ladder's last entry qualifies. When the model the precedence
+yields sits below the floor, dispatch the lowest available ladder entry that
+meets it and record the mismatch (task, role, complexity, router pick, applied
+model) in `plan` routing notes. If no available model on any ready worker
+meets the floor, record that in routing notes and dispatch the highest
+available entry; for review, say so in the review's evidence.
+
+### Known-bad models
+
+Models never dispatched, either by policy or because they failed
+persistently across runs. They are excluded like `plan.unavailable_models`,
+which holds this run's transient failures; dispatch or smoke-test a listed
+model only when the user asks to retry it. Add an observed failure once the
+same error class recurs in two batches, and remove it once a user-requested
+smoke test passes. A policy ban changes only with the ladder's source.
+
+| model                         | since             | basis                                                    |
+| ----------------------------- | ----------------- | -------------------------------------------------------- |
+| `system.ai.gpt-6-astra`       | 2026-11-23        | observed: 403 `BUDGET_EXCEEDED`, repeated across batches |
+| Grok 4.7 (`grok-4-7` on `pi`) | date not recorded | policy ban; observed: server error on a review dispatch  |
+| Fable 5.2                     | date not recorded | policy ban, reason not recorded                          |
+| Gemini 3.8 Flash              | date not recorded | policy ban, reason not recorded                          |
+
+### Model smoke test
+
+Before the first dispatch to a harness/model pair in a batch, smoke-test it:
+each ladder entry the batch may select for that worker, the precedence
+fallback ID for its harness and, when no override is passed, the worker
+default. A pair first needed later in the batch is tested before its first
+dispatch; results stand on resume within the batch.
+
+- Each test is a new session titled `smoke-<harness>-<n>` with `purpose`
+  `explore` and `args.model` set (omitted for the default). It consumes a
+  worker slot under a normal `worker:smoke-<harness>-<n>` claim and is
+  collected and released like any child. Its task: "Run no tools. Reply with
+  one line `model: <your model ID>`, then end your turn with exactly this
+  block:" followed by
+  `FACTORY-REPORT`, `role: explore`, `head: none`, `pr: none`,
+  `checks: none`, `verdict: n/a`, `still-running: none`, `blockers: none`,
+  `END-FACTORY-REPORT`, one per line.
+- Classify an error by the existing rules first. Authentication or gateway
+  signals are [sign-in or connectivity
+  loss](failures.md#sign-in-or-connectivity-loss) and record no model
+  unavailable; a 403 `BUDGET_EXCEEDED` is **Budget errors** (in
+  [Collect, interrupt and resume](#collect-interrupt-and-resume)).
+- **Pass**: the block parses with `factory_report.py`. **Fail**: an error
+  specific to that model (model not found, invalid request for that model, a
+  server error from it), or a turn whose reply lacks the block or the
+  `model:` line after the normal collection steps.
+- Record each result in `plan.model_smoke`, keyed `<harness>/<model id or
+  default>`, as `{result, error, date}`; append each failed or
+  budget-exhausted model to `plan.unavailable_models` for the run.
+  `plan --data-file` merges shallowly, so each write carries the whole
+  `model_smoke` and `unavailable_models` values.
 
 ## Collect, interrupt and resume
 
@@ -176,6 +250,14 @@ the child's status alone: `idle` without a final report is still unresolved.
   the same child to ask for its final report rather than starting a new one.
   A `session_not_found` error or other runtime error from
   `sys_session_get_info` is this case, not evidence that the child stopped.
+- **Silent idle:** the child is `idle`, the continuation asking for its
+  report produced none, and the history check finds neither an outcome nor
+  active work or a pending approval (a runtime error stays **Still
+  unclear**). Record a routing failure against that harness/model in `plan`
+  routing notes; a second silent idle on the same model in the run adds it
+  to `plan.unavailable_models`. Release the claim by the **Outcome in
+  history** rule; any redispatch then takes a fresh token and follows the
+  precedence for a retry after a model failure.
 
 This uses the existing resume path and completion notifications. Do not add a
 polling loop, timer or scheduled task to watch the child.

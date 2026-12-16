@@ -79,6 +79,9 @@ steps and its **Start or resume** reconciliation step.
    Each live validation gets a current report ([Live validation
    steps](validation.md#live-validation-steps), step 3). A batch with no live
    stage skips the host items.
+7. Before the first dispatch to each harness/model the batch uses, run the
+   [model smoke test](omnigent.md#model-smoke-test) and record it in
+   `plan.model_smoke`.
 
 ## Parallel pairing
 
