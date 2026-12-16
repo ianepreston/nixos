@@ -37,6 +37,13 @@ Include in the packet:
   plausible at the documented trust boundary, including attacker-controlled
   input the tool is meant to process; skip contrived constructions that
   require a capability the boundary already grants.
+- **Privacy.** Scan the diff, regenerated outputs (`docs/reference/options.md`
+  and other generated docs), rendered option `description` strings, commit
+  messages, the PR body and evidence (including quoted logs) for PII and secret
+  material. Classify each suspected PII hit against both the **PII** and
+  **Not PII** lists in
+  [AGENTS.md](../../../AGENTS.md#pii-never-goes-in-git-or-github), quoting the
+  matching list item. Entries covered by **Not PII** are never privacy findings.
 - **Scope.** Judge the diff against the acceptance contract; do not widen it.
 - **Comments and docs.** Flag stale or history-narrating comments/docs left
   by the change (finished migrations, "previously/used to/was replaced by",
