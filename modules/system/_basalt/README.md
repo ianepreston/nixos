@@ -59,9 +59,18 @@ patch carries its own test (`serve/tests/test_model_name.py`,
 
 ## The published contract
 
-`myBasalt.operator` and `myBasalt.evalTargets` have the same shape as
-`myLlamaCpp`'s, plus `evalTargets.engine = "basalt"`.
-`scripts/llm-host-attr.sh` picks the one a host enables, and the llm-radar
-flake check reads both. The llama.cpp-shaped sizing fields are mapped
-(Basalt's 8-bit KV formats as `q8_0`, no layer offload), so the radar's fit
-arithmetic stays meaningful for a GGUF candidate it is comparing.
+`myBasalt.operator` and `myBasalt.evalTargets` carry the keys
+`myLlamaCpp`'s do, plus `evalTargets.engine = "basalt"`, because
+`scripts/llm-host-attr.sh` and the llm-radar flake check read whichever
+surface a host enables. That parallel surface is today's interface, not the
+pattern to copy for another engine: the engine-neutral pieces (eval target
+type, the export skeleton, `allowedClients` and its firewall rules, the
+model and eval-target assertions) live once in `../_inference/common.nix`,
+and this module supplies only Basalt's sizing and name rules. A single
+published contract both adapters write, with the flake check that proves
+they publish the same keys and the move of `llm-host-attr.sh` and the radar
+onto it, is #1289.
+
+The llama.cpp-shaped sizing fields are mapped (Basalt's 8-bit KV formats as
+`q8_0`, no layer offload), so the radar's fit arithmetic stays meaningful
+for a GGUF candidate it is comparing.

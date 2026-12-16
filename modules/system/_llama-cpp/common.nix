@@ -14,7 +14,8 @@ let
     "iq4_nl"
   ];
 
-  allAliases = lib.concatMap (m: m.aliases) (lib.attrValues cfg.models);
+  inference = import ../_inference/common.nix { inherit lib; };
+  allAliases = inference.allAliases cfg.models;
 in
 {
   options.myLlamaCpp = {
@@ -248,15 +249,6 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = cfg.models != { };
-        message = ''
-          myLlamaCpp.models is empty. The router would still serve
-          whatever GGUFs happen to be in LLAMA_CACHE, with llama.cpp's
-          default context and no GPU offload, so an empty set is a
-          silently-degraded service rather than a disabled one.
-        '';
-      }
-      {
         # `-hf repo` without a tag is legal and resolves to a default
         # quant, but then the router's cache scan names the model
         # `repo:<that quant>` while the preset section is still named
@@ -273,10 +265,6 @@ in
             )
           }.
         '';
-      }
-      {
-        assertion = lib.length (lib.unique allAliases) == lib.length allAliases;
-        message = "myLlamaCpp.models: duplicate alias in ${lib.concatStringsSep ", " allAliases}.";
       }
       {
         assertion = lib.intersectLists allAliases (lib.attrNames cfg.models) == [ ];

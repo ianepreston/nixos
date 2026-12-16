@@ -9,7 +9,8 @@ let
   cfg = config.myBasalt;
   stateDir = "/var/lib/basalt";
   packDir = "${stateDir}/packs";
-  allAliases = lib.concatMap (m: m.aliases) (lib.attrValues cfg.models);
+  inference = import ../_inference/common.nix { inherit lib; };
+  allAliases = inference.allAliases cfg.models;
 
   # Same reasoning as llama-cpp's package: CUDA 13 and the newest toolchain
   # come from nixpkgs-unstable, scoped to this one package.
@@ -91,49 +92,17 @@ let
     fp8 = "q8_0";
     fp16 = "f16";
   };
-  modelNamesForAlias =
-    alias: lib.attrNames (lib.filterAttrs (_: model: lib.elem alias model.aliases) cfg.models);
   evaluationExport = {
     engine = "basalt";
-    inherit (cfg.evaluation) residentBudgetMiB;
-    targets = lib.mapAttrs (
-      alias: target:
-      let
-        name = lib.head (modelNamesForAlias alias);
-        model = cfg.models.${name};
-      in
-      target
-      // {
-        incumbent = name;
-        contextTokens = model.maxContext;
-        cacheTypeK = kvAsLlamaCpp.${model.kv};
-        cacheTypeV = kvAsLlamaCpp.${model.kv};
-        nGpuLayers = 99;
-        nCpuMoeLayers = 0;
-      }
-    ) cfg.evaluation.targets;
-  };
-
-  targetType = lib.types.submodule {
-    options = {
-      role = lib.mkOption {
-        type = lib.types.enum [
-          "generalist"
-          "coding"
-          "vision"
-        ];
-        description = "The job this alias is evaluated to replace.";
-      };
-      modalities = lib.mkOption {
-        type = lib.types.listOf (
-          lib.types.enum [
-            "text"
-            "image"
-          ]
-        );
-        default = [ "text" ];
-        description = "Input modalities a candidate must support for this alias.";
-      };
+  }
+  // inference.mkEvaluationExport {
+    inherit (cfg) evaluation models;
+    sizing = model: {
+      contextTokens = model.maxContext;
+      cacheTypeK = kvAsLlamaCpp.${model.kv};
+      cacheTypeV = kvAsLlamaCpp.${model.kv};
+      nGpuLayers = 99;
+      nCpuMoeLayers = 0;
     };
   };
 
@@ -176,15 +145,10 @@ in
       '';
     };
 
-    allowedClients = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "192.0.2.11" ];
-      description = ''
-        Source addresses (iptables `-s` syntax) allowed to reach `port`.
-        Empty opens nothing, which is right for a loopback bind.
-      '';
-    };
+    allowedClients = inference.allowedClientsOption ''
+      Source addresses (iptables `-s` syntax) allowed to reach `port`.
+      Empty opens nothing, which is right for a loopback bind.
+    '';
 
     idleUnloadSeconds = lib.mkOption {
       type = lib.types.ints.positive;
@@ -278,7 +242,7 @@ in
         '';
       };
       targets = lib.mkOption {
-        type = lib.types.attrsOf targetType;
+        type = lib.types.attrsOf inference.targetType;
         default = { };
         description = "Alias-level evaluation roles, as `myLlamaCpp.evaluation.targets`.";
       };
@@ -320,36 +284,23 @@ in
   config = lib.mkIf cfg.enable {
     myBasalt.operator.apiKeyFile = config.sops.templates."basalt-operator.env".path;
 
-    assertions = [
-      {
-        assertion = cfg.models != { };
-        message = "myBasalt.models is empty.";
+    assertions =
+      inference.commonAssertions {
+        prefix = "myBasalt";
+        inherit (cfg) models;
+        evaluationTargets = cfg.evaluation.targets;
       }
-      {
-        assertion = lib.length (lib.unique allAliases) == lib.length allAliases;
-        message = "myBasalt.models: duplicate alias in ${lib.concatStringsSep ", " allAliases}.";
-      }
-      {
-        assertion = lib.all (n: lib.match "[A-Za-z0-9._-]+" n != null) (
-          lib.attrNames cfg.models ++ allAliases
-        );
-        message = ''
-          myBasalt.models: names and aliases must be plain [A-Za-z0-9._-]
-          words; the server config joins them with commas.
-        '';
-      }
-      {
-        assertion = lib.all (alias: modelNamesForAlias alias != [ ]) (lib.attrNames cfg.evaluation.targets);
-        message = ''
-          myBasalt.evaluation.targets declares an alias absent from
-          myBasalt.models: ${
-            lib.concatStringsSep ", " (
-              lib.filter (alias: modelNamesForAlias alias == [ ]) (lib.attrNames cfg.evaluation.targets)
-            )
-          }.
-        '';
-      }
-    ];
+      ++ [
+        {
+          assertion = lib.all (n: lib.match "[A-Za-z0-9._-]+" n != null) (
+            lib.attrNames cfg.models ++ allAliases
+          );
+          message = ''
+            myBasalt.models: names and aliases must be plain [A-Za-z0-9._-]
+            words; the server config joins them with commas.
+          '';
+        }
+      ];
 
     users.users.basalt = {
       isSystemUser = true;
@@ -471,14 +422,6 @@ in
       };
     };
 
-    # Scoped by source address, the same iptables rules as myLlamaCpp.
-    networking.firewall = lib.mkIf (cfg.allowedClients != [ ]) {
-      extraCommands = lib.concatMapStringsSep "\n" (
-        src: "iptables -A nixos-fw -p tcp -s ${src} --dport ${toString cfg.port} -j nixos-fw-accept"
-      ) cfg.allowedClients;
-      extraStopCommands = lib.concatMapStringsSep "\n" (
-        src: "iptables -D nixos-fw -p tcp -s ${src} --dport ${toString cfg.port} -j nixos-fw-accept || true"
-      ) cfg.allowedClients;
-    };
+    networking.firewall = inference.firewallFor { inherit (cfg) port allowedClients; };
   };
 }

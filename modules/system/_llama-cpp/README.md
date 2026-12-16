@@ -99,6 +99,10 @@ with the active context, KV-cache types and MoE offload filled in from
 `models.<name>`. It's rendered read-only as `myLlamaCpp.evalTargets`,
 which `task llm:radar` (the `model-radar` skill) and `task llm:gate`
 read. Eval code reads that export and never the router's private preset.
+The target type, the export skeleton and the alias checks are shared with
+Basalt through `../_inference/common.nix`; this module adds only
+llama.cpp's sizing fields. An engine-neutral published contract replacing
+the per-engine `evalTargets`/`operator` surfaces is #1289.
 
 The radar's shortlist policy (`scripts/llm-radar-policy.json`: per-source
 thresholds, the review-size envelope, cited family sizes, and each alias's
