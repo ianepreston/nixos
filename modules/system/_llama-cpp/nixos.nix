@@ -19,56 +19,23 @@ let
   # empty model list.
   preset = pkgs.writeText "llama-models.ini" (lib.generators.toINI { } rendered.modelsPreset);
 
+  inference = import ../_inference/common.nix { inherit lib; };
+
   # The radar consumes this compact contract instead of `models`, which
   # is an implementation surface for llama-server. The mechanical fields
-  # are derived below so a cache, context or offload change cannot drift
-  # from the evaluation assumptions.
-  targetType = lib.types.submodule {
-    options = {
-      role = lib.mkOption {
-        type = lib.types.enum [
-          "generalist"
-          "coding"
-          "vision"
-        ];
-        description = "The job this alias is evaluated to replace.";
-      };
-      modalities = lib.mkOption {
-        type = lib.types.listOf (
-          lib.types.enum [
-            "text"
-            "image"
-          ]
-        );
-        default = [ "text" ];
-        description = "Input modalities a candidate must support for this alias.";
-      };
+  # are derived from the incumbent's entry so a cache, context or offload
+  # change cannot drift from the evaluation assumptions.
+  evaluationExport = inference.mkEvaluationExport {
+    inherit (cfg) evaluation models;
+    sizing = model: {
+      contextTokens = model.ctxSize;
+      inherit (model)
+        cacheTypeK
+        cacheTypeV
+        nGpuLayers
+        nCpuMoeLayers
+        ;
     };
-  };
-
-  modelNamesForAlias =
-    alias: lib.attrNames (lib.filterAttrs (_: model: lib.elem alias model.aliases) cfg.models);
-  modelNameForAlias = alias: lib.head (modelNamesForAlias alias);
-  modelForAlias = alias: cfg.models.${modelNameForAlias alias};
-  evaluationExport = {
-    inherit (cfg.evaluation) residentBudgetMiB;
-    targets = lib.mapAttrs (
-      alias: target:
-      let
-        model = modelForAlias alias;
-      in
-      target
-      // {
-        incumbent = modelNameForAlias alias;
-        contextTokens = model.ctxSize;
-        inherit (model)
-          cacheTypeK
-          cacheTypeV
-          nGpuLayers
-          nCpuMoeLayers
-          ;
-      }
-    ) cfg.evaluation.targets;
   };
 
   # From nixpkgs-unstable, not the stable channel: llama.cpp ships a release
@@ -92,19 +59,14 @@ in
     ./operator.nix
   ];
   options.myLlamaCpp = {
-    allowedClients = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "192.0.2.11" ];
-      description = ''
-        Source addresses (iptables `-s` syntax — a bare IPv4 address
-        or a CIDR) allowed to reach `port`. Empty (the default) opens
-        nothing, which is correct for a loopback-only bind. Prefer
-        listing the single reverse-proxy host over a whole subnet: the
-        hop is plaintext HTTP and llama-server's own `--api-key` is
-        the only thing in front of it.
-      '';
-    };
+    allowedClients = inference.allowedClientsOption ''
+      Source addresses (iptables `-s` syntax — a bare IPv4 address
+      or a CIDR) allowed to reach `port`. Empty (the default) opens
+      nothing, which is correct for a loopback-only bind. Prefer
+      listing the single reverse-proxy host over a whole subnet: the
+      hop is plaintext HTTP and llama-server's own `--api-key` is
+      the only thing in front of it.
+    '';
 
     evaluation = {
       residentBudgetMiB = lib.mkOption {
@@ -116,7 +78,7 @@ in
         '';
       };
       targets = lib.mkOption {
-        type = lib.types.attrsOf targetType;
+        type = lib.types.attrsOf inference.targetType;
         default = { };
         description = ''
           Alias-level evaluation roles. The radar derives active context,
@@ -164,19 +126,17 @@ in
     # (#782).
     myObservability.sandboxInspectableUnits = [ "llama-cpp.service" ];
 
-    assertions = [
-      {
-        assertion = lib.all (alias: modelNamesForAlias alias != [ ]) (lib.attrNames cfg.evaluation.targets);
-        message = ''
-          myLlamaCpp.evaluation.targets declares an alias absent from
-          myLlamaCpp.models: ${
-            lib.concatStringsSep ", " (
-              lib.filter (alias: modelNamesForAlias alias == [ ]) (lib.attrNames cfg.evaluation.targets)
-            )
-          }.
-        '';
-      }
-    ];
+    assertions = inference.commonAssertions {
+      prefix = "myLlamaCpp";
+      inherit (cfg) models;
+      evaluationTargets = cfg.evaluation.targets;
+      emptyModelsMessage = ''
+        myLlamaCpp.models is empty. The router would still serve
+        whatever GGUFs happen to be in LLAMA_CACHE, with llama.cpp's
+        default context and no GPU offload, so an empty set is a
+        silently-degraded service rather than a disabled one.
+      '';
+    };
 
     # The key never reaches `settings`/argv — /nix/store and /proc/*/cmdline
     # are both world-readable. llama-server reads `--api-key` from
@@ -291,17 +251,6 @@ in
 
     # Scoped by source address rather than `services.llama-cpp.openFirewall`,
     # which opens the port to everything that can route to the host.
-    # iptables rather than nftables rules because the fleet is still on
-    # the iptables backend (`networking.nftables.enable = false`), which
-    # is what `extraInputRules` would need. IPv4-only: the LAN this
-    # serves is v4 and the allowlist is written as v4 addresses.
-    networking.firewall = lib.mkIf (cfg.allowedClients != [ ]) {
-      extraCommands = lib.concatMapStringsSep "\n" (
-        src: "iptables -A nixos-fw -p tcp -s ${src} --dport ${toString cfg.port} -j nixos-fw-accept"
-      ) cfg.allowedClients;
-      extraStopCommands = lib.concatMapStringsSep "\n" (
-        src: "iptables -D nixos-fw -p tcp -s ${src} --dport ${toString cfg.port} -j nixos-fw-accept || true"
-      ) cfg.allowedClients;
-    };
+    networking.firewall = inference.firewallFor { inherit (cfg) port allowedClients; };
   };
 }
