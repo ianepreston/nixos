@@ -149,7 +149,13 @@ function M.config(_, opts)
 
   require("which-key").add(ret, { notify = false })
 
-  require("mini.comment").setup()
+  require("mini.comment").setup {
+    options = {
+      custom_commentstring = function()
+        return require("ts_context_commentstring").calculate_commentstring()
+      end,
+    },
+  }
 
   require("mini.indentscope").setup(opts.indentscope)
 

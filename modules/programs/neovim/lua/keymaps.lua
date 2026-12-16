@@ -316,10 +316,4 @@ map("n", "<leader>gb", "<cmd>Telescope git_branches<cr>", { desc = "Git branches
 map("n", "<leader>gc", "<cmd>Telescope git_commits<cr>", { desc = "Git commits (checkout on <cr>)" })
 map("n", "<leader>gC", "<cmd>Telescope git_bcommits<cr>", { desc = "Git commits for the buffer (c/o on <cr>)" })
 
--- Feed a real Escape before invoking the toggle on the saved Visual range.
-local esc = vim.api.nvim_replace_termcodes("<ESC>", true, false, true)
-map("x", "<leader>/", function()
-  -- See https://github.com/neovim/neovim/issues/17735 and https://github.com/neovim/neovim/issues/13781
-  vim.api.nvim_feedkeys(esc, "nx", false)
-  require("Comment.api").toggle.linewise(vim.fn.visualmode())
-end, { desc = "Toggle comment" })
+map("x", "<leader>/", "gc", { remap = true, desc = "Toggle comment" })

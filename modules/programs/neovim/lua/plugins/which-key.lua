@@ -33,7 +33,6 @@ local M = {
         { "[", group = "prev" },
         { "]", group = "next" },
         { "g", group = "goto, surround, comment" },
-        { "gb", group = "comment toggle blockwise" },
         { "gc", group = "comment toggle linewise" },
         { "gz", group = "surround" },
         { "z", group = "folds, centering, spelling" },
