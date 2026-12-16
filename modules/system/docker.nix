@@ -1,4 +1,3 @@
-# Docker - Simple Aspect
 # Docker rootless mode
 _: {
   flake.modules.nixos.docker =

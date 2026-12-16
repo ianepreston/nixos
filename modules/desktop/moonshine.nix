@@ -1,4 +1,3 @@
-# Moonshine - Simple Aspect
 # Game streaming server for Moonlight clients.
 #
 # Moonshine runs each stream in its own headless compositor,

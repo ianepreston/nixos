@@ -1,4 +1,3 @@
-# Server users - Simple Aspect
 # Creates the system user matching this host's serverEnvironment with a UID
 # aligned to the Synology NAS so OCI containers can read/write NFS-mounted
 # volumes without permission translation.

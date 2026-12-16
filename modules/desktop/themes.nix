@@ -1,4 +1,3 @@
-# Themes - Simple Aspect
 # Stylix theming with Catppuccin Latte
 { inputs, ... }:
 {

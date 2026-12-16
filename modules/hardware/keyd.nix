@@ -1,4 +1,3 @@
-# keyd - Simple Aspect
 # Cross-platform parity: super+{key} → ctrl+{key}
 # Makes D+t (super/cmd key on Voyager) open/close tabs and windows,
 # matching macOS cmd+t/w/n behavior

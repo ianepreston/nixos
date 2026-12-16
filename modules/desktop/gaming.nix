@@ -1,4 +1,3 @@
-# Gaming - Simple Aspect
 # Steam + Gamescope + Xbox gamepad support
 _: {
   flake.modules.nixos.gaming =

@@ -1,4 +1,3 @@
-# Auto-rebuild - Simple Aspect
 # Periodically fetch latest config from GitHub and rebuild
 _: {
   flake.modules.nixos.auto-rebuild =

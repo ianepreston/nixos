@@ -1,4 +1,3 @@
-# SSH - Multi Context Aspect
 # Consolidates NixOS + home-manager SSH configuration
 { inputs, ... }:
 {

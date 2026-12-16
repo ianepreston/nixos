@@ -1,4 +1,3 @@
-# PostgreSQL - Simple Aspect
 # Single shared native PostgreSQL instance for server apps.
 #
 # Two surfaces:

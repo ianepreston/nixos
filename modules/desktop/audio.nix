@@ -1,4 +1,3 @@
-# Audio - Simple Aspect
 # PipeWire audio stack
 _: {
   flake.modules.nixos.audio =

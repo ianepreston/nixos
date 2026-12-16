@@ -1,4 +1,3 @@
-# MariaDB - Simple Aspect
 # Single shared native MariaDB instance for server apps. App modules
 # extend ensureDatabases and run a per-app oneshot that creates an
 # '<app>'@'%' role with a sops-managed password and grants on the

@@ -6,8 +6,8 @@ work does not recreate central app-name lists, parallel inventories, or
 private cross-module reads.
 
 They don't ban the deliberate co-locations already in place — the
-multi-context NixOS/HM aspects in `ssh.nix` / `sops.nix`, the `myAuthentik.*`
-surface hosted beside the IDP. A *new* exception needs a stated reason.
+multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
+`sops.nix`, the `myAuthentik.*` surface hosted beside the IDP. A *new* exception needs a stated reason.
 
 1. **App-owned behaviour and metadata live with the app.** An app module owns
    its service, state declaration, app-specific observability contribution,

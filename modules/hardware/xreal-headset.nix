@@ -1,4 +1,3 @@
-# XReal Headset - Simple Aspect
 # udev rules for firmware updates + Chrome for web updater
 _: {
   flake.modules.nixos.xreal-headset =

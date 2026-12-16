@@ -1,4 +1,3 @@
-# RGB Lighting - Simple Aspect
 # OpenRGB with i2c support for AMD motherboard
 #
 # Note: The motherboard (Gigabyte B650M) uses HID (IT5702 controller at /dev/hidraw*)

@@ -1,4 +1,3 @@
-# YubiKey - Multi Context Aspect
 # FIDO2/U2F device access for hardware-backed SSH keys (sk-ssh-ed25519),
 # plus the client-side wiring that makes the enrolled keys usable.
 #
