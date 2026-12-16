@@ -159,8 +159,9 @@ Only checks that ran successfully count as passes. On a Mac, `task check`
 defers the Linux checks, so a deferred check is not a pass: build each added or
 changed `checks.x86_64-linux.<name>` (`nix build
 .#checks.x86_64-linux.<name> --no-link`, which offloads to the declared
-builder) or run `task check:linux`. The software-factory skill's **Ready to
-merge** condition says which checks a diff affects.
+builder) or run `task check:linux`. The software-factory skill's
+[Ready to merge](../software-factory/references/ready-to-merge.md) condition
+says which checks a diff affects.
 
 ## 6. Ancillary sweep
 

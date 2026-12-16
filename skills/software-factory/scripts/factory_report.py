@@ -3,10 +3,11 @@
 
 Reads a child's final message (a file, or stdin when the path is omitted or
 `-`), takes the LAST block, and prints it as JSON for `factory.py task
---data-file`. The format is defined in the software-factory skill (`SKILL.md`,
-the packet's required-output bullet). The output's one top-level key is
-`report_<role>`: `task` replaces top-level keys, so the latest report per role
-is kept without touching `evidence` or `children`. `none` becomes null.
+--data-file`. The format is defined in the software-factory skill
+(`references/packets.md`, the packet's required-output bullet). The output's
+one top-level key is `report_<role>`: `task` replaces top-level keys, so the
+latest report per role is kept without touching `evidence` or `children`.
+`none` becomes null.
 
 A missing block, a block with no END line (a truncated message), anything but
 blank lines or a closing code fence after the END line (the block is not the

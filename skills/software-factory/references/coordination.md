@@ -31,7 +31,7 @@ python3 "$factory_cli" --owner "$factory_owner" claim worker:implement-123 --iss
 owner. The initial version supports one or two active issues and one or two
 children; `validation` and `build` each have one slot. The commands `build`
 covers, and who may run them, are the factory skill's **Build claim**
-definition ([SKILL.md](../SKILL.md#build-claim)). `claim issue:<n>` records
+definition ([build-claim.md](build-claim.md)). `claim issue:<n>` records
 a `queued` task with empty metadata when none exists; a worker/build/
 validation claim requires an existing issue claim. Resource names are exactly
 `issue:<number>`, `worker:<token>`, `build`, and `validation`. Tokens use letters,
@@ -49,8 +49,8 @@ does not require renewed approval. Expanding the batch or action scope does.
 `lease_push_grant` is optional: record it only when the user grants the
 supervisor lease pushes to published task branches, as their words with the
 scope (for example `"factory task branches only"`). Absent means no grant;
-never infer one. What it permits is the factory skill's **Sync with main**
-rule.
+never infer one. What it permits is the factory skill's [Sync with
+main](publishing.md#sync-with-main) rule.
 
 `task` sets status and shallow-merges a JSON object from `--data-file` into the
 task's metadata; it does not verify the truth of a status or enforce the phase
@@ -62,10 +62,10 @@ result. Suggested metadata fields:
 | --- | --- |
 | `packet` | Scope, accepted decisions, dependencies, worktree, branch, base SHA, acceptance criteria, permitted actions |
 | `children` | Dispatch token, purpose, harness, session/task/cancellation handles, running/terminal state |
-| `evidence` | Head SHA, effective inputs, command/results, review revision, live closure/generation, manual observations; for the factory skill's **Ready to merge** conditions, `ci` (state and run URL for the head), `generated` (generators run, porcelain clean), `linux_checks` (`{<name>: "exit 0 @ <sha>"}` per affected check, `task check:linux` with its exit and SHA, the covering CI run, `none affected`, or `deferred: <reason>`, which blocks readiness) and `live` (evidence record path, or the unvalidated reason) |
+| `evidence` | Head SHA, effective inputs, command/results, review revision, live closure/generation, manual observations; for the factory skill's [Ready to merge](ready-to-merge.md) conditions, `ci` (state and run URL for the head), `generated` (generators run, porcelain clean), `linux_checks` (`{<name>: "exit 0 @ <sha>"}` per affected check, `task check:linux` with its exit and SHA, the covering CI run, `none affected`, or `deferred: <reason>`, which blocks readiness) and `live` (evidence record path, or the unvalidated reason) |
 | `waiting` | Previous phase, question/action, recommendation, exact resume condition |
 | `decisions` | User answer, scope, applicable host/action/step and revision when relevant |
-| `pr` | URL, head SHA, readiness (`ready` or the qualifiers the factory skill's **Ready to merge** names) and observed merge/rollout state |
+| `pr` | URL, head SHA, readiness (`ready` or the qualifiers the factory skill's [Ready to merge](ready-to-merge.md) names) and observed merge/rollout state |
 
 `reconcile` checks each non-terminal task's PR: `pr.url`, else the one
 same-repository PR on `packet.branch` (`--github-repo`, default
@@ -85,10 +85,10 @@ under the same rule as `release`. The supervisor releases each unresolved
 worker or build claim with `release` once runtime evidence confirms the child's
 termination or the build's end, and a `validation` claim only by the
 `validation` release rule below, then the issue claim; the factory skill's
-**Fresh batch** step 1 lists that evidence and when to ask instead. Children
-recorded as plain strings are listed as `children_unstructured` and left
-alone. It never touches an open
-PR's task or removes a worktree.
+[Fresh batch steps](intake.md#fresh-batch-steps) step 1 lists that evidence and
+when to ask instead. Children recorded as plain strings are listed as
+`children_unstructured` and left alone. It never touches an open PR's task or
+removes a worktree.
 
 Do not store credentials, decrypted inputs or raw private logs. Summarize
 evidence; keep any sensitive supporting files local and out of PR bodies.
@@ -126,7 +126,7 @@ the full snapshot after their change; pass `--brief` after the subcommand
 
 ```sh
 python3 "$factory_cli" --owner "$factory_owner" claim build --issue 123
-# Run the granted covered command (SKILL.md Build claim) and confirm it exited.
+# Run the granted covered command (build-claim.md) and confirm it exited.
 python3 "$factory_cli" --owner "$factory_owner" release build
 # Collect a terminal result before releasing the child slot.
 python3 "$factory_cli" --owner "$factory_owner" release worker:implement-123
@@ -150,7 +150,8 @@ released in one of two ways:
   interrupted or failed activation.
 
 A `validation` claim is never cleared by age. Which validation commands
-also need `build` is part of the factory skill's **Build claim** definition.
+also need `build` is part of the factory skill's [Build claim](build-claim.md)
+definition.
 
 On a new supervisor session, inspect the previous owner's runtime before
 taking over. Stop if it might still be dispatching. After it has stopped:

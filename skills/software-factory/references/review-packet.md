@@ -6,7 +6,7 @@ required by **Review and validate** in `SKILL.md`.
 Include in the packet:
 
 - **Acceptance bar.** The bar recorded in the task's packet at dispatch
-  (**Triage and dispatch** in `SKILL.md`), against which every finding is
+  ([packets.md](packets.md#packet-fields)), against which every finding is
   judged.
 - **Finding labels.** Every finding carries `reachable-in-normal-use` (a
   normal operator or user action, input or configuration triggers it) or
@@ -23,10 +23,11 @@ Include in the packet:
   `reachable-in-normal-use` correctness, security or data-loss defect.
 - **Verdict format.** Report blocking issues only, plus short non-blocking
   notes. End the turn with the complete report followed by the FACTORY-REPORT
-  block (the packet's required output in `SKILL.md`), with `role: review`,
-  `head:` the head SHA this packet names as the revision under review (never
-  `none`; for uncommitted edits, the snapshot commit from **Review and
-  validate**, step 1, in `SKILL.md`) and `verdict:` `APPROVE` or
+  block (the packet's required output in
+  [packets.md](packets.md#packet-fields)), with `role: review`, `head:` the
+  head SHA this packet names as the revision under review (never `none`; for
+  uncommitted edits, the snapshot commit from [Reviewing uncommitted
+  edits](#reviewing-uncommitted-edits)) and `verdict:` `APPROVE` or
   `REQUEST_CHANGES`; a progress note is not a report.
 - **All findings of a class in one pass.** When a defect is one instance of a
   class (for example, every sink that copies a value into evidence or a log),
@@ -43,6 +44,27 @@ Include in the packet:
   current lifecycle phrasing stay. See
   [comments-and-docs.md](../../../docs/agents/comments-and-docs.md).
 
-Implementer sink lists and the correction-cycle cap with its
-document-and-hand-off default are in `SKILL.md` (**Decisions, manual work and
-failures**).
+Implementer sink lists are in [packets.md](packets.md#packet-fields); the
+correction-cycle cap with its document-and-hand-off default is in `SKILL.md`
+(**Decisions, manual work and failures**).
+
+## Reviewing uncommitted edits
+
+A base SHA plus a saved diff is not a revision: to review uncommitted edits,
+first snapshot the worktree as a commit that moves no ref, index entry or
+file, and give the reviewer that SHA and the `git diff <base> <snapshot>` it
+describes. The subshell below builds the commit from a temporary index in a
+private directory, removes that directory either way, prints only the snapshot
+SHA, and exits non-zero if any git stage fails. Dispatch the review only after
+it exits 0 and prints a SHA:
+
+```sh
+(d=$(mktemp -d) || exit
+  export GIT_INDEX_FILE="$d/index"
+  git -C <worktree> read-tree HEAD && git -C <worktree> add -A &&
+    t=$(git -C <worktree> write-tree) &&
+    git -C <worktree> commit-tree -p HEAD -m 'review snapshot' "$t"
+  s=$?; rm -rf "$d"; exit "$s")
+```
+
+A later edit is a new snapshot, and its review is a new revision.
