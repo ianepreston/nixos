@@ -293,6 +293,12 @@ packet and then the returned session/task handle. The packet contains:
   or PR creation is denied, **stop with the edits intact** (do not retry, work
   around the classifier or switch transport) and report the exact denied
   command, the worktree path, and `task check` results.
+  Before any check runs, the implementer tracks every new file in the diff
+  (`git add -N` at minimum; AGENTS.md: flake evaluation ignores untracked
+  files) and proves it with `git ls-files --error-unmatch <path>`;
+  `finish_child.py` refuses any untracked file left under `--allow`.
+- A ban on `git stash` in factory worktrees: the stash is shared by every
+  worktree of the repository, so a stash or pop in one moves edits into another.
 - For evidence, logging or credential-handling work, the implementer packet
   asks for a short enumeration of the sinks and trust boundaries so the first
   review sees them. Reviewer packets follow
@@ -327,7 +333,10 @@ packet and then the returned session/task handle. The packet contains:
   any evidence path; the supervisor then follows **Decisions, manual work
   and failures**.
 - Required output: a final message with the diff/check report (changed
-  behavior, exact checks/results, Linux checks built: each affected
+  behavior, exact checks/results; for an implementer, `git status
+  --porcelain=v1 --untracked-files=all` from its worktree and the
+  `git ls-files --error-unmatch` proof for each new file, per the implementer
+  git policy; Linux checks built: each affected
   `checks.x86_64-linux.<name>` → exit status and SHA, or `deferred: <reason>`,
   per **Ready to merge**, condition 4; validation still needed; pending
   questions), whose last lines are this block:

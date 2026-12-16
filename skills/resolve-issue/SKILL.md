@@ -137,8 +137,10 @@ Repo rules that bite most often:
 
 ## 5. Validate
 
-Run `task check` and the applicable local builds or tests. This can proceed
-while live validation is deferred, subject to each check's own prerequisites.
+Track every new file (`git add -N`) before any check runs, per the `AGENTS.md`
+tracking rule. Run `task check` and the applicable local builds or tests. This
+can proceed while live validation is deferred, subject to each check's own
+prerequisites.
 
 For live validation, run the host-access preflight. Once access is
 established, deploy to `hpp-1` if authorized as in Phase 2 (the user's
