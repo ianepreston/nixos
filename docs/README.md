@@ -49,6 +49,7 @@ restating it.
 | [Local LLM inference](runbooks/local-llm.md) | llama.cpp hosts, sizing, routing, coding agents |
 | [Paperless lookup for agent sessions](runbooks/paperless-lookup.md) | `paperless-lookup` CLI, the read-only reader account and token, moving to prod |
 | [Vault search (QMD)](runbooks/vault-search.md) | keyword and semantic search over the Obsidian vault on terra, refresh, GPU use |
+| [UPS monitoring (NUT)](runbooks/ups-nut.md) | topology, pfSense NUT setup, the self-heal watchdog, the `debug_min` driver setting, manual repair |
 | [Coding sandboxes](coding-sandbox.md) | the sandboxed coding-agent runtime |
 
 ## Checks
