@@ -19,6 +19,8 @@ factory_owner='<unique-supervisor-session-id>'
 python3 "$factory_cli" show
 python3 "$factory_cli" show --brief
 python3 "$factory_cli" --owner "$factory_owner" init --max-active 1 --max-workers 2
+# For accepted overlap:
+python3 "$factory_cli" --owner "$factory_owner" limits --max-active 2 --max-workers 2
 python3 "$factory_cli" reconcile
 python3 "$factory_cli" --owner "$factory_owner" reconcile --apply
 python3 "$factory_cli" --owner "$factory_owner" plan --data-file /tmp/factory-plan.json
@@ -27,10 +29,11 @@ python3 "$factory_cli" --owner "$factory_owner" claim issue:123
 python3 "$factory_cli" --owner "$factory_owner" claim worker:implement-123 --issue 123
 ```
 
-`init` is idempotent for the same owner and limits, and refuses a different
-owner. The initial version supports one or two active issues and one or two
-children; `validation` and `build` each have one slot. The commands `build`
-covers, and who may run them, are the factory skill's **Build claim**
+`init` sets limits on first initialization and never changes existing
+limits. It is idempotent for the same owner and limits, and refuses a
+different owner or limits. The helper supports one or two active issues and
+one or two children; `validation` and `build` each have one slot. The commands
+`build` covers, and who may run them, are the factory skill's **Build claim**
 definition ([build-claim.md](build-claim.md)). `claim issue:<n>` records
 a `queued` task with empty metadata when none exists; a worker/build/
 validation claim requires an existing issue claim. Resource names are exactly
@@ -164,9 +167,9 @@ Takeover compares the old owner and preserves every task and claim. Reconcile
 children and host state before releasing anything or starting new work; a
 crashed supervisor does not imply its children or activation have stopped.
 Mutating commands reject a stale owner after takeover. Do not delete the
-database or clear claims to bypass uncertainty. To change concurrency after
-an explicit user request, use `limits --max-active 2 --max-workers 2`; lowering
-below current claims is refused.
+database or clear claims to bypass uncertainty. Change concurrency with
+`limits`; lowering below current claims is refused. Follow the factory
+skill's [Parallel pairing](intake.md#parallel-pairing) rule for overlap.
 
 These reservations cannot close the crash window between persisting a dispatch
 intent and receiving its handle. Use the worker token as the child's session

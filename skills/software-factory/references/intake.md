@@ -61,8 +61,13 @@ steps and its **Start or resume** reconciliation step.
    uncertain or missing, plan no live stage for the batch. Docs-only work
    needs no host. Apply the child cap (and issue cap) with `init`/`limits` so
    overlap never exceeds it.
-5. Select the batch by **Triage** and propose it; begin unless the user asked
-   to approve it first.
+5. Select the batch by **Triage**. If it has at least two items, run the
+   [Parallel pairing](#parallel-pairing) check over the first two. If it
+   passes and the child cap is at least 2, propose "2 active issues: #A
+   (primary) + #B (disjoint because ...)" as the default plan. The user can
+   decline overlap. Propose the batch; begin unless the user asked to approve
+   it first. Apply an accepted pair with `limits --max-active 2` once the user
+   confirms or does not object to the batch proposal.
 6. Before the first long build or live run of the batch (and again on resume),
    give the **host preflight report**, problems first, before starting that
    work: the result of `task ssh:preflight HOST=<host>`, the host's next
@@ -78,8 +83,9 @@ steps and its **Start or resume** reconciliation step.
 ## Parallel pairing
 
 **Parallel pairing.** The user's caps win; this factor selects among eligible
-items and never raises them. When the primary item will enter a long wait
-(review loop, validation slot, human merge), prefer, within the caps, a
+items and never raises them. Check pairs at intake and when the primary
+item will enter a long wait (review loop, validation slot, human merge).
+Within the caps, prefer a
 lower-priority item whose scope is disjoint and which has no ordering
 dependency. Record each candidate's scope (paths, contracts, hosts, secrets
 input, validation and build slots) in `plan` metadata and compare it for:

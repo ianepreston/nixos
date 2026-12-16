@@ -46,9 +46,11 @@ selection; 6, the host preflight report.
    to implement. Inspection may continue while that answer is pending; do not
    dispatch implementation.
    Keep the batch finite; stop after its handoffs rather than replenishing it.
-2. Start serial: one active issue, at most two active child agents (an
-   implementer or validator and an independent reviewer). If the user requests
-   overlap, allow two active issues, still within the configured child cap. Count all
+2. Start serial (one active issue) unless the
+   [intake pairing proposal](references/intake.md#fresh-batch-steps) was
+   accepted or the user requests overlap. Allow at most two active issues
+   and two active child agents (an implementer or validator and an
+   independent reviewer), within the configured caps. Count all
    descendants, including workers behind an issue-level Polly. There is one
    live-validation slot across the batch, regardless of target host, and one
    expensive command at a time under the `build` claim (**Build claim**).
