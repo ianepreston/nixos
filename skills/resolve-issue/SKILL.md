@@ -229,8 +229,7 @@ each, labelled per the finding labels in
 5. **Failure behavior** — when a dependency, secret, host or network is
    missing, it fails in the intended direction and visibly; nothing is
    silently skipped or reported as success.
-6. **Privacy** — no PII (see `AGENTS.md`) or secret material in the diff,
-   commit messages, PR body, or logs quoted in them.
+6. **Privacy** — scan the diff, regenerated outputs (`docs/reference/options.md` and other generated docs), rendered option `description` strings, commit messages, the PR body and evidence (including quoted logs) for PII and secret material per [the review packet](../software-factory/references/review-packet.md).
 7. **Validation** — every claim the PR makes is backed by a check that ran and
    fits the change; failed, skipped and deferred checks are named.
 
