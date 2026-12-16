@@ -11,164 +11,20 @@
 # UPS feeds our own PSU. powerValue=1 on the router line because that
 # UPS is the one actually feeding the server.
 #
-# Auth: DSM hardcodes upsd users to `monuser` / `secret` for its
-# Network UPS Server; rotating it is not exposed in the DSM UI. The
-# pfSense user is operator-defined — we generated a random hex
-# password (`task secrets:secret APP=nut KEY=router_password`) pasted
-# into the pfSense NUT package's auth list.
+# Auth: DSM hardcodes upsd users to `monuser` / `secret` and doesn't
+# expose rotating it. The pfSense `upsmon` user's password is the sops
+# secret `nut/router_password`, pasted into the pfSense NUT package.
 #
-# pfSense out-of-band setup (one-time, not in nix):
-#   1. Services → UPS → UPS Settings → Advanced → upsd.conf, add:
-#        LISTEN 192.168.10.1 3493
-#      (default is loopback-only; the GUI has no "listen interface"
-#      field, only the advanced free-form text block.)
-#   2. Add `upsmon` user with the generated password in the
-#      upsd.users advanced section.
-#   3. Firewall → Rules → LAN → allow TCP/3493 from 192.168.10.10
-#      (or server VLAN) to LAN address. (Default LAN→any rule may
-#      already cover this; verify with `nc -z 192.168.10.1 3493`
-#      from a server.)
-#
-# loss-of-comms tuning. NOCOMM_WARNTIME is generous (300s) so a
+# Loss-of-comms tuning. NOCOMM_WARNTIME is generous (300s) so a
 # pfSense package restart / upgrade flap doesn't trigger anything
 # destructive — the pfSense NUT package is the weakest link (#82).
-# Communications loss is surfaced via vmalert
-# rules (`UpsMasterNutBroken` / `UpsNoCommunication`) rather than
-# upsmon SHUTDOWN actions.
+# Communications loss is surfaced via vmalert rules
+# (`UpsMasterNutBroken` / `UpsNoCommunication`) rather than upsmon
+# SHUTDOWN actions.
 #
-# The pfSense NUT package's weakness, concretely (#643). Its generated
-# `/usr/local/etc/rc.d/nut.sh` is neither idempotent nor checked:
-#
-#   rc_start() {
-#           /usr/bin/killall -q -9 upsmon upsd upsdrvctl usbhid-ups
-#           /usr/local/sbin/upsdrvctl start &   # backgrounded, unchecked
-#           /usr/local/sbin/upsd -u root        # races the driver
-#           sleep 1
-#           /usr/local/sbin/upsmon
-#   }
-#
-# pfSense re-runs it on every "Restarting packages" (each WAN link
-# flap via `rc.newwanip`) and twice during boot. A second invocation
-# `killall -9`s a *healthy* set, and whatever loses the ensuing race
-# stays dead — upsd's and the driver's early startup errors go to
-# stderr, which `/rc.start_packages` discards, so the failure is
-# silent. Three shapes observed, all from this one cause:
-#
-#   * driver dead, upsd alive  → `LIST VAR UPSA` = ERR DRIVER-NOT-CONNECTED
-#   * upsd dead, upsmon alive  → connection refused
-#   * both dead
-#
-# All three are repaired by the same command, so we deliberately do
-# *not* try to tell them apart in alerting — see the rules in
-# ./victoriametrics.nix, which discriminate on the axis that actually
-# changes the response (is behemoth itself reachable?) using the
-# `snmp_pfsense` scrape. That scrape runs on amos1 only (#728), so
-# the discrimination is prod-side: on hpp-1 there is no SNMP series to
-# split on and every shape lands in UpsNoCommunication instead.
-#
-# Manual repair — escalate, don't lead with the hammer. Probe with
-# `upsc UPSA` (exits 1 on every shape above) between steps:
-#
-#   ssh behemoth /usr/local/sbin/upsdrvctl start     # driver-only: repairs in place
-#   ssh behemoth /usr/local/etc/rc.d/nut.sh restart  # upsd dead too
-#   ssh behemoth /usr/local/sbin/upsdrvctl start     # again; see below
-#
-# The driver-only shape — much the most common — never needs
-# `nut.sh restart`: upsd reconnects to a freshly started driver on its
-# own, so `upsdrvctl start` alone fixes it without bouncing upsd or
-# upsmon (~16s, upsd's and upsmon's PIDs unchanged).
-#
-# Don't run `upsdrvctl start` speculatively. Against a *live* driver it
-# prints "Duplicate driver instance detected! Terminating other
-# driver!" and replaces it, so it is not a free no-op — probe first.
-#
-# `service nut restart` does *not* work — the base rc script refuses
-# without `nut_enable=YES` in /etc/rc.conf and points at `onerestart`.
-# `nut.sh` is the pfSense package wrapper and the right entry point.
-#
-# pfSense self-heal (one-time, out-of-band — #643):
-#   1. System → Package Manager → install the **Cron** package.
-#   2. Services → Cron → Add, running as `root` every 5 minutes
-#      (min `*/5`, everything else `*`), with this as the command —
-#      one line, no wrapping:
-#
-#        U=/usr/local/bin/upsc; D=/usr/local/sbin/upsdrvctl; L=/usr/bin/logger; $U UPSA >/dev/null 2>&1 || { sleep 10; $U UPSA >/dev/null 2>&1; } || { $L -t nut-watchdog 'UPSA unreadable, repairing'; $D start >/dev/null 2>&1; sleep 5; $U UPSA >/dev/null 2>&1 || { /usr/local/etc/rc.d/nut.sh restart >/dev/null 2>&1; sleep 5; $D start >/dev/null 2>&1; sleep 5; }; $U UPSA >/dev/null 2>&1 && $L -t nut-watchdog 'UPSA repaired' || $L -t nut-watchdog 'UPSA repair FAILED'; }
-#
-#      Read it as: probe, re-probe, repair cheaply, escalate, report.
-#
-#      * `upsc` exits 1 on both DRIVER-NOT-CONNECTED and
-#        connection-refused, so one probe covers every shape above.
-#      * The 10s re-probe is load-bearing, not politeness. `upsdrvctl
-#        start` against a *live* driver prints "Duplicate driver
-#        instance detected! Terminating other driver!" and replaces
-#        it, so a false positive costs a real bounce.
-#      * `upsdrvctl start` is tried alone first: when upsd is up and
-#        only the driver died — the common shape — it repairs in place
-#        and upsd reconnects on its own, without bouncing upsd or
-#        upsmon the way `nut.sh restart` does.
-#      * The second `$D start` after `nut.sh restart` is there because
-#        one `nut.sh restart` is genuinely not always enough: the
-#        driver can fail a start with `Can't initialize data from HID
-#        UPS` (or `nut_libusb_get_report: No device`)
-#        and come up clean on the next attempt. See the `debug_min`
-#        setting below for why.
-#      * Without that setting, `Data stale` flaps (seconds long) still
-#        serve variables, so `upsc` succeeds and the watchdog ignores
-#        them.
-#      * The `logger` lines land in the pfSense syslog stream we
-#        already ship to VictoriaLogs, so a watchdog that is papering
-#        over a failing UPS every 5 minutes is visible rather than
-#        silent. `UPSA repair FAILED` is the one to look for.
-#
-#      Cron jobs live in `config.xml`, so this survives reboots and
-#      backup/restore — unlike a hand-edited `/etc/crontab`, which
-#      pfSense regenerates. Patching `nut.sh` itself is not an option:
-#      the package service handler rewrites it on every config change.
-#
-#      To confirm the job still runs, you have to break something: the
-#      healthy path is silent by design and leaves no trace anywhere.
-#      pfSense has no /var/log/cron, routes no `cron` facility in
-#      /etc/syslog.conf, and mounts ZFS `noatime`, so neither a log nor
-#      the binary's atime can tell you whether cron fired. Kill the
-#      driver (`killall -9 usbhid-ups`, safe — upsd and upsmon stay up,
-#      the UPS stays on mains) and watch for the `nut-watchdog` pair
-#      within one 5-minute tick.
-#
-# pfSense driver setting (one-time, out-of-band — #939):
-#   Services → UPS → UPS Settings → Extra Arguments to driver:
-#   `debug_min=1`. A behemoth reinstall without it brings the flaps back.
-#
-#   Why. Since pfSense 2.9.0 (FreeBSD 16, NUT 2.8.5) an occasional
-#   GET_REPORT control transfer (~1 per 40s) fails with
-#   LIBUSB_ERROR_NO_DEVICE although the UPS never detaches (no
-#   ugen/uhub kernel messages, interrupt pipe keeps delivering).
-#   `HIDGetDataValue()` returns `-errno`; at debug 0 that is -4, which
-#   usbhid-ups reads as a disconnect and does a full USB reconnect.
-#   That reconnect is each upsd `Data stale` episode (~35/hour), and a
-#   reconnect that fails at the report-descriptor read is `Can't
-#   initialize data from HID UPS`, the dead driver the watchdog
-#   repairs. At debug >= 1 the logging call in `vupslog()` zeroes errno
-#   first, so the failure is skipped as an item instead. A real unplug
-#   is still caught through the interrupt-pipe path. Same mechanism as
-#   networkupstools/nut#3116.
-#
-#   * Do NOT set `pollonly`, whatever the driver's "You may want to set
-#     'pollonly' flag on CPS devices" hint says. Every read becomes a
-#     GET_REPORT, and the data goes permanently stale seconds after
-#     start until the driver is restarted. `pollfreq=30` (undoing
-#     2.8.3's CPS default of 12) doesn't help either.
-#   * `debug_min` output is invisible on pfSense: the driver logs at
-#     LOG_DEBUG, pfSense's syslog routes only daemon.notice and above,
-#     and the daemon's stderr is /dev/null. To see the USB calls, run
-#     a foreground capture under `timeout`:
-#     `usbhid-ups -a UPSA -DDD -F`, then `upsdrvctl start` to hand
-#     back to the daemon.
-#   * Saving the Services → UPS page restarts NUT through `nut.sh`, and
-#     each start can fail as above. Expect up to ~5 minutes unmonitored
-#     until the watchdog wins.
-#   * Nothing has been filed upstream. The defect is in NUT (error
-#     classification depends on the debug level), so an eventual fix
-#     there may make this setting unnecessary or change what it does.
+# pfSense-side setup, the nut.sh restart race and its failure shapes
+# (why the alert rules don't split them), the self-heal watchdog, the
+# `debug_min` driver setting and manual repair: docs/runbooks/ups-nut.md.
 #
 # Metrics. A pair of DRuggeri/nut_exporter instances run on loopback
 # ports 9199 (router-ups) / 9200 (nas-ups) and are scraped by the

@@ -807,8 +807,8 @@ _: {
                 # both) come from the same unchecked `nut.sh rc_start`
                 # and take the same repair, so a probe exporter that
                 # told them apart would cost a service per host and
-                # change nothing about what you do next. See the
-                # header of ./nut-client.nix.
+                # change nothing about what you do next. See
+                # docs/runbooks/ups-nut.md#why-the-pfsense-nut-package-breaks.
                 #
                 # Critical rather than warning: this is the
                 # powerValue=1 UPS, the one actually feeding the
