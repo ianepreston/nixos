@@ -42,21 +42,33 @@ def metrics(db, until=None):
     for row in db.execute("SELECT at, command, data FROM events ORDER BY at, id"):
         data = json.loads(row["data"])
         issue = data.get("issue")
-        if issue is None:
-            continue
-        current = entry(issue)
         # Count events, not occurrences or cumulative task metadata snapshots.
-        if "REQUEST_CHANGES" in row["data"]:
-            current["changes"] += 1
-        if row["command"] != "task":
+        if issue is not None and "REQUEST_CHANGES" in row["data"]:
+            entry(issue)["changes"] += 1
+        if row["command"] == "task" and issue is not None:
+            transitions = [(issue, data["status"])]
+        elif row["command"] == "reconcile":
+            transitions = [
+                (applied["issue"], applied["action"])
+                for applied in data.get("applied", [])
+                if applied.get("issue") is not None
+                and applied.get("action") is not None
+            ]
+        else:
             continue
-        at = timestamp(row["at"])
-        if until is not None and until < at:
-            raise ValueError("--until must be at or after every task event")
-        if issue in previous:
-            status, start = previous[issue]
-            current["hours"][status] += (at - start).total_seconds() / 3600
-        previous[issue] = (data["status"], at)
+        for issue, status in transitions:
+            at = timestamp(row["at"])
+            if until is not None and until < at:
+                raise ValueError(
+                    "--until must be at or after every task or reconcile event"
+                )
+            current = entry(issue)
+            if issue in previous:
+                preceding_status, start = previous[issue]
+                current["hours"][preceding_status] += (
+                    at - start
+                ).total_seconds() / 3600
+            previous[issue] = (status, at)
     if until is not None:
         for issue, (status, start) in previous.items():
             entry(issue)["hours"][status] += (until - start).total_seconds() / 3600
@@ -116,7 +128,7 @@ def report(db, until=None, prs=None):
         for issue, metric in sorted(measured.items())
     ]
     output = [
-        "Dwell: consecutive task events; "
+        "Dwell: consecutive task and reconcile transitions; "
         + (
             f"final intervals end at {until.isoformat()}."
             if until
