@@ -195,25 +195,15 @@ _: {
       #     this fail-soft: podman would create the missing bind source as an
       #     empty directory over the live config.
       systemd.services.podman-omada = {
-        preStart = ''
-          set -euo pipefail
-
-          conf=/run/omada/log4j2.properties
-
-          podman run --rm --network=none --entrypoint cat \
-            ${config.virtualisation.oci-containers.containers.omada.image} \
-            /opt/tplink/EAPController/properties.defaults/log4j2.properties >"$conf"
-
-          cat >>"$conf" <<'EOF'
-
-          # Appended by modules/apps/omada.nix - see #588.
-          logger.fwlocal.name = com.tplink.smb.device.firmware.upgrade.local
-          logger.fwlocal.type = asyncLogger
-          logger.fwlocal.level = error
-          logger.fwlocal.additivity = false
-          logger.fwlocal.appenderRef.rolling.ref = RollingFile
-          EOF
-        '';
+        preStart =
+          lib.replaceStrings
+            [
+              "@image@"
+            ]
+            [
+              config.virtualisation.oci-containers.containers.omada.image
+            ]
+            (builtins.readFile ./_omada/materialize-config.sh);
       };
 
       # Device-facing ports. 8044/8088 and the portal (8843) stay closed;

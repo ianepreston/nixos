@@ -16,7 +16,7 @@ in
 {
   systemd.services = {
     # Post player join/leave to Discord. Same shape as the join-code
-    # notifier in joincode.nix — root journal follower, secret read by
+    # notifier in joincode-notify.sh — root journal follower, secret read by
     # path, `curl -K -` so the webhook never reaches the cmdline — but
     # it keys off different lines, and *which* lines is the whole
     # design.
