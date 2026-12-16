@@ -277,6 +277,10 @@ packet and then the returned session/task handle. The packet contains:
 - Issue URL, current scope/exclusions, accepted decisions and dependencies.
 - Repository/worktree/branch, base SHA, permitted files or contracts.
 - Concrete acceptance criteria, required checks and behavioral validation.
+- The **acceptance bar**, fixed at dispatch and quoted unchanged to every
+  review cycle: the acceptance criteria plus correctness, security or
+  data-loss defects reachable in normal use. Nothing else blocks; the
+  [review packet](references/review-packet.md) labels findings against it.
 - Role (`implement`, `review`, `validate`, or `explore`), worker reservation,
   the supervisor to contact, and whether further delegation is permitted.
 - Allowed actions and any **actual user-granted** host/action authority.
@@ -530,12 +534,14 @@ dispatch or readiness check before resuming; a failed check keeps the tasks
 waiting. A child that was mid-turn is reconciled by the adapter's collect and
 resume procedure, its claim kept until it is confirmed stopped.
 
-Allow at most two implement/review correction cycles per issue, then surface
-remaining disagreements or failures; a third needs the user's approval. When
-the cap is hit on a security-adjacent change, surface the open **class** of
-findings, not just the latest item. Confirm cancellation before replacing
-a child. **Activation errors or loss of target connectivity stop all live
-validation immediately**: retain its reservation, report and wait for the
+Allow at most two implement/review correction cycles per issue. After the
+second, document and hand off: record each remaining finding or failure as a
+known limit in the PR body or a suggested follow-up issue, and report the PR.
+Do not propose a third cycle; run one only when the user explicitly asks for
+it. When the cap is hit on a security-adjacent change, surface the open
+**class** of findings, not just the latest item. Confirm cancellation before
+replacing a child. **Activation errors or loss of target connectivity stop all
+live validation immediately**: retain its reservation, report and wait for the
 operator; no automatic retry, rollback, kill or recovery command.
 
 ## Review and validate
@@ -567,14 +573,15 @@ review or live validation, and is verified again afterwards.
    fixed base/head diff against the acceptance packet, ideally with a different
    model vendor. Give the reviewer the diff, relevant source and acceptance
    criteria, not the implementer's conclusions, and name the head SHA it
-   reviews and reports. A base SHA plus a saved diff is not a revision: to
-   review uncommitted edits, first snapshot the worktree as a commit that
-   moves no ref, index entry or file, and give the reviewer that SHA and the
-   `git diff <base> <snapshot>` it describes. The subshell below builds the
-   commit from a temporary index in a private directory, removes that
-   directory either way, prints only the snapshot SHA, and exits non-zero if
-   any git stage fails. Dispatch the review only after it exits 0 and prints
-   a SHA:
+   reviews and reports. From cycle 2, dispatch a delta review per
+   [the review packet](references/review-packet.md). A base SHA plus a saved
+   diff is not a revision: to review uncommitted edits, first snapshot the
+   worktree as a commit that moves no ref, index entry or file, and give the
+   reviewer that SHA and the `git diff <base> <snapshot>` it describes. The
+   subshell below builds the commit from a temporary index in a private
+   directory, removes that directory either way, prints only the snapshot SHA,
+   and exits non-zero if any git stage fails. Dispatch the review only after
+   it exits 0 and prints a SHA:
 
    ```sh
    (d=$(mktemp -d) || exit
