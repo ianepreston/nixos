@@ -34,7 +34,7 @@ decide. This section applies once per fresh batch; for a resume use
 
 Follow [the fresh-batch steps](references/intake.md#fresh-batch-steps):
 1, leftover claims; 2, takeover; 3, context; 4, intake questions; 5, batch
-selection; 6, the host preflight report.
+selection; 6, the host preflight report; 7, the model smoke test.
 
 ## Start or resume
 
