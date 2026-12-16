@@ -137,3 +137,9 @@ homepage (`HOMEPAGE_VAR_` prefix) and shelfmark (prowlarr + sabnzbd).
 Decluttarr reuses the readers' `readScript`/`sourceUnit` directly instead,
 because it must block on a missing key and re-read keys on every container
 start, which the tolerant once-per-boot consumer oneshot does not do.
+
+`flake.lib.inferenceFleet` is the fleet-level contract for cross-host
+inference facts (checklist item 2): each publishing host's
+`myInference.published` plus its hostSpec `lanAddress`. The dependency runs
+from producer to fleet only; nothing that feeds `published` reads the fleet.
+See [the fleet view](../../modules/system/_inference/README.md#the-fleet-view).

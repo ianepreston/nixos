@@ -8,7 +8,10 @@ renderer under `_llama-cpp/`. terra runs [Basalt](#terra-basalt) instead
 `myInference.published` (engine, `evalTargets`, and the operator endpoint:
 cache, API URL, credential file and format, configured model names), and
 operator tasks read it through `scripts/llm-host-attr.sh`, never private
-service settings.
+service settings. Consumers on another host read
+[`flake.lib.inferenceFleet`](../../modules/system/_inference/README.md#the-fleet-view),
+every publishing host's contract plus its LAN address, instead of
+restating a host's address, port or aliases.
 
 ## Linux (amos1 llama.cpp)
 

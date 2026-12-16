@@ -11,6 +11,11 @@ entry next to the rest of the app fleet. terra runs Basalt instead
 (`modules/system/basalt.nix`, #1232), fronted by a route on the servers
 (`modules/apps/llm-terra.nix`).
 
+The module is the llama.cpp adapter of the
+[inference contract](../_inference/README.md): consumers read
+`myInference.published`, and those on other hosts its
+[fleet view](../_inference/README.md#the-fleet-view), never `myLlamaCpp.*`.
+
 ## Router mode (#519)
 
 llama-server runs as a **router**: the main process holds no model and

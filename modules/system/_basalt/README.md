@@ -61,7 +61,9 @@ patch carries its own test (`serve/tests/test_model_name.py`,
 This module is the Basalt adapter of the engine-neutral
 [inference contract](../_inference/README.md): when enabled it publishes
 `myInference.published` with `engine = "basalt"`, the pack directory as the
-cache, and the server's own key file.
+cache, and the server's own key file. Consumers on other hosts read it
+through the [fleet view](../_inference/README.md#the-fleet-view), never this
+module's options.
 
 `evalTargets` keeps `engine = "basalt"` inside the export as well, and its
 llama.cpp-shaped sizing fields are mapped here (Basalt's 8-bit KV formats as

@@ -41,3 +41,34 @@ exactly the declared keys and a well-shaped export, that both engines are
 published somewhere, that enabling both adapters fails the one-adapter
 assertion, and that malformed exports (`{ }`, a target missing a sizing
 field) fail.
+
+## The fleet view
+
+`flake.lib.inferenceFleet.<host>` is the cross-host view: for every
+configuration that publishes `myInference.published`, that contract
+unchanged plus `lanAddress`, the host's `hostSpecs.<host>.lanAddress` (a
+name or IP other LAN hosts reach it at). `fleet.nix` builds it. A consumer
+on another host, a Taskfile task or a client table reads it instead of
+restating a host's address, port or aliases: the address is `lanAddress`,
+the port `operator.port`, the aliases the names of `evalTargets.targets`.
+`operator.baseUrl` is the serving host's loopback URL and no use elsewhere.
+Modules read it as `inputs.self.lib.inferenceFleet` (or flake-parts'
+`config.flake.lib.inferenceFleet`); tasks read
+`nix eval --json .#lib.inferenceFleet`.
+
+The fleet reads nothing of a configuration but `myInference.published`, so
+any other setting, on any host, may read any entry, the host's own
+included. Nothing that feeds `published` may read the fleet: the
+dependency runs from producer to fleet only.
+
+The `inference-fleet` flake check forces the whole fleet (an evaluation
+cycle through it fails there) and proves its hosts are exactly the
+publishing configurations, each entry the producer's contract plus a
+non-null `lanAddress`. It then evaluates the flake again from its own
+modules with `flake.lib.inferenceFleet` replaced by a throw, which every
+route to the fleet sees: a flake-parts module's captured `inputs.self` or
+`config.flake.lib`, and the NixOS and Home Manager `inputs` arguments
+passed on from them. Every publishing host must publish the same contract
+there. The check proves the guard by a producer reading the fleet through
+each of those routes, which must fail it, and proves own-entry reads by
+probes on every route outside `published`, which must evaluate.
