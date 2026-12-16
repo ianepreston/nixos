@@ -85,18 +85,26 @@ This counts each matching event once, even with several occurrences. It
 measures recorded markers, including any quoted marker in metadata; inspect
 context before equating the count with independent review rounds.
 
-Measure status dwell between consecutive task events for each issue:
+Measure status dwell between consecutive task and reconcile transitions for
+each issue:
 
 ```sh
 sqlite3 -readonly "$factory_db" <<'SQL'
-WITH task_events AS (
+WITH transitions AS (
   SELECT id, at, json_extract(data, '$.issue') AS issue,
          json_extract(data, '$.status') AS status
   FROM events WHERE command = 'task'
+  UNION ALL
+  SELECT events.id, at, json_extract(applied.value, '$.issue') AS issue,
+         json_extract(applied.value, '$.action') AS status
+  FROM events, json_each(events.data, '$.applied') AS applied
+  WHERE command = 'reconcile'
+    AND json_extract(applied.value, '$.issue') IS NOT NULL
+    AND json_extract(applied.value, '$.action') IS NOT NULL
 ), intervals AS (
   SELECT issue, status, at,
          lead(at) OVER (PARTITION BY issue ORDER BY at, id) AS next_at
-  FROM task_events
+  FROM transitions
 )
 SELECT issue, status,
        round(sum((julianday(next_at) - julianday(at)) * 24), 3) AS hours
@@ -108,10 +116,11 @@ SQL
 ```
 
 Repeated same-status updates split an interval without changing its total.
-The final interval is excluded because it has no next task event. Initial
-time for a task created by `claim` cannot be inferred from task events.
-`reconcile` transitions are recorded under `command='reconcile'` and are
-outside this task-only timeline; check them before interpreting long gaps.
+The final interval is excluded because it has no next transition. Time
+before a task's first recorded transition cannot be inferred, including
+tasks created by `claim`.
+The query and helper include each `reconcile` event's `applied[]` transitions
+at the event timestamp.
 For a run-specific report, clip intervals to the run's UTC boundaries rather
 than filtering out the preceding transition that establishes its starting
 status. Retain those boundaries and any omissions in the report.
@@ -145,9 +154,9 @@ nor discovers one by running Git. It prints per-issue event counts and dwell
 hours, always including `awaiting_manual` and `blocked`, with zeroes for tasks
 without matching history. Default dwell matches the completed intervals in
 the query. `--until` closes each final task interval at an explicit,
-timezone-qualified timestamp at or after every task event. Use it only when
-those final statuses actually held through that boundary; it does not clip
-or filter history to a run.
+timezone-qualified timestamp at or after every task or reconcile transition.
+Use it only when those final statuses actually held through that boundary;
+it does not clip or filter history to a run.
 
 With `--prs`, it also lists current claims on tasks with merged PRs in the
 dump. It matches `pr.url` first; only without a URL does it use a unique
@@ -161,8 +170,8 @@ current claims cannot reconstruct reservations already released during a run.
 Report the evidence window and limitations alongside:
 
 - `REQUEST_CHANGES` events per issue, checked against review outcomes.
-- Hours in `awaiting_manual` and `blocked` per issue, with open intervals and
-  reconciliation gaps identified.
+- Hours in `awaiting_manual` and `blocked` per issue, with open intervals
+  identified.
 - Classifier denials and their effect on progress, from the session digest.
 - Leftover claims at intake and what evidence resolved each one.
 - Cost per run from `session_meta`, with `usage_by_model` when useful.

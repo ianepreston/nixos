@@ -3,6 +3,7 @@
 
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from unittest import mock
 
 import factory
 import factory_retro as retro
+from factory_test import GH_STUB, pull
 
 CLI = Path(__file__).with_name("factory_retro.py")
 
@@ -32,16 +34,14 @@ class FactoryRetroTests(unittest.TestCase):
             path = self.root / "task.json"
             path.write_text(json.dumps(data))
             args += ["--data-file", str(path)]
-        with (
-            closing(sqlite3.connect(self.path, isolation_level=None)) as db,
-            mock.patch.object(factory, "database_path", return_value=self.path),
-            mock.patch.object(factory.sqlite3, "connect", return_value=db),
-        ):
-            factory.run(factory.parser().parse_args(args))
+        with mock.patch.object(factory, "database_path", return_value=self.path):
+            result = factory.run(factory.parser().parse_args(args))
+        with closing(sqlite3.connect(self.path, isolation_level=None)) as db:
             db.execute(
                 "UPDATE events SET at = ? WHERE id = (SELECT max(id) FROM events)",
                 (f"2026-12-01T{hour:02}:00:00.000Z",),
             )
+        return result
 
     def fixture(self):
         self.command(0, "task", "1", "--status", "ready")
@@ -100,10 +100,79 @@ class FactoryRetroTests(unittest.TestCase):
             measured = retro.metrics(db, retro.timestamp("2026-12-01T12:00:00Z"))
             self.assertEqual(measured[1]["hours"]["ready"], 2)
             self.assertEqual(measured[2]["hours"]["ready"], 5)
-            with self.assertRaisesRegex(ValueError, "after every task event"):
+            with self.assertRaisesRegex(
+                ValueError, "after every task or reconcile event"
+            ):
                 retro.metrics(db, retro.timestamp("2026-12-01T10:00:00Z"))
         with self.assertRaisesRegex(ValueError, "timezone"):
             retro.timestamp("2026-12-01T12:00:00")
+
+    def test_reconcile_closes_previous_status_and_starts_merged_interval(self):
+        repo = self.root / "repo"
+        subprocess.run(
+            ["git", "init", "--quiet", str(repo)], check=True, capture_output=True
+        )
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        gh = bin_dir / "gh"
+        gh.write_text(f"#!{sys.executable}\n{GH_STUB}")
+        gh.chmod(0o755)
+        pr = pull(11, "MERGED", "fixture/1", "a")
+        closed_pr = pull(12, "CLOSED", "fixture/2", "b")
+        prs = self.root / "prs.json"
+        prs.write_text(
+            json.dumps({"view": {p["url"]: p for p in (pr, closed_pr)}, "list": {}})
+        )
+        self.command(
+            1,
+            "task",
+            "1",
+            "--status",
+            "ready_to_merge",
+            data={"pr": {"url": pr["url"]}},
+        )
+        self.command(
+            0,
+            "task",
+            "2",
+            "--status",
+            "ready_to_merge",
+            data={"pr": {"url": closed_pr["url"]}},
+        )
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "STUB_LOG": str(self.root / "stub.log"),
+                "STUB_PRS": str(prs),
+            },
+        ):
+            result = self.command(3, "--repo", str(repo), "reconcile", "--apply")
+        self.assertEqual(len(result["tasks"]), 2)
+        self.assertTrue(all(task["applied"] for task in result["tasks"]))
+        with closing(retro.open_database(self.path)) as db:
+            measured = retro.metrics(db)
+            self.assertEqual(dict(measured[1]["hours"]), {"ready_to_merge": 2})
+            measured = retro.metrics(db, retro.timestamp("2026-12-01T06:00:00Z"))
+            self.assertEqual(
+                dict(measured[1]["hours"]), {"ready_to_merge": 2, "merged": 3}
+            )
+            self.assertEqual(
+                dict(measured[2]["hours"]), {"ready_to_merge": 3, "obsolete": 3}
+            )
+            with self.assertRaisesRegex(
+                ValueError, "after every task or reconcile event"
+            ):
+                retro.metrics(db, retro.timestamp("2026-12-01T02:00:00Z"))
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(
+                retro.main(["--db", str(self.path), "--until", "2026-12-01T06:00:00Z"]),
+                0,
+            )
+        self.assertIn("ready_to_merge hours | merged hours", output.getvalue())
+        self.assertIn(
+            "| 1 | 0 | 0.000 | 0.000 | 2.000 | 3.000 | 0.000 |", output.getvalue()
+        )
 
     def test_connection_rejects_writes_and_report_runs_no_subprocess(self):
         self.fixture()
