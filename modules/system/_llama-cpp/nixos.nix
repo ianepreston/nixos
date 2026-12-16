@@ -21,23 +21,6 @@ let
 
   inference = import ../_inference/common.nix { inherit lib; };
 
-  # The radar consumes this compact contract instead of `models`, which
-  # is an implementation surface for llama-server. The mechanical fields
-  # are derived from the incumbent's entry so a cache, context or offload
-  # change cannot drift from the evaluation assumptions.
-  evaluationExport = inference.mkEvaluationExport {
-    inherit (cfg) evaluation models;
-    sizing = model: {
-      contextTokens = model.ctxSize;
-      inherit (model)
-        cacheTypeK
-        cacheTypeV
-        nGpuLayers
-        nCpuMoeLayers
-        ;
-    };
-  };
-
   # From nixpkgs-unstable, not the stable channel: llama.cpp ships a release
   # every week or two and new model architectures land only in new releases,
   # while stable freezes the package for the release cycle (26.11 stayed on
@@ -87,16 +70,6 @@ in
       };
     };
 
-    evalTargets = lib.mkOption {
-      type = lib.types.attrs;
-      readOnly = true;
-      default = evaluationExport;
-      description = ''
-        Read-only evaluation-facing export for local tooling. Combines the
-        declared role/budget with the active model's sizing assumptions.
-      '';
-    };
-
     cudaCapabilities = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       example = [ "12.0" ];
@@ -111,12 +84,6 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    myLlamaCpp.operator = {
-      platform = "linux";
-      cacheDirectory = "/var/lib/llama-cpp/models";
-      apiKeyFile = config.sops.templates."llama-cpp.env".path;
-      apiKeyFormat = "env";
-    };
     # Child model processes are not units; their state is collected by
     # llm-metrics. The router itself is a normal service worth monitoring.
     myObservability.monitoredSystemdUnits = [ "llama-cpp" ];
@@ -240,7 +207,9 @@ in
         # Keep the downloaded GGUF in the state directory. Upstream
         # points LLAMA_CACHE at CacheDirectory, which invites a
         # multi-GB re-download from anything that prunes caches.
-        Environment = lib.mkForce [ "LLAMA_CACHE=${cfg.operator.cacheDirectory}" ];
+        Environment = lib.mkForce [
+          "LLAMA_CACHE=${config.myInference.published.operator.cacheDirectory}"
+        ];
 
         # The NVIDIA userspace driver maps writable-then-executable
         # pages when it JITs kernels; upstream's MemoryDenyWriteExecute

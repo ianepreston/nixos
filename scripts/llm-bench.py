@@ -49,6 +49,22 @@ STATUS_FIELDS = ("VmRSS", "RssAnon", "RssFile", "RssShmem", "VmLck", "VmPin", "V
 # --------------------------------------------------------------------------
 
 
+def bearer(key: str) -> str:
+    """The `Authorization` value for a server's API key.
+
+    A key that is not one token of printable ASCII (a CR left by a CRLF
+    file, a space, a control character) is refused without being echoed:
+    http.client rejects such a header with the whole value in its error,
+    which a traceback would print. llm_router.bearer applies the same rule
+    for the eval harnesses; this script stands alone.
+    """
+    if not re.fullmatch(r"[\x21-\x7e]+", key):
+        raise SystemExit(
+            "the API key is not one token of printable ASCII; not sending it"
+        )
+    return f"Bearer {key}"
+
+
 def http_json(
     url: str, key: str | None, body: dict | None = None, timeout: float = 900
 ) -> tuple[int, dict]:
@@ -57,7 +73,7 @@ def http_json(
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
     req.add_header("Content-Type", "application/json")
     if key:
-        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Authorization", bearer(key))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read() or b"{}")

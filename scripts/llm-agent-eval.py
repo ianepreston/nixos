@@ -170,7 +170,7 @@ def task_digest(task_dir: Path) -> str:
 def http_json(url: str, key: str | None, timeout: int = 30):
     req = urllib.request.Request(url)
     if key:
-        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Authorization", llm_router.bearer(key))
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read())
 
@@ -1435,10 +1435,12 @@ def main(argv: list[str] | None = None) -> int:
         "--repo", required=True, help="git repo the tasks' seed commits are in"
     )
     run.add_argument("--alias", required=True)
-    run.add_argument("--targets", help="the host's myLlamaCpp.evalTargets JSON")
+    run.add_argument(
+        "--targets", help="the host's myInference.published.evalTargets JSON"
+    )
     run.add_argument(
         "--thinking-maps",
-        help="the host's myLlamaCpp.operator.thinkingLevelMaps JSON (default none)",
+        help="the host's myInference.published.operator.thinkingLevelMaps JSON (default none)",
     )
     run.add_argument(
         "--model", action="append", help="router name; repeat for a matrix"

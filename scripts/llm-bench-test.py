@@ -418,5 +418,35 @@ class RenderTest(unittest.TestCase):
         self.assertIn("| game | 10.0 | 1500 |", watch)
 
 
+class BearerKey(unittest.TestCase):
+    """A malformed key is refused before http.client can echo it."""
+
+    SECRET = "k" * 43
+    BAD = (
+        SECRET + "\r",
+        SECRET + "\n",
+        "\r",
+        " " + SECRET,
+        SECRET + " x",
+        SECRET + "\u00e9",
+    )
+
+    def test_printable_key_is_sent(self):
+        self.assertEqual(llm_bench.bearer(self.SECRET), "Bearer " + self.SECRET)
+
+    def test_malformed_key_refused_without_echo(self):
+        for key in self.BAD:
+            with self.subTest(key=repr(key)):
+                with self.assertRaises(SystemExit) as caught:
+                    llm_bench.bearer(key)
+                self.assertNotIn(self.SECRET, str(caught.exception.code))
+
+    def test_http_json_refuses_before_connecting(self):
+        # Port 9 (discard) is never contacted: the key is checked first.
+        with self.assertRaises(SystemExit) as caught:
+            llm_bench.http_json("http://127.0.0.1:9/v1/models", self.SECRET + "\r")
+        self.assertNotIn(self.SECRET, str(caught.exception.code))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

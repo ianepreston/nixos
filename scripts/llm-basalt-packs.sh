@@ -23,17 +23,20 @@ attr() { scripts/llm-host-attr.sh "$host" "$@"; }
 on_host() { scripts/llm-host-run.sh "$host" "$user" "$@"; }
 dir=$(attr operator.cacheDirectory)
 port=$(attr operator.port)
-key_file=$(attr operator.apiKeyFile)
+key_file='' key_format='' key_var=''
+key_spec=$(scripts/llm-api-key.sh spec "$host")
+eval "$key_spec"
 configured=$(attr operator.models --json | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')
 
 case $action in
   list)
     echo -e "\x1B[32m[+] $host — configured packs:\x1B[0m"
     for m in $configured; do echo "      $m.basalt"; done
-    on_host bash -se -- "$dir" "$port" "$key_file" <<'EOF'
+    # The body runs after scripts/llm-api-key.sh, which defines llm_api_key.
+    cat scripts/llm-api-key.sh - <<'EOF' | on_host bash -se -- "$dir" "$port" "$key_file" "$key_format" "$key_var"
 set -euo pipefail
-DIR=$1 PORT=$2 ENV_FILE=$3
-key=$(grep -oP 'LLAMA_API_KEY=\K.*' "$ENV_FILE" 2>/dev/null || true)
+DIR=$1 PORT=$2 KEY_FILE=$3 KEY_FORMAT=$4 KEY_VAR=$5
+key=$(llm_api_key "$KEY_FILE" "$KEY_FORMAT" "$KEY_VAR" 2>/dev/null || true)
 echo
 echo "server listing (id, aliases, state):"
 curl -sf --max-time 15 "http://127.0.0.1:$PORT/v1/models" ${key:+-H "Authorization: Bearer $key"} |

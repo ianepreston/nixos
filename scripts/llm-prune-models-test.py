@@ -2,8 +2,10 @@
 """Safety checks for scripts/llm-prune-models.sh against a fake router.
 
 Needs GNU coreutils/findutils/grep/sed, Bash 4+, curl and jq on PATH (the
-`llm-prune-models` flake check provides them). Set LLM_PRUNE_SCRIPT to test a
-copy other than the one beside this file.
+`llm-prune-models` flake check provides them). The script runs as
+`task llm:models:prune` feeds it to the host: after scripts/llm-api-key.sh, on
+`bash -s`. Set LLM_PRUNE_SCRIPT or LLM_API_KEY_SCRIPT to test copies other
+than the ones beside this file.
 """
 
 import json
@@ -23,6 +25,12 @@ SCRIPT = Path(
         "LLM_PRUNE_SCRIPT", Path(__file__).resolve().parent / "llm-prune-models.sh"
     )
 )
+KEY_SCRIPT = Path(
+    os.environ.get(
+        "LLM_API_KEY_SCRIPT", Path(__file__).resolve().parent / "llm-api-key.sh"
+    )
+)
+KEY = "x" * 43
 
 
 class PruneTests(unittest.TestCase):
@@ -57,14 +65,17 @@ class PruneTests(unittest.TestCase):
             path.write_text("weights")
             self.paths.append(path)
         self.live = self.paths[0]
-        self.env = self.cache / "key.env"
-        self.env.write_text("LLAMA_API_KEY=" + "x" * 43 + "\n")
-        self.env.chmod(0o600)
+        # llama.cpp's env file: the primary key first, then the sandbox key.
+        self.key_file = self.cache / "key.env"
+        self.key_file.write_text(f"LLAMA_API_KEY={KEY},{'y' * 43}\n")
+        self.key_file.chmod(0o600)
+        self.key_format = "env"
+        self.key_var = "LLAMA_API_KEY"
         owner = self
 
         class Router(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.headers.get("Authorization") != "Bearer " + "x" * 43:
+                if self.headers.get("Authorization") != "Bearer " + KEY:
                     self.send_error(401)
                     return
                 url = urlparse(self.path)
@@ -176,13 +187,17 @@ class PruneTests(unittest.TestCase):
         return subprocess.run(
             [
                 "bash",
-                str(SCRIPT),
+                "-s",
+                "--",
                 str(self.cache),
                 str(self.server.server_port),
-                str(self.env),
+                str(self.key_file),
+                self.key_format,
+                self.key_var,
                 str(apply).lower(),
                 *self.names,
             ],
+            input=KEY_SCRIPT.read_text() + SCRIPT.read_text(),
             check=False,
             capture_output=True,
             text=True,
@@ -200,6 +215,21 @@ class PruneTests(unittest.TestCase):
         self.assertTrue(self.paths[1].exists())
         self.assertFalse(self.paths[2].exists())
         self.assertFalse(self.paths[3].exists())
+
+    def test_raw_key_file_authenticates(self):
+        self.key_file.write_text(KEY + "\n")
+        self.key_format, self.key_var = "raw", ""
+        result = self.prune()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("would free", result.stdout)
+        self.assertTrue(all(p.exists() for p in self.paths))
+
+    def test_unreadable_key_refuses_like_an_unreachable_router(self):
+        self.key_var = "OTHER_KEY"
+        result = self.prune(apply=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not answer /v1/models", result.stdout)
+        self.assertTrue(all(p.exists() for p in self.paths))
 
     def test_missing_configured_model_refuses_deletion(self):
         self.routable.pop()

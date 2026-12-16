@@ -3,10 +3,11 @@
 Two engines serve the fleet, both on NixOS. `modules/system/llama-cpp.nix`
 (llama.cpp, CUDA/systemd) runs on amos1, with a typed model schema and preset
 renderer under `_llama-cpp/`. terra runs [Basalt](#terra-basalt) instead
-(`modules/system/basalt.nix`, #1232). Both publish the same operator contract
-(`myLlamaCpp.operator` / `myBasalt.operator`: cache, API URL, credential path
-and configured model names) and `evalTargets`, and operator tasks read
-whichever a host enables through `scripts/llm-host-attr.sh`, never private
+(`modules/system/basalt.nix`, #1232). Each is an adapter of one
+[inference contract](../../modules/system/_inference/README.md),
+`myInference.published` (engine, `evalTargets`, and the operator endpoint:
+cache, API URL, credential file and format, configured model names), and
+operator tasks read it through `scripts/llm-host-attr.sh`, never private
 service settings.
 
 ## Linux (amos1 llama.cpp)
@@ -444,7 +445,7 @@ a llama key.
 ## Evaluating a model
 
 Model selection is decided per alias on one host. The published contract eval
-tooling reads (`myLlamaCpp.evalTargets`), the private fixtures layout and the
+tooling reads (`myInference.published.evalTargets`), the private fixtures layout and the
 design rationale are in the
 [`_llama-cpp` README](../../modules/system/_llama-cpp/README.md#evaluation-555);
 the end-to-end candidate workflow, including the privacy rule for fixture

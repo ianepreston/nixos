@@ -2,9 +2,14 @@
 # Prune unconfigured GGUFs from llama-server's model cache.
 # `task llm:models:prune` runs this as root on the serving host.
 #
-# Usage: llm-prune-models.sh <cache-dir> <port> <env-file> <apply> <name>...
+# Usage: llm-prune-models.sh <cache-dir> <port> <key-file> <key-format>
+#        <key-var> <apply> <name>...
 #
-# where each <name> is a configured model, in llama-server's own
+# where the key arguments are the host's published `apiKeyFile`,
+# `apiKeyFormat` and `apiKeyEnvVar` (empty for `raw`), read with
+# `llm_api_key`: fed to `bash -s`, this script follows
+# scripts/llm-api-key.sh, which defines it; run from a checkout, it sources
+# its sibling. Each <name> is a configured model, in llama-server's own
 # `<owner>/<repo>:<TAG>` form (i.e. an attribute name from
 # `myLlamaCpp.models`).
 #
@@ -72,10 +77,17 @@ set -euo pipefail
 
 CACHE_DIR=${1:?cache dir}
 PORT=${2:?port}
-ENV_FILE=${3:?env file}
-APPLY=${4:-false}
-shift 4
+KEY_FILE=${3:?key file}
+KEY_FORMAT=${4:?key format}
+KEY_VAR=${5?key variable}
+APPLY=${6:-false}
+shift 6
 CONFIGURED=("$@")
+
+if ! declare -F llm_api_key >/dev/null; then
+  # shellcheck disable=SC1091 # a sibling, outside shellcheck's input
+  . "$(dirname -- "${BASH_SOURCE[0]}")/llm-api-key.sh"
+fi
 
 log() { printf '%s\n' "$*"; }
 
@@ -96,7 +108,7 @@ if [ ! -d "$CACHE_DIR" ]; then
   exit 0
 fi
 
-api_key=$(grep -oP 'LLAMA_API_KEY=\K[^,]*' "$ENV_FILE" 2>/dev/null || true)
+api_key=$(llm_api_key "$KEY_FILE" "$KEY_FORMAT" "$KEY_VAR" 2>/dev/null || true)
 api() {
   curl -sf --max-time 15 "http://127.0.0.1:${PORT}$1" \
     ${api_key:+-H "Authorization: Bearer ${api_key}"} 2>/dev/null || true

@@ -1,7 +1,8 @@
 """Match a name against a llama-server router's /v1/models listing (#1221).
 
 Shared by llm-eval.py, llm-agent-eval.py and llm-pairwise-eval.py; the
-prune guard in llm-prune-models.sh applies the same rule in jq.
+prune guard in llm-prune-models.sh applies the same rule in jq. They also
+build the router's `Authorization` header with `bearer`.
 
 A name matches an entry by its `id`, one of its `aliases`, or the
 `--hf-repo` it was configured with. The last one is the configured
@@ -14,6 +15,8 @@ serves under.
 """
 
 from __future__ import annotations
+
+import re
 
 HF_REPO_FLAGS = ("--hf-repo", "-hf", "-hfr")
 
@@ -43,3 +46,18 @@ def find_entry(listing: dict, model: str) -> dict | None:
         if model == hf_repo(entry):
             return entry
     return None
+
+
+def bearer(key: str) -> str:
+    """The `Authorization` value for the router's API key.
+
+    A key that is not one token of printable ASCII (a CR left by a CRLF
+    file, a space, a control character) is refused without being echoed:
+    http.client rejects such a header with the whole value in its error,
+    which a traceback would print.
+    """
+    if not re.fullmatch(r"[\x21-\x7e]+", key):
+        raise SystemExit(
+            "the API key is not one token of printable ASCII; not sending it"
+        )
+    return f"Bearer {key}"

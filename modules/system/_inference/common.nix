@@ -1,7 +1,7 @@
 # Engine-neutral helpers both inference adapters (`_llama-cpp/nixos.nix`,
-# `_basalt/nixos.nix`) import, so the evaluation export, the client
-# allowlist and the checks on models and eval targets have one
-# implementation. Engine-specific pieces (sizing fields, model-name
+# `_basalt/nixos.nix`) import, so the published contract's type, the
+# evaluation export, the client allowlist and the checks on models and eval
+# targets have one implementation. Engine-specific pieces (sizing fields, model-name
 # rules, option descriptions) stay in each adapter and are passed in;
 # `prefix` is the adapter's option root, which assertion messages name.
 { lib }:
@@ -35,6 +35,181 @@ in
       };
     };
   };
+
+  # The shape of `myInference.published` (published.nix), which each adapter
+  # sets in one definition.
+  publishedType = lib.types.submodule {
+    options = {
+      engine = lib.mkOption {
+        type = lib.types.enum [
+          "llama-cpp"
+          "basalt"
+        ];
+        description = "The engine serving this host's API, for the operator tasks that differ per engine (how weights are fetched, listed and pruned).";
+      };
+      # Built by mkEvaluationExport. Typed as a plain attrset so the export's
+      # JSON stays exactly what the radar reads (a submodule would add
+      # `engine = null` for llama.cpp); evalTargetsProblems checks the shape
+      # instead, asserted in published.nix. Its sizing fields stay
+      # llama.cpp-shaped until the radar's fit arithmetic needs an
+      # engine-neutral shape.
+      evalTargets = lib.mkOption {
+        type = lib.types.attrs;
+        description = ''
+          Evaluation export for `task llm:radar` and `task llm:gate`:
+          `residentBudgetMiB` and `targets.<alias>`, each with the declared
+          `role` and `modalities`, the `incumbent` routing name and
+          llama.cpp-shaped sizing (`contextTokens`, `cacheTypeK`,
+          `cacheTypeV`, `nGpuLayers`, `nCpuMoeLayers`) that another engine's
+          adapter translates its own settings into. Never an engine's
+          private server configuration.
+        '';
+      };
+      operator = lib.mkOption {
+        description = "Where operator tasks reach the engine on the serving host.";
+        type = lib.types.submodule {
+          options = {
+            platform = lib.mkOption {
+              type = lib.types.enum [ "linux" ];
+              description = "Where operator commands run.";
+            };
+            cacheDirectory = lib.mkOption {
+              type = lib.types.str;
+              description = "Persistent directory of downloaded model weights on the serving host.";
+            };
+            apiKeyFile = lib.mkOption {
+              type = lib.types.str;
+              description = ''
+                Runtime credential file on the serving host, readable by root;
+                never its contents. Operator tooling reads it only through
+                `scripts/llm-api-key.sh`, per `apiKeyFormat`.
+              '';
+            };
+            apiKeyFormat = lib.mkOption {
+              type = lib.types.enum [
+                "env"
+                "raw"
+              ];
+              description = ''
+                Encoding of `apiKeyFile`. `env`: a line
+                `<apiKeyEnvVar>=<key>[,<key>...]`, the primary key first.
+                `raw`: the key alone on the first line.
+              '';
+            };
+            apiKeyEnvVar = lib.mkOption {
+              type = lib.types.nullOr (lib.types.strMatching "[A-Za-z_][A-Za-z0-9_]*");
+              default = null;
+              description = "The variable holding the key list in an `env` file; null for `raw`.";
+            };
+            port = lib.mkOption {
+              type = lib.types.port;
+              description = "API port on the serving host.";
+            };
+            baseUrl = lib.mkOption {
+              type = lib.types.str;
+              description = "OpenAI API base URL on the serving host.";
+            };
+            models = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              description = "Configured routing names, including idle or unloaded models.";
+            };
+            thinkingLevelMaps = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.attrsOf (lib.types.nullOr lib.types.str));
+              description = "Each non-empty pi `thinkingLevelMap`, keyed by the model's routing name and every alias.";
+            };
+          };
+        };
+      };
+    };
+  };
+
+  # Every way `evalTargets` departs from the export `mkEvaluationExport`
+  # builds, as messages; empty when it matches. `engine` is present exactly
+  # for engines other than llama.cpp, the radar's default, and names the
+  # publishing engine.
+  evalTargetsProblems =
+    engine: evalTargets:
+    let
+      isNatural = v: lib.isInt v && v >= 0;
+      isPositive = v: lib.isInt v && v > 0;
+      targetFields = {
+        role = lib.isString;
+        modalities = v: lib.isList v && v != [ ] && lib.all lib.isString v;
+        incumbent = lib.isString;
+        contextTokens = isPositive;
+        cacheTypeK = lib.isString;
+        cacheTypeV = lib.isString;
+        nGpuLayers = isNatural;
+        nCpuMoeLayers = isNatural;
+      };
+      keyProblems =
+        where: expected: value:
+        let
+          actual = lib.attrNames value;
+        in
+        map (k: "${where}: missing `${k}`") (lib.subtractLists actual expected)
+        ++ map (k: "${where}: unexpected `${k}`") (lib.subtractLists expected actual);
+      valueProblems =
+        where: checks: value:
+        lib.concatLists (
+          lib.mapAttrsToList (
+            k: check: lib.optional (value ? ${k} && !check value.${k}) "${where}.${k}: malformed value"
+          ) checks
+        );
+      targetProblems =
+        alias: target:
+        let
+          where = "evalTargets.targets.${alias}";
+        in
+        if !lib.isAttrs target then
+          [ "${where}: not an attribute set" ]
+        else
+          keyProblems where (lib.attrNames targetFields) target ++ valueProblems where targetFields target;
+      topChecks = {
+        residentBudgetMiB = isPositive;
+        targets = lib.isAttrs;
+        engine = v: v == engine;
+      };
+      topKeys = [
+        "residentBudgetMiB"
+        "targets"
+      ]
+      ++ lib.optional (engine != "llama-cpp") "engine";
+    in
+    if !lib.isAttrs evalTargets then
+      [ "evalTargets: not an attribute set" ]
+    else
+      keyProblems "evalTargets" topKeys evalTargets
+      ++ valueProblems "evalTargets" topChecks evalTargets
+      ++ lib.optionals (lib.isAttrs (evalTargets.targets or null)) (
+        lib.concatLists (lib.mapAttrsToList targetProblems evalTargets.targets)
+      );
+
+  # A read-only `<prefix>.<attr>` that reads `myInference.published.<attr>`
+  # while the adapter is enabled, for readers not yet on the contract.
+  publishedAlias =
+    {
+      prefix,
+      enabled,
+      published,
+      attr,
+    }:
+    lib.mkOption {
+      # Untyped: the published contract types the value, and a typed alias
+      # would repeat every sub-option in the option reference.
+      type = lib.types.attrs;
+      readOnly = true;
+      default =
+        if enabled then
+          published.${attr}
+        else
+          throw "${prefix}.${attr}: ${prefix} is not enabled; read myInference.published.${attr}";
+      defaultText = lib.literalExpression "config.myInference.published.${attr}";
+      description = ''
+        Transitional read-only alias of `myInference.published.${attr}`
+        while this adapter is enabled; read the published contract instead.
+      '';
+    };
 
   # `sizing` maps the alias's incumbent model to the engine's sizing
   # fields (contextTokens, cacheTypeK/V, nGpuLayers, nCpuMoeLayers).
