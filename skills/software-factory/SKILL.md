@@ -98,8 +98,9 @@ to run before the issue they unblock. Record dependencies, affected
 files/contracts, required hosts, missing access and unresolved choices.
 At each batch handoff, record recurring friction and recommend concrete
 enabling work for the next batch. Compare expected gains with observed
-outcomes when available. This is a prioritization rule, not permission to
-expand the current batch, file new issues or rewrite the factory unasked.
+outcomes using [the retrospective recipe](references/retrospective.md).
+This is a prioritization rule, not permission to expand the current batch,
+file new issues or rewrite the factory unasked.
 **Parallel pairing.** See
 [references/intake.md](references/intake.md#parallel-pairing).
 Skip, and list with the reason, any issue marked `operator-required` (label)
@@ -263,6 +264,9 @@ work for cleanup.
 
 Report each PR as
 [references/ready-to-merge.md](references/ready-to-merge.md#pr-report) lists.
+
+For the handoff's friction section, use
+[the retrospective recipe](references/retrospective.md).
 
 Finish with issue → PR/status, evidence and omissions, outstanding questions,
 retained worktrees/reservations, and how to resume this supervisor. When the

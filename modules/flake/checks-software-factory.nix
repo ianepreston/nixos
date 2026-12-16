@@ -1,6 +1,7 @@
 # Queue/ownership invariants, supervisor publication (finish_child.py) and the
-# child report parser (factory_report.py), tested with disposable Git repos and
-# a stub gh, never agents, GitHub or live hosts.
+# child report parser (factory_report.py) and read-only retrospective metrics
+# (factory_retro.py), tested with disposable fixtures and a stub gh, never
+# agents, GitHub or live hosts.
 _: {
   perSystem =
     { pkgs, ... }:
@@ -22,6 +23,7 @@ _: {
             python3 scripts/factory_test.py
             python3 scripts/finish_child_test.py
             python3 scripts/factory_report_test.py
+            python3 scripts/factory_retro_test.py
             touch "$out"
           '';
     };
