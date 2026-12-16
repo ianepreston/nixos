@@ -1,21 +1,30 @@
 _: {
   perSystem =
     { pkgs, ... }:
-    let
-      prunePackage = import ../system/_llama-cpp/prune-package.nix { inherit pkgs; };
-    in
     {
       checks = {
-        llama-cpp-local =
-          pkgs.runCommand "llama-cpp-local-tests"
+        # Keep-set, live-model and freed-space guards of
+        # `task llm:models:prune`, against a fake router and model cache.
+        # The script runs on the serving host with GNU tools; provide the
+        # same here so a Darwin build of the check exercises them too.
+        llm-prune-models =
+          pkgs.runCommand "llm-prune-models-tests"
             {
-              nativeBuildInputs = [ pkgs.python3 ];
+              nativeBuildInputs = with pkgs; [
+                python3
+                bash
+                coreutils
+                findutils
+                gnugrep
+                gnused
+                curl
+                jq
+              ];
               __darwinAllowLocalNetworking = true;
             }
             ''
-              export LLAMA_SERVE_SOURCE=${../system/_llama-cpp/serve.py}
-              export LLAMA_PRUNE_TEST_COMMAND=${prunePackage}/bin/llama-cpp-prune
-              python3 ${../../scripts/llm-local-test.py}
+              export LLM_PRUNE_SCRIPT=${../../scripts/llm-prune-models.sh}
+              python3 ${../../scripts/llm-prune-models-test.py}
               touch "$out"
             '';
 

@@ -43,7 +43,6 @@ in
         Bind address. Leave at loopback when a reverse proxy on the
         same host fronts the service. NixOS may widen it in combination
         with `allowedClients`, which decides who can reach the port.
-        Darwin requires 127.0.0.1.
       '';
     };
 

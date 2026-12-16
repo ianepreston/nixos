@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Prune unconfigured GGUFs from llama-server's model cache.
-# `task llm:models:prune` runs this on the serving host: as root on Linux,
-# or as the cache owner through the GNU-runtime wrapper on Darwin.
+# `task llm:models:prune` runs this as root on the serving host.
 #
 # Usage: llm-prune-models.sh <cache-dir> <port> <env-file> <apply> <name>...
 #

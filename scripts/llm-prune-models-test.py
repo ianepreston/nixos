@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Credential lifecycle and shared prune safety checks (no model downloads).
+"""Safety checks for scripts/llm-prune-models.sh against a fake router.
 
-Run with Python's stdlib. Set LLAMA_PRUNE_TEST_COMMAND to the built Darwin
-operator.prunePackage's bin/llama-cpp-prune to exercise its real GNU runtime.
+Needs GNU coreutils/findutils/grep/sed, Bash 4+, curl and jq on PATH (the
+`llm-prune-models` flake check provides them). Set LLM_PRUNE_SCRIPT to test a
+copy other than the one beside this file.
 """
 
-import importlib.util
 import json
 import os
 import re
@@ -18,51 +18,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "serve",
-    os.environ.get("LLAMA_SERVE_SOURCE", ROOT / "modules/system/_llama-cpp/serve.py"),
+SCRIPT = Path(
+    os.environ.get(
+        "LLM_PRUNE_SCRIPT", Path(__file__).resolve().parent / "llm-prune-models.sh"
+    )
 )
-serve = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(serve)
 
 
-class CredentialTests(unittest.TestCase):
-    def test_restart_preserves_private_key(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "state/api-key"
-            first = serve.local_key(path)
-            self.assertGreaterEqual(len(first), 32)
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(serve.local_key(path), first)
-
-    def test_insecure_or_malformed_existing_key_fails_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "api-key"
-            path.write_text("short")
-            path.chmod(0o600)
-            with self.assertRaises(RuntimeError):
-                serve.local_key(path)
-            self.assertEqual(path.read_text(), "short")
-            path.write_text("x" * 43)
-            path.chmod(0o644)
-            with self.assertRaises(RuntimeError):
-                serve.local_key(path)
-
-    def test_symlink_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "target"
-            target.write_text("unchanged")
-            path = Path(directory) / "api-key"
-            path.symlink_to(target)
-            with self.assertRaises(OSError):
-                serve.local_key(path)
-            self.assertEqual(target.read_text(), "unchanged")
-
-
-@unittest.skipUnless(
-    os.environ.get("LLAMA_PRUNE_TEST_COMMAND"), "GNU prune runtime required"
-)
 class PruneTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix="llama models ")
@@ -213,7 +175,8 @@ class PruneTests(unittest.TestCase):
     def prune(self, apply=False):
         return subprocess.run(
             [
-                os.environ["LLAMA_PRUNE_TEST_COMMAND"],
+                "bash",
+                str(SCRIPT),
                 str(self.cache),
                 str(self.server.server_port),
                 str(self.env),
@@ -223,6 +186,8 @@ class PruneTests(unittest.TestCase):
             check=False,
             capture_output=True,
             text=True,
+            # The fake router is on loopback; a proxy must not intercept it.
+            env={**os.environ, "NO_PROXY": "127.0.0.1,localhost"},
         )
 
     def test_dry_run_and_apply_keep_idle_configured_model(self):
