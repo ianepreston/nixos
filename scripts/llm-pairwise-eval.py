@@ -133,7 +133,7 @@ def http_json(url: str, key: str | None, body: dict | None = None, timeout: int 
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
     req.add_header("Content-Type", "application/json")
     if key:
-        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Authorization", llm_router.bearer(key))
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read())
 

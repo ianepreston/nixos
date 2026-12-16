@@ -10,8 +10,8 @@
 # which take the same trailing --endpoint/--host. On the target host itself it
 # talks to loopback. Elsewhere it adds a port forward to the existing ssh
 # master, failing fast without one rather than prompting for a FIDO touch,
-# and removes the forward on exit. The API key is read with sudo from the
-# rendered env file, the same source `llm:models` uses.
+# and removes the forward on exit. The API key is read as root on the host
+# through scripts/llm-api-key.sh, the same reader `llm:models` uses.
 #
 # Sets LLM_EVAL_SSH=<host> when the host is remote, so `gate` runs its
 # nvidia-smi/ps probes over the same master instead of locally.
@@ -26,11 +26,9 @@ host=$1
 shift
 
 port=$(scripts/llm-host-attr.sh "$host" operator.port)
-key_file=$(scripts/llm-host-attr.sh "$host" operator.apiKeyFile)
 
 if [ "$(hostname)" = "$host" ]; then
   endpoint="http://127.0.0.1:$port"
-  LLAMA_API_KEY=$(sudo grep -oP 'LLAMA_API_KEY=\K[^,]*' "$key_file")
   unset LLM_EVAL_SSH
 else
   ssh -O check "$host" 2>/dev/null || {
@@ -41,9 +39,10 @@ else
   ssh -O forward -L "$lport:127.0.0.1:$port" "$host"
   trap 'ssh -O cancel -L "$lport:127.0.0.1:$port" "$host" 2>/dev/null || true' EXIT
   endpoint="http://127.0.0.1:$lport"
-  LLAMA_API_KEY=$(ssh -n "$host" "sudo grep -oP 'LLAMA_API_KEY=\K[^,]*' $key_file")
   export LLM_EVAL_SSH=$host
 fi
+# Over the master just checked when the host is remote.
+LLAMA_API_KEY=$(scripts/llm-api-key.sh read "$host")
 export LLAMA_API_KEY
 
 if [ "${1:-}" = -- ]; then

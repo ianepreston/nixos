@@ -45,9 +45,8 @@ patch carries its own test (`serve/tests/test_model_name.py`,
   to the config, which is in the store.
 - **The API key** is the fleet's `llama-cpp/api_key`, read by
   `--api-key-file` from the sops secret directly (so `restartUnits` is on the
-  secret). A second, env-format copy (`basalt-operator.env`) exists only so
-  `task llm:*` reads `LLAMA_API_KEY=` from the operator contract the same way
-  on both engines.
+  secret). The published contract names that same file, as `raw`, for
+  `task llm:*`.
 - **No `allowed-host`.** Basalt refuses unknown `Host` names only when it
   runs without an API key (the key already defeats a rebinding page), and
   this module always passes one, so the servers' vhost names and terra's
@@ -59,18 +58,12 @@ patch carries its own test (`serve/tests/test_model_name.py`,
 
 ## The published contract
 
-`myBasalt.operator` and `myBasalt.evalTargets` carry the keys
-`myLlamaCpp`'s do, plus `evalTargets.engine = "basalt"`, because
-`scripts/llm-host-attr.sh` and the llm-radar flake check read whichever
-surface a host enables. That parallel surface is today's interface, not the
-pattern to copy for another engine: the engine-neutral pieces (eval target
-type, the export skeleton, `allowedClients` and its firewall rules, the
-model and eval-target assertions) live once in `../_inference/common.nix`,
-and this module supplies only Basalt's sizing and name rules. A single
-published contract both adapters write, with the flake check that proves
-they publish the same keys and the move of `llm-host-attr.sh` and the radar
-onto it, is #1289.
+This module is the Basalt adapter of the engine-neutral
+[inference contract](../_inference/README.md): when enabled it publishes
+`myInference.published` with `engine = "basalt"`, the pack directory as the
+cache, and the server's own key file.
 
-The llama.cpp-shaped sizing fields are mapped (Basalt's 8-bit KV formats as
+`evalTargets` keeps `engine = "basalt"` inside the export as well, and its
+llama.cpp-shaped sizing fields are mapped here (Basalt's 8-bit KV formats as
 `q8_0`, no layer offload), so the radar's fit arithmetic stays meaningful
 for a GGUF candidate it is comparing.

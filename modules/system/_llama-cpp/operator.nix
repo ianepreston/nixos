@@ -1,39 +1,64 @@
-# Published operator contract; tasks consume this instead of platform internals.
+# llama.cpp's `myInference.published`: what operator tasks and the radar
+# read instead of the router's own options, and read-only
+# `myLlamaCpp.operator` / `myLlamaCpp.evalTargets` aliases of it.
 { config, lib, ... }:
 let
   cfg = config.myLlamaCpp;
-  exported =
-    type: description:
-    lib.mkOption {
-      inherit type description;
-      readOnly = true;
+  inference = import ../_inference/common.nix { inherit lib; };
+
+  # The radar consumes this compact contract instead of `models`, which
+  # is an implementation surface for llama-server. The mechanical fields
+  # are derived from the incumbent's entry so a cache, context or offload
+  # change cannot drift from the evaluation assumptions.
+  evaluationExport = inference.mkEvaluationExport {
+    inherit (cfg) evaluation models;
+    sizing = model: {
+      contextTokens = model.ctxSize;
+      inherit (model)
+        cacheTypeK
+        cacheTypeV
+        nGpuLayers
+        nCpuMoeLayers
+        ;
+    };
+  };
+
+  alias =
+    attr:
+    inference.publishedAlias {
+      prefix = "myLlamaCpp";
+      enabled = cfg.enable;
+      inherit (config.myInference) published;
+      inherit attr;
     };
 in
 {
-  options.myLlamaCpp.operator = {
-    platform = exported (lib.types.enum [ "linux" ]) "Where operator commands run.";
-    cacheDirectory = exported lib.types.str "Persistent GGUF cache directory on the serving host.";
-    apiKeyFile = exported lib.types.str "Runtime credential file on the serving host; never its contents.";
-    apiKeyFormat = exported (lib.types.enum [ "env" ]) "Credential file encoding.";
-    port = (exported lib.types.port "Loopback API port on the serving host.") // {
-      default = cfg.port;
-    };
-    baseUrl = (exported lib.types.str "OpenAI API base URL on the serving host.") // {
-      default = "http://127.0.0.1:${toString cfg.port}/v1";
-    };
-    models =
-      (exported (lib.types.listOf lib.types.str) "Configured routing names, including idle models.")
-      // {
-        default = lib.attrNames cfg.models;
-      };
-    thinkingLevelMaps =
-      (exported (lib.types.attrsOf (lib.types.attrsOf (lib.types.nullOr lib.types.str))) "Each non-empty `thinkingLevelMap`, keyed by the model's routing name and every alias.")
-      // {
-        default = lib.foldl' (acc: x: acc // x) { } (
+  imports = [ ../_inference/published.nix ];
+
+  options.myLlamaCpp = {
+    evalTargets = alias "evalTargets";
+    operator = alias "operator";
+  };
+
+  config = lib.mkIf cfg.enable {
+    myInference.adapters = lib.singleton {
+      engine = "llama-cpp";
+      evalTargets = evaluationExport;
+      operator = {
+        platform = "linux";
+        cacheDirectory = "/var/lib/llama-cpp/models";
+        apiKeyFile = config.sops.templates."llama-cpp.env".path;
+        apiKeyFormat = "env";
+        apiKeyEnvVar = "LLAMA_API_KEY";
+        inherit (cfg) port;
+        baseUrl = "http://127.0.0.1:${toString cfg.port}/v1";
+        models = lib.attrNames cfg.models;
+        thinkingLevelMaps = lib.foldl' (acc: x: acc // x) { } (
           lib.mapAttrsToList (
             name: model: lib.genAttrs ([ name ] ++ model.aliases) (_: model.thinkingLevelMap)
           ) (lib.filterAttrs (_: model: model.thinkingLevelMap != { }) cfg.models)
         );
       };
+    };
   };
 }

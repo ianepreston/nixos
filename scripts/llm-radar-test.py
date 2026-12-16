@@ -708,7 +708,7 @@ class ShortlistPolicyTest(unittest.TestCase):
     def test_policy_covers_every_fleet_alias(self):
         """Every alias has a comparator or recorded absence for each source of its role.
 
-        The flake check passes the real `myLlamaCpp.evalTargets` exports; a run
+        The flake check passes the real `myInference.published.evalTargets`; a run
         without them checks the fixture contract instead.
         """
         path = os.environ.get("LLM_RADAR_FLEET_TARGETS")

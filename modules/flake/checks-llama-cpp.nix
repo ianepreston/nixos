@@ -24,7 +24,27 @@ _: {
             }
             ''
               export LLM_PRUNE_SCRIPT=${../../scripts/llm-prune-models.sh}
+              export LLM_API_KEY_SCRIPT=${../../scripts/llm-api-key.sh}
               python3 ${../../scripts/llm-prune-models-test.py}
+              touch "$out"
+            '';
+
+        # The API key reader every `task llm:*` credential read goes
+        # through: each published key format, and that the key reaches
+        # neither argv nor stderr, against fake sudo, ssh and flake reads.
+        llm-api-key =
+          pkgs.runCommand "llm-api-key-tests"
+            {
+              nativeBuildInputs = with pkgs; [
+                python3
+                bash
+                coreutils
+                gnused
+              ];
+            }
+            ''
+              export LLM_API_KEY_SCRIPT=${../../scripts/llm-api-key.sh}
+              python3 ${../../scripts/llm-api-key-test.py}
               touch "$out"
             '';
 

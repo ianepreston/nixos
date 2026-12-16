@@ -106,14 +106,18 @@ let
     };
   };
 
-  exported =
-    type: description: default:
-    lib.mkOption {
-      inherit type description default;
-      readOnly = true;
+  alias =
+    attr:
+    inference.publishedAlias {
+      prefix = "myBasalt";
+      enabled = cfg.enable;
+      inherit (config.myInference) published;
+      inherit attr;
     };
 in
 {
+  imports = [ ../_inference/published.nix ];
+
   options.myBasalt = {
     enable = lib.mkEnableOption "Basalt, a multi-model inference server for Blackwell GPUs";
 
@@ -248,41 +252,28 @@ in
       };
     };
 
-    evalTargets = exported lib.types.attrs ''
-      Read-only evaluation export for local tooling, in the shape of
-      `myLlamaCpp.evalTargets` plus `engine = "basalt"`.
-    '' evaluationExport;
-
-    # The same published operator contract `myLlamaCpp.operator` carries,
-    # so `task llm:*` reaches either engine the same way
-    # (scripts/llm-host-attr.sh picks the one a host enables).
-    operator = {
-      platform = exported (lib.types.enum [ "linux" ]) "Where operator commands run." "linux";
-      cacheDirectory = exported lib.types.str "Directory holding the downloaded packs." packDir;
-      # Set below, with the sops template it names.
-      apiKeyFile = lib.mkOption {
-        type = lib.types.str;
-        readOnly = true;
-        description = "Runtime credential file on the serving host; never its contents.";
-      };
-      apiKeyFormat = exported (lib.types.enum [ "env" ]) "Credential file encoding." "env";
-      port = exported lib.types.port "API port on the serving host." cfg.port;
-      baseUrl =
-        exported lib.types.str "OpenAI API base URL on the serving host."
-          "http://127.0.0.1:${toString cfg.port}/v1";
-      models =
-        exported (lib.types.listOf lib.types.str) "Configured model names, including unloaded ones."
-          (lib.attrNames cfg.models);
-      # Basalt's dialects map every pi level onto what each chat template
-      # accepts (Qwen4's `medium` becomes `high`), so none needs a map.
-      thinkingLevelMaps = exported (lib.types.attrsOf (
-        lib.types.attrsOf (lib.types.nullOr lib.types.str)
-      )) "Per-model pi thinkingLevelMap; empty for Basalt." { };
-    };
+    evalTargets = alias "evalTargets";
+    operator = alias "operator";
   };
 
   config = lib.mkIf cfg.enable {
-    myBasalt.operator.apiKeyFile = config.sops.templates."basalt-operator.env".path;
+    myInference.adapters = lib.singleton {
+      engine = "basalt";
+      evalTargets = evaluationExport;
+      operator = {
+        platform = "linux";
+        cacheDirectory = packDir;
+        # The secret the server itself reads: one key, alone on its line.
+        apiKeyFile = config.sops.secrets."llama-cpp/api_key".path;
+        apiKeyFormat = "raw";
+        inherit (cfg) port;
+        baseUrl = "http://127.0.0.1:${toString cfg.port}/v1";
+        models = lib.attrNames cfg.models;
+        # Basalt's dialects map every pi level onto what each chat template
+        # accepts (Qwen4's `medium` becomes `high`), so none needs a map.
+        thinkingLevelMaps = { };
+      };
+    };
 
     assertions =
       inference.commonAssertions {
@@ -331,11 +322,6 @@ in
         # (docs/agents/app-state.md).
         restartUnits = [ "basalt.service" ];
       };
-      # For `task llm:*`, which reads `LLAMA_API_KEY=` from the operator
-      # contract's file on every engine.
-      templates."basalt-operator.env".content = ''
-        LLAMA_API_KEY=${config.sops.placeholder."llama-cpp/api_key"}
-      '';
     };
 
     systemd = {

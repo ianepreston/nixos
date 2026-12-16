@@ -93,23 +93,23 @@ Model selection is decided per **alias** on one host: a candidate is
 challenger-vs-incumbent for `text`, `vision` or `code`, never "is this
 model good". Two pieces feed that:
 
-**`myLlamaCpp.evaluation`** is the published contract for eval tooling:
-the host's resident VRAM budget, plus each alias's role and modalities,
-with the active context, KV-cache types and MoE offload filled in from
-`models.<name>`. It's rendered read-only as `myLlamaCpp.evalTargets`,
-which `task llm:radar` (the `model-radar` skill) and `task llm:gate`
-read. Eval code reads that export and never the router's private preset.
-The target type, the export skeleton and the alias checks are shared with
-Basalt through `../_inference/common.nix`; this module adds only
-llama.cpp's sizing fields. An engine-neutral published contract replacing
-the per-engine `evalTargets`/`operator` surfaces is #1289.
+**`myLlamaCpp.evaluation`** declares what eval tooling needs: the host's
+resident VRAM budget, plus each alias's role and modalities. `operator.nix`
+fills in the active context, KV-cache types and MoE offload from
+`models.<name>` and publishes the result as
+`myInference.published.evalTargets`, the engine-neutral
+[inference contract](../_inference/README.md) that `task llm:radar` (the
+`model-radar` skill) and `task llm:gate` read. Eval code reads that export and
+never the router's private preset. The target type, the export skeleton and
+the alias checks are shared with Basalt through `../_inference/common.nix`;
+this adapter adds only llama.cpp's sizing fields.
 
 The radar's shortlist policy (`scripts/llm-radar-policy.json`: per-source
 thresholds, the review-size envelope, cited family sizes, and each alias's
 incumbent comparator), sizing and issue deduplication have offline unit
 tests (`scripts/llm-radar-test.py`), run by CI and `task check` as the
 `llm-radar` flake check: `nix build .#checks.<system>.llm-radar`. That check
-also receives every llama-cpp host's real `evalTargets`, so changing an
+also receives every inference host's real `evalTargets`, so changing an
 alias's incumbent fails it until the comparator entry is updated.
 
 **Fixtures live in the private sibling checkout `../nix-eval-fixtures`**

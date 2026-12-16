@@ -971,7 +971,7 @@ def review_leads(
 
 
 def load_contracts(target_paths: list[Path]) -> dict[str, dict[str, Any]]:
-    """Each file is one host's `myLlamaCpp.evalTargets` export, named <host>.json."""
+    """Each file is one host's `myInference.published.evalTargets`, named <host>.json."""
     return {path.stem: json.loads(path.read_text()) for path in target_paths}
 
 

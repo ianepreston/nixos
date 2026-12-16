@@ -432,7 +432,7 @@ def http_json(url: str, key: str | None, body: dict | None = None, timeout: int 
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
     req.add_header("Content-Type", "application/json")
     if key:
-        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Authorization", llm_router.bearer(key))
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read())
 
@@ -1294,7 +1294,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     gt = sub.add_parser("gate")
-    gt.add_argument("--targets", required=True, help="myLlamaCpp.evalTargets JSON")
+    gt.add_argument(
+        "--targets", required=True, help="myInference.published.evalTargets JSON"
+    )
     gt.add_argument("--alias", required=True, help="eval target to gate against")
     gt.add_argument("--model", help="router name to test (default: the incumbent)")
     gt.add_argument("--endpoint", required=True, help="llama-server base URL, no /v1")

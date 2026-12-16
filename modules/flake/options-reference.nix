@@ -146,11 +146,12 @@ let
     {
       title = "Local LLM inference";
       roots = [
+        "myInference"
         "myLlamaCpp"
         "myBasalt"
         "myLlmMetrics"
       ];
-      intro = "The llama.cpp router or Basalt server a host serves and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
+      intro = "The engine-neutral contract a host's inference adapter publishes (`myInference.published`), the llama.cpp router or Basalt server behind it, and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
     }
     {
       title = "CI runners";

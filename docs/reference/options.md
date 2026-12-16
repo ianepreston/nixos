@@ -30,7 +30,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Routing and dashboard](#routing-and-dashboard): `myCaddy`, `myHomepage`
 - [Observability](#observability): `myObservability`
 - [Coding-sandbox SSH observation](#coding-sandbox-ssh-observation): `mySandboxObserve`
-- [Local LLM inference](#local-llm-inference): `myLlamaCpp`, `myBasalt`, `myLlmMetrics`
+- [Local LLM inference](#local-llm-inference): `myInference`, `myLlamaCpp`, `myBasalt`, `myLlmMetrics`
 - [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
@@ -1393,7 +1393,7 @@ account, certificate principal and published units.
 
 ## Local LLM inference
 
-The llama.cpp router or Basalt server a host serves and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).
+The engine-neutral contract a host's inference adapter publishes (`myInference.published`), the llama.cpp router or Basalt server behind it, and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).
 
 ### `myBasalt.allowedClients`
 
@@ -1432,11 +1432,11 @@ Whether to enable Basalt, a multi-model inference server for Blackwell GPUs.
 
 ### `myBasalt.evalTargets`
 
-Read-only evaluation export for local tooling, in the shape of
-`myLlamaCpp.evalTargets` plus `engine = "basalt"`.
+Transitional read-only alias of `myInference.published.evalTargets`
+while this adapter is enabled; read the published contract instead.
 
 - **Type:** `attribute set`
-- **Default:** _computed from other options; see the declaration_
+- **Default:** `config.myInference.published.evalTargets`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
 
@@ -1598,75 +1598,13 @@ prompt path's buffers per request and keeps no VRAM at rest.
 - **Default:** `false`
 - **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
 
-### `myBasalt.operator.apiKeyFile`
+### `myBasalt.operator`
 
-Runtime credential file on the serving host; never its contents.
+Transitional read-only alias of `myInference.published.operator`
+while this adapter is enabled; read the published contract instead.
 
-- **Type:** `string`
-- **Default:** none (required)
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.apiKeyFormat`
-
-Credential file encoding.
-
-- **Type:** `value "env" (singular enum)`
-- **Default:** `"env"`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.baseUrl`
-
-OpenAI API base URL on the serving host.
-
-- **Type:** `string`
-- **Default:** `"http://127.0.0.1:8080/v1"`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.cacheDirectory`
-
-Directory holding the downloaded packs.
-
-- **Type:** `string`
-- **Default:** `"/var/lib/basalt/packs"`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.models`
-
-Configured model names, including unloaded ones.
-
-- **Type:** `list of string`
-- **Default:** `[ ]`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.platform`
-
-Where operator commands run.
-
-- **Type:** `value "linux" (singular enum)`
-- **Default:** `"linux"`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.port`
-
-API port on the serving host.
-
-- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
-- **Default:** `8080`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
-
-### `myBasalt.operator.thinkingLevelMaps`
-
-Per-model pi thinkingLevelMap; empty for Basalt.
-
-- **Type:** `attribute set of attribute set of (null or string)`
-- **Default:** `{ }`
+- **Type:** `attribute set`
+- **Default:** `config.myInference.published.operator`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
 
@@ -1677,6 +1615,229 @@ TCP port the server listens on.
 - **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
 - **Default:** `8080`
 - **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
+
+### `myInference.adapters.*.engine`
+
+The engine serving this host's API, for the operator tasks that differ per engine (how weights are fetched, listed and pruned).
+
+- **Type:** `one of "llama-cpp", "basalt"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.evalTargets`
+
+Evaluation export for `task llm:radar` and `task llm:gate`:
+`residentBudgetMiB` and `targets.<alias>`, each with the declared
+`role` and `modalities`, the `incumbent` routing name and
+llama.cpp-shaped sizing (`contextTokens`, `cacheTypeK`,
+`cacheTypeV`, `nGpuLayers`, `nCpuMoeLayers`) that another engine's
+adapter translates its own settings into. Never an engine's
+private server configuration.
+
+- **Type:** `attribute set`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator`
+
+Where operator tasks reach the engine on the serving host.
+
+- **Type:** `submodule`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.apiKeyEnvVar`
+
+The variable holding the key list in an `env` file; null for `raw`.
+
+- **Type:** `null or string matching the pattern [A-Za-z_][A-Za-z0-9_]*`
+- **Default:** `null`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.apiKeyFile`
+
+Runtime credential file on the serving host, readable by root;
+never its contents. Operator tooling reads it only through
+`scripts/llm-api-key.sh`, per `apiKeyFormat`.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.apiKeyFormat`
+
+Encoding of `apiKeyFile`. `env`: a line
+`<apiKeyEnvVar>=<key>[,<key>...]`, the primary key first.
+`raw`: the key alone on the first line.
+
+- **Type:** `one of "env", "raw"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.baseUrl`
+
+OpenAI API base URL on the serving host.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.cacheDirectory`
+
+Persistent directory of downloaded model weights on the serving host.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.models`
+
+Configured routing names, including idle or unloaded models.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.platform`
+
+Where operator commands run.
+
+- **Type:** `value "linux" (singular enum)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.port`
+
+API port on the serving host.
+
+- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.adapters.*.operator.thinkingLevelMaps`
+
+Each non-empty pi `thinkingLevelMap`, keyed by the model's routing name and every alias.
+
+- **Type:** `attribute set of attribute set of (null or string)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published`
+
+What this host's inference adapter publishes: its engine, evaluation
+export and operator endpoint. Read this, never an engine's own
+options.
+
+- **Type:** `null or (submodule)`
+- **Default:** the enabled adapter's contract; `null` when none is enabled
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.engine`
+
+The engine serving this host's API, for the operator tasks that differ per engine (how weights are fetched, listed and pruned).
+
+- **Type:** `one of "llama-cpp", "basalt"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.evalTargets`
+
+Evaluation export for `task llm:radar` and `task llm:gate`:
+`residentBudgetMiB` and `targets.<alias>`, each with the declared
+`role` and `modalities`, the `incumbent` routing name and
+llama.cpp-shaped sizing (`contextTokens`, `cacheTypeK`,
+`cacheTypeV`, `nGpuLayers`, `nCpuMoeLayers`) that another engine's
+adapter translates its own settings into. Never an engine's
+private server configuration.
+
+- **Type:** `attribute set`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator`
+
+Where operator tasks reach the engine on the serving host.
+
+- **Type:** `submodule`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.apiKeyEnvVar`
+
+The variable holding the key list in an `env` file; null for `raw`.
+
+- **Type:** `null or string matching the pattern [A-Za-z_][A-Za-z0-9_]*`
+- **Default:** `null`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.apiKeyFile`
+
+Runtime credential file on the serving host, readable by root;
+never its contents. Operator tooling reads it only through
+`scripts/llm-api-key.sh`, per `apiKeyFormat`.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.apiKeyFormat`
+
+Encoding of `apiKeyFile`. `env`: a line
+`<apiKeyEnvVar>=<key>[,<key>...]`, the primary key first.
+`raw`: the key alone on the first line.
+
+- **Type:** `one of "env", "raw"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.baseUrl`
+
+OpenAI API base URL on the serving host.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.cacheDirectory`
+
+Persistent directory of downloaded model weights on the serving host.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.models`
+
+Configured routing names, including idle or unloaded models.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.platform`
+
+Where operator commands run.
+
+- **Type:** `value "linux" (singular enum)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.port`
+
+API port on the serving host.
+
+- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.operator.thinkingLevelMaps`
+
+Each non-empty pi `thinkingLevelMap`, keyed by the model's routing name and every alias.
+
+- **Type:** `attribute set of attribute set of (null or string)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
 
 ### `myLlamaCpp.allowedClients`
 
@@ -1727,13 +1888,13 @@ Whether to enable llama.cpp's on-demand model router.
 
 ### `myLlamaCpp.evalTargets`
 
-Read-only evaluation-facing export for local tooling. Combines the
-declared role/budget with the active model's sizing assumptions.
+Transitional read-only alias of `myInference.published.evalTargets`
+while this adapter is enabled; read the published contract instead.
 
 - **Type:** `attribute set`
-- **Default:** _computed from other options; see the declaration_
+- **Default:** `config.myInference.published.evalTargets`
 - **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/llama-cpp.nix`](../../modules/system/llama-cpp.nix)
+- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
 
 ### `myLlamaCpp.evaluation.residentBudgetMiB`
 
@@ -1983,75 +2144,13 @@ carries the same map in lockstep.
   ```
 - **Declared in:** [`modules/system/_llama-cpp/common.nix`](../../modules/system/_llama-cpp/common.nix)
 
-### `myLlamaCpp.operator.apiKeyFile`
+### `myLlamaCpp.operator`
 
-Runtime credential file on the serving host; never its contents.
+Transitional read-only alias of `myInference.published.operator`
+while this adapter is enabled; read the published contract instead.
 
-- **Type:** `string`
-- **Default:** none (required)
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.apiKeyFormat`
-
-Credential file encoding.
-
-- **Type:** `value "env" (singular enum)`
-- **Default:** none (required)
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.baseUrl`
-
-OpenAI API base URL on the serving host.
-
-- **Type:** `string`
-- **Default:** `"http://127.0.0.1:8080/v1"`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.cacheDirectory`
-
-Persistent GGUF cache directory on the serving host.
-
-- **Type:** `string`
-- **Default:** none (required)
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.models`
-
-Configured routing names, including idle models.
-
-- **Type:** `list of string`
-- **Default:** `[ ]`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.platform`
-
-Where operator commands run.
-
-- **Type:** `value "linux" (singular enum)`
-- **Default:** none (required)
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.port`
-
-Loopback API port on the serving host.
-
-- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
-- **Default:** `8080`
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
-
-### `myLlamaCpp.operator.thinkingLevelMaps`
-
-Each non-empty `thinkingLevelMap`, keyed by the model's routing name and every alias.
-
-- **Type:** `attribute set of attribute set of (null or string)`
-- **Default:** `{ }`
+- **Type:** `attribute set`
+- **Default:** `config.myInference.published.operator`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/_llama-cpp/operator.nix`](../../modules/system/_llama-cpp/operator.nix)
 
