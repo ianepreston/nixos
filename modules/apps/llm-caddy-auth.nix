@@ -1,7 +1,7 @@
-# llm-caddy-auth - hands caddy the llama-server bearer token
+# llm-caddy-auth - hands caddy the fleet's LLM bearer token
 #
-# Shared by both llama-server routes (modules/apps/llm.nix for the local
-# instance, modules/apps/llm-terra.nix for terra's). Both set
+# Shared by both LLM routes (modules/apps/llm.nix for the local
+# llama-server, modules/apps/llm-terra.nix for terra's Basalt). Both set
 # `upstreamBearerEnvVar = "LLAMA_API_KEY"`, so both need the same variable
 # in caddy's environment — and amos1 imports both at once, which is why
 # this can't just live in one of them.

@@ -85,7 +85,7 @@ and resources if you want to build your own.
 | Host                  | Platform       | Config Type            | Description                                                               |
 | --------------------- | -------------- | ---------------------- | ------------------------------------------------------------------------- |
 | **luna**              | x86_64-linux   | `nixosConfigurations`  | MSI GS43VR laptop — workstation + GNOME + gaming + NVIDIA GTX 1060        |
-| **terra**             | x86_64-linux   | `nixosConfigurations`  | AMD desktop — workstation + GNOME + gaming + RTX 5080 + llama.cpp serving |
+| **terra**             | x86_64-linux   | `nixosConfigurations`  | AMD desktop — workstation + GNOME + gaming + RTX 5080 + Basalt serving    |
 | **hpp-1**             | x86_64-linux   | `nixosConfigurations`  | Dev server — `server` + `server-apps` + Intel QuickSync transcoding       |
 | **amos1**             | x86_64-linux   | `nixosConfigurations`  | Prod server — `server` + `server-apps` + NVIDIA transcoding               |
 | **work**              | aarch64-darwin | `darwinConfigurations` | macOS work machine — Homebrew, Hammerspoon, work-specific git config      |

@@ -459,7 +459,7 @@ variable. Each catalog entry sets one environment variable:
 
 | Name | Variable | For |
 | --- | --- | --- |
-| `llm` | `LLAMA_API_KEY` | the llama.cpp endpoints `llm.amos.ipreston.net` and `llm-terra.amos.ipreston.net` |
+| `llm` | `LLAMA_API_KEY` | the LLM endpoints `llm.amos.ipreston.net` (amos1's llama.cpp) and `llm-terra.amos.ipreston.net` (terra's Basalt) |
 
 `sandbox plan` lists each grant with its variable and its domains, and
 reports whether the project's network policy reaches each domain (`granted`,
@@ -487,12 +487,14 @@ supports one. To revoke a secret, rotate the value its catalog entry names in
 `nix-secrets` and redeploy the hosts that read it. Each new session reads the
 new value; no VM needs recreating.
 
-`llm` is such a key: `llama-cpp/sandbox_api_key` in `sops/llm.yaml`, which
-llama-server on amos1 and terra accepts beside the fleet's primary key
-(`modules/system/_llama-cpp/nixos.nix`). It lives in `llm.yaml` because the
-serving hosts must read it, and `coding-sandbox.yaml` deliberately excludes
-servers. Rotating it touches only llama-server; Caddy and the fleet's own
-clients keep the primary key.
+`llm` is such a key: `llama-cpp/sandbox_api_key` in `sops/llm.yaml`. amos1's
+llama-server accepts it beside the fleet's primary key
+(`modules/system/_llama-cpp/nixos.nix`). terra's Basalt takes one key, so the
+servers' `llm-terra` Caddy route checks this one and forwards the primary key
+(`modules/apps/llm-terra.nix`). It lives in `llm.yaml` because the serving
+hosts must read it, and `coding-sandbox.yaml` deliberately excludes servers.
+Rotating it touches only amos1's llama-server and the servers' Caddy; the
+fleet's own clients keep the primary key.
 
 Secrets come from sops-nix, so the same hosts that can mint GitHub tokens
 provision them (`terra` and `luna`). On the `work` Mac every entry reports

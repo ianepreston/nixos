@@ -160,68 +160,82 @@ is a separate pack (terra).
 
 Three consequences worth knowing:
 
-- **The `model` field is mandatory and exact.** The router answers `400 model
-  name is missing from the request` without one and `400 model 'x' not found`
-  for a name it doesn't have. Don't send a placeholder model name: the router
-  rejects it.
+- **The `model` field is mandatory and exact.** llama.cpp's router answers
+  `400 model name is missing from the request` without one and `400 model 'x'
+  not found` for a name it doesn't have. Don't send a placeholder model name:
+  the router rejects it.
 - **`aliases` is the stable name to point clients at.** amos1 registers
   `text` and `vision` on one model; terra registers `text`/`code` on Qwen4 and
   `vision` on Gemma 4. Swapping the weights underneath a role is a change to
   `modules/hosts/<host>.nix` and not to every client. The role set is per-host:
   a client asking amos1 for `code` gets `400 model not found`, which is the
   correct answer rather than a silent downgrade.
-- **The cache is a model *source*, not just storage.** The router enumerates
-  `LLAMA_CACHE` as well as its preset, so a leftover GGUF from an earlier config
-  is still routable — with llama.cpp defaults, since nothing sizes it. Pruning
-  is therefore how the served set is kept equal to the declared one, not only
-  how disk is reclaimed.
+- **On llama.cpp the cache is a model *source*, not just storage.** The router
+  enumerates `LLAMA_CACHE` as well as its preset, so a leftover GGUF from an
+  earlier config is still routable — with llama.cpp defaults, since nothing
+  sizes it. Pruning is therefore how the served set is kept equal to the
+  declared one, not only how disk is reclaimed. Basalt serves only the packs
+  its config names; a leftover pack is disk, not a routable model.
 
-Multimodal capability is per-model and does not leak: `-hf` resolves and
-downloads each repo's `mmproj` projector on its own, and in a mixed set the
-text-only model reports `input_modalities: ["text"]` and rejects an image with
-`image input is not supported`, while the vision model reports
-`["text","image"]` and answers.
+Multimodal capability is per-model and does not leak. On llama.cpp, `-hf`
+resolves and downloads each repo's `mmproj` projector on its own, and in a
+mixed set the text-only model reports `input_modalities: ["text"]` and rejects
+an image with `image input is not supported`, while the vision model reports
+`["text","image"]` and answers. On Basalt, image input is per entry
+(`vision = true` on terra's Gemma pack).
 
-Nothing loads at service start. The first request that names a model pays its
-load, which for a model not yet on disk is a multi-GB download inside that
-request — `task llm:models:fetch HOST=<host>` does that warm-up deliberately,
-with a timeout that expects it.
+Nothing loads at service start on either engine. On llama.cpp the first
+request that names a model pays its load, which for a model not yet on disk is
+a multi-GB download inside that request — `task llm:models:fetch HOST=amos1`
+does that warm-up deliberately, with a timeout that expects it. On Basalt,
+`basalt-packs.service` downloads and verifies every configured pack before
+`basalt.service` starts, so the first request pays only the load (4–9 s from
+the NVMe).
 
 ## The CUDA build is local and unavoidable
+
+Both engines compile locally with CUDA; Basalt's build is in
+[terra: Basalt](#terra-basalt). The rest of this section is llama.cpp's.
 
 On Linux, `pkgs.llama-cpp` in this flake is a CPU build — nothing sets
 `config.cudaSupport`. The module imports a second nixpkgs instance with CUDA on,
 which no binary cache serves (CUDA is unfree), so the first rebuild on a host
 compiles llama.cpp from scratch. Budget for it.
 
-That instance is `nixpkgs-unstable`, not the stable channel, on every Linux
-host: stable freezes llama.cpp for the release cycle, and a new model
+That instance is `nixpkgs-unstable`, not the stable channel, on every
+llama.cpp host: stable freezes llama.cpp for the release cycle, and a new model
 architecture needs a new llama.cpp release. Picking up a release is a scoped
 `nixpkgs-unstable` lock bump once `nixos-unstable` carries it (nixpkgs master
 follows upstream within a day or two; the channel adds a few more). Each bump
-recompiles llama.cpp on every Linux host, and moves every other package the
+recompiles llama.cpp on every llama.cpp host, and moves every other package the
 flake takes from `nixpkgs-unstable` too.
 
-`cudaCapabilities` is what keeps that survivable. Left at the nixpkgs default it
-builds kernels for nine architectures (7.5 → 12.1); pinned to the one the host
-actually has, the compile drops to roughly a ninth of that (~10 min on terra's
-16-core Ryzen). Getting the value *wrong* doesn't fail the build — it fails at
-runtime with no usable kernels. RTX 5080 is `12.0`, RTX 3070 is `8.6`.
+`myLlamaCpp.cudaCapabilities` is what keeps that survivable. Left at the
+nixpkgs default it builds kernels for nine architectures (7.5 → 12.1); pinned
+to the one the host actually has, the compile drops to roughly a ninth of that
+(~10 min on a 16-core Ryzen). Getting the value *wrong* doesn't fail the build
+— it fails at runtime with no usable kernels. RTX 5080 is `12.0`, RTX 3070 is
+`8.6`. Basalt's `myBasalt.cudaCapability` takes exactly one value, and only
+`12.0` or `12.1`.
 
 ## Model files are not Nix's problem
 
-GGUFs are gigabytes and don't belong in the store. Each `models.<name>` key is
-passed straight through as `-hf <repo>:<quant>` and llama-server downloads the
-weights itself, into `LLAMA_CACHE`. The module points that at the *state*
-directory rather than upstream's `/var/cache/llama-cpp`, so nothing that treats
-`/var/cache` as disposable can trigger a multi-GB re-download.
+Weights are gigabytes and don't belong in the store, on either engine. This
+section is llama.cpp's procedure (amos1); Basalt's packs follow under
+[Basalt packs](#basalt-packs).
+
+Each `myLlamaCpp.models.<name>` key is passed straight through as
+`-hf <repo>:<quant>` and llama-server downloads the weights itself, into
+`LLAMA_CACHE`. The module points that at the *state* directory rather than
+upstream's `/var/cache/llama-cpp`, so nothing that treats `/var/cache` as
+disposable can trigger a multi-GB re-download.
 
 That download happens on first *use*, not first start, and takes as long as it
 takes (~9 GB for a 14B at Q4_K_M) with working egress to huggingface.co. Do it
 on purpose rather than inside somebody's request:
 
 ```sh
-task llm:models:fetch HOST=terra   # one throwaway request per configured model
+task llm:models:fetch HOST=amos1   # one throwaway request per configured model
 ```
 
 `systemctl status llama-cpp` shows nothing useful while this happens; watch the
@@ -236,10 +250,13 @@ Nothing outside nix's view gets garbage-collected, so old weights pile up as
 tasks handle that:
 
 ```sh
-task llm:models                    # what's cached, what's routable, what's resident
-task llm:models:prune              # dry run: what would go
-task llm:models:prune APPLY=true   # actually delete
+task llm:models HOST=amos1                    # what's cached, what's routable, what's resident
+task llm:models:prune HOST=amos1              # dry run: what would go
+task llm:models:prune HOST=amos1 APPLY=true   # actually delete
 ```
+
+Pass `HOST=` on every one of these: without it they default to terra, which
+runs Basalt and takes the pack path below.
 
 The keep-set is the declared `myLlamaCpp.models`, not what happens to be
 loaded: at most one of several configured models is resident, so "keep the live
@@ -266,9 +283,29 @@ cache (`GET /models?reload=1`), so pruned names leave `/v1/models` without a
 restart. If one is still listed afterwards, the prune names it: restart
 `llama-cpp` when no model is serving a request.
 
+### Basalt packs
+
+On a Basalt host (terra) the same three tasks detect the engine through
+`scripts/llm-host-attr.sh <host> engine` and run `scripts/llm-basalt-packs.sh`
+instead. Packs are pinned downloads in `/var/lib/basalt/packs`, so there is no
+cache to rescan and no router to cross-check:
+
+```sh
+task llm:models HOST=terra                    # configured packs, the server's /v1/models listing, the pack directory
+task llm:models:fetch HOST=terra              # restart basalt-packs.service: download and verify what is missing
+task llm:models:prune HOST=terra              # dry run: unconfigured packs and leftover .part/.bad files
+task llm:models:prune HOST=terra APPLY=true   # delete them and their .sha256 markers
+```
+
+`fetch` loads nothing: a pack already marked with its pinned sha256 costs a
+stat, one present without the marker is hashed once, and a mismatch is moved to
+`<pack>.basalt.bad` and downloaded again. `prune` keeps every configured pack
+and its in-progress `.part`, and removes the rest; `basalt-packs.service` only
+reports unconfigured packs and never deletes them.
+
 `task llm:models*` run on the serving host itself uses local `sudo` instead of
-ssh to itself, which would need an unattended FIDO touch. It also applies to
-Basalt hosts.
+ssh to itself, which would need an unattended FIDO touch. That holds for both
+engines.
 
 ## Sizing against VRAM
 
@@ -406,13 +443,20 @@ Two things that follow from that shape:
   router from terra's DHCP lease, so terra needs a DHCP reservation (one is in
   place) or the route drifts. terra is also a desktop that gets powered off; the
   route 502s while it's down, which is expected rather than a fault.
+- **The backend's key rules are Basalt's.** terra's server is Basalt, which
+  takes exactly one API key, so the `llm-terra` route checks the coding
+  sandbox's key itself and forwards the primary one
+  ([terra: Basalt](#terra-basalt)). Basalt keys `/v1/models` as llama-server
+  does, and its `/` is a stats page rather than a chat UI, so the bypass
+  below applies to it unchanged.
 
 ## Why the `/v1/*` bypass is conditional
 
 OpenAI-compatible clients send a bearer token and can't follow an authentik
-login redirect, so the API paths bypass forward-auth and are gated by
-llama-server's own `--api-key` instead — the same "app has its own key auth on
-this sub-path" pattern as radarr's `/api/*`.
+login redirect, so the API paths bypass forward-auth and are gated by the
+server's own API key instead (llama-server's `--api-key`, Basalt's
+`--api-key-file`) — the same "app has its own key auth on this sub-path"
+pattern as radarr's `/api/*`. The web UI behaviour below is llama-server's.
 
 Path alone turned out to be the wrong condition. llama-server enforces its key
 on nearly everything it serves — `/props` and `/slots` as well as
@@ -439,11 +483,12 @@ before rendering a child's argv, and the child picks it up from the inherited
 environment instead. That is a fingerprinting leak rather than a credential
 one; the header condition keeps it off the public hostname.
 
-The key comes from sops via `LLAMA_API_KEY` in an `EnvironmentFile`, never
-`--api-key` on the command line: `/proc/*/cmdline` and `/nix/store` are both
-world-readable. It lives in `llm.yaml` rather than a per-host file because
-terra and both servers need it, and `llm.yaml` lists exactly the hosts that read
-a llama key.
+Neither engine takes the key on its command line, because `/proc/*/cmdline`
+and `/nix/store` are both world-readable: llama-server gets it from sops via
+`LLAMA_API_KEY` in an `EnvironmentFile`, and Basalt reads the sops secret file
+by path (`--api-key-file`). It lives in `llm.yaml` rather than a per-host file
+because terra and both servers need it, and `llm.yaml` lists exactly the hosts
+that read the fleet's LLM key.
 
 ## Evaluating a model
 
@@ -451,10 +496,17 @@ Model selection is decided per alias on one host. The published contract eval
 tooling reads (`myInference.published.evalTargets`), the private fixtures layout and the
 design rationale are in the
 [`_llama-cpp` README](../../modules/system/_llama-cpp/README.md#evaluation-555);
-the end-to-end candidate workflow, including the privacy rule for fixture
-material, is the [`llm-eval` skill](../../skills/llm-eval/SKILL.md). The tasks
-it drives, each taking one host and one router name (a `/v1/models` id, an
-alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
+how Basalt fills the same contract is in the
+[`_basalt` README](../../modules/system/_basalt/README.md#the-published-contract).
+The end-to-end candidate workflow, including the privacy rule for fixture
+material and the per-engine peer and stop rules, is the
+[`llm-eval` skill](../../skills/llm-eval/SKILL.md).
+
+Every task below defaults to `HOST=terra`, which serves through Basalt; amos1
+serves through llama.cpp. `scripts/llm-host-attr.sh <host> engine` prints which
+engine a host runs. The tasks each take one host and one router name: a
+`/v1/models` id, an alias, or the configured model name (a `myLlamaCpp.models`
+name, `UD-` prefix included, or a `myBasalt.models` pack name):
 
 - **`task llm:gate HOST=<host> ALIAS=<alias> [MODEL=<router name>]`**
   is tier 0. It runs pass/fail probes of `MODEL` (default: the alias's
@@ -467,8 +519,9 @@ alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
   - `context`: the alias's full `contextTokens`, less room for the
     answer, is filled and a needle placed early is recalled.
   - `modalities`: what the server reports against the target.
-  - `vram`: the model's own llama-server child, measured with
-    `nvidia-smi` after the long request, against `residentBudgetMiB`.
+  - `vram`: the process serving the model (its llama-server child, or
+    Basalt's running engine process), measured with `nvidia-smi` after
+    the long request, against `residentBudgetMiB`.
     It fails if the model is served at a smaller context than the
     target, because the KV cache it would need wasn't allocated.
 
@@ -521,7 +574,7 @@ alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
     machine you invoke it from (#1190), one VM per invocation, destroyed when
     it ends however it ends. The guest has no host home, credentials or SSH
     agent, and its agent account has no sudo. Its network is `restricted`:
-    the only internal destination is `HOST`'s router, through its caddy
+    the only internal destination is `HOST`'s server, through its caddy
     route (`llm-terra.amos.ipreston.net` for terra) with the sandbox's own
     key, `llama-cpp/sandbox_api_key`, from the sandbox's `llm` session
     secret. Revoking that key never touches the fleet's key.
@@ -578,7 +631,8 @@ alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
     `models.json` and records the maps in `run.json`. A resume refuses
     changed maps. A run started before maps were recorded takes the
     current ones, so its refused cells re-run under them. opencode gets no
-    map, and the run warns when one applies.
+    map, and the run warns when one applies. Basalt maps efforts itself, so
+    a Basalt host publishes no maps.
   - Tool-call counts aren't comparable across agents: from 2.4.1 opencode
     routes tools through one `execute` snippet, where 2.3.0 and pi call
     each tool separately. The report shows turns and tokens per agent and
@@ -631,15 +685,16 @@ alias, or the configured `myLlamaCpp.models` name, `UD-` prefix included):
 
 ### Benchmarking another engine
 
-The tiers above go through the router. A different inference engine, such as
-Strata (#853), runs as its own server outside `myLlamaCpp`. To compare it with
-the incumbent on equal terms, use `task llm:bench`. It runs on the serving host
-itself, because it reads `/proc` and `nvidia-smi` for the server's process
-tree. Without `ENDPOINT` it targets this host's router on loopback, using the
-operator key. With `ENDPOINT` it targets the other server. Every prompt is
-synthetic filler, so its tables can be pasted into an issue. A failed request,
-a VRAM call that didn't run, or a server that never came up all give a
-non-zero exit.
+The tiers above go through the host's own server. A different inference
+engine, such as Strata (#853), runs as its own server outside the host's
+configured engine. To compare it with the incumbent on equal terms, use
+`task llm:bench`. It runs on the serving host itself, because it reads `/proc`
+and `nvidia-smi` for the server's process tree. Without `ENDPOINT` it targets
+this host's own server on loopback (the port and key from
+`myInference.published`, so llama-server on amos1 and Basalt on terra). With
+`ENDPOINT` it targets the other server. Every prompt is synthetic filler, so
+its tables can be pasted into an issue. A failed request, a VRAM call that
+didn't run, or a server that never came up all give a non-zero exit.
 
 - **`speed`**: prefill and decode tok/s on a fixed-size prompt. The default
   is 16,701 tokens, the size #518 measured, with 128 generated tokens. The
@@ -648,8 +703,8 @@ non-zero exit.
   #518's exact prompt wasn't kept, so re-measure the incumbent with
   this command rather than comparing against the old table.
 - **`load`**: seconds from the server process starting until `/health`
-  returns 200. Start the server, then run this right away. The router's
-  `/health` answers before any model is loaded, so this measures
+  returns 200. Start the server, then run this right away. llama.cpp's
+  router answers `/health` before any model is loaded, so this measures
   single-model servers only.
 - **`vram`**: Strata's `POST /v1/vram`. It measures decode with the full
   expert cache, again shrunk to leave `--reserve-mib` free, and again after
@@ -674,11 +729,29 @@ can't take that memory back. The bench skips its own launching shell and
 `task` when matching `--process`.
 
 ```sh
-task llm:bench -- speed --model code --process 'llama-server.*--models-preset' --label 'router code'
+# on amos1: the llama.cpp router's `text`, counting its per-model children
+task llm:bench -- speed --model text --process 'llama-server.*--models-preset' --label 'router text'
 ENDPOINT=http://127.0.0.1:8090 task llm:bench -- speed --process 'serve/server.py' --label 'strata Q2_0'
 ENDPOINT=http://127.0.0.1:8090 task llm:bench -- vram --reserve-mib 6144 --during-decode --process 'serve/server.py'
 task llm:bench -- watch --duration 1200 --process 'serve/server.py' --label 'game + strata'
 ```
+
+`speed` reads llama.cpp-style response `timings`, which the bench is written
+against for llama-server, its router and Strata. Nothing here establishes that
+Basalt's responses carry them, so there is no Basalt `speed` baseline command;
+a response without them leaves the tok/s columns empty rather than inferred.
+`watch` reads only memory, so it can measure Basalt on terra. Name the server
+by PID rather than `--process`: `basalt.service` starts `bin/basalt serve`,
+but the launcher hands over to its Python server, so the running command line
+isn't `basalt serve`. systemd tracks the unit's main PID through that:
+
+```sh
+task llm:bench -- watch --duration 1200 --pid "$(systemctl show -p MainPID --value basalt.service)" --label 'game + basalt'
+```
+
+`MainPID` is `0` while the unit is stopped, so start it first. The bench
+counts every process whose parent chain leads back to that PID, so the engine
+process the server starts for a loaded model is included.
 
 Stop or idle the host's own server (`llama-cpp.service`, or `basalt.service`
 on terra) before benchmarking another engine, so the two don't compete for the
@@ -753,38 +826,43 @@ separate update cadence for features this setup does not need.
 
 Five things make this work, none of which needed a server-side change:
 
-- **The model ids are the routers' `aliases`, not GGUF names.** `text`,
-  `code` and `vision` survive swapping the weights underneath; the
-  `<repo>:<quant>` names would not. That is what makes #518's open question —
+- **The model ids are the servers' `aliases`, not GGUF or pack names.**
+  `text`, `code` and `vision` survive swapping the weights underneath; the
+  `<repo>:<quant>` and pack names would not. That is what makes #518's open question —
   which model actually writes better patches — a picker entry rather than a
   rebuild.
-- **Tool calling is already on.** llama.cpp rejects a `tools` param without
-  `--jinja` — but `--jinja` defaults to *enabled* in b9190, so `myLlamaCpp`
-  inherits it and a full agent loop (bash tool → answer) works from both agents
-  against both hosts as deployed.
-- **No OpenAI-compat shims.** llama-server accepts the `developer` role and
-  takes `reasoning_effort` — ignoring it for Qwen3 rather than 400ing, and
-  honouring it for gpt-oss — so pi's `compat` escape hatches stay unset and
-  opencode's stock `@ai-sdk/openai-compatible` needs nothing beyond a URL and a
-  key.
+- **Tool calling is already on.** On amos1, llama.cpp rejects a `tools`
+  param without `--jinja` — but `--jinja` defaults to *enabled* in b9190, so
+  `myLlamaCpp` inherits it. On terra, Basalt applies each model's chat template
+  itself and its config has no tool-calling switch. The tier-0 `tool-call` and
+  `tool-round-trip` gates check the path on each host's aliases.
+- **No OpenAI-compat shims on llama.cpp.** llama-server accepts the
+  `developer` role and takes `reasoning_effort` — ignoring it for Qwen3 rather
+  than 400ing, and honouring it for gpt-oss — so pi's `compat` escape hatches
+  stay unset and opencode's stock `@ai-sdk/openai-compatible` needs nothing
+  beyond a URL and a key. Basalt maps every `reasoning_effort` onto what each
+  template accepts (see [terra: Basalt](#terra-basalt)), so it publishes no
+  thinking maps either.
 - **opencode's ai-sdk provider is bundled, not fetched.** Naming an `npm`
   package in a provider block normally implies a runtime install; this one ships
   inside the binary, so the config works on a host that has never reached the
   npm registry.
 - **The key is read at request time, not baked in.** Both configs land in
   `/nix/store` and are world-readable, so each references a home-manager sops
-  secret by path — the same `llm.yaml` key llama-server enforces. Rotation
+  secret by path — the same `llm.yaml` key both engines enforce. Rotation
   needs no rebuild.
 
-Thinking is always on, and the lever differs per model. The Qwen3 models are
-hybrid-thinking and `reasoning_effort` doesn't gate them, so pi's
+Thinking is always on, and the lever differs per model. On llama.cpp, the
+Qwen3 models are hybrid-thinking and `reasoning_effort` doesn't gate them, so pi's
 `--thinking off` can't suppress the `<think>` pass;
 `chat_template_kwargs.enable_thinking = false` does, via a model's
 `samplingParams` (pi) or `options` (opencode). gpt-oss reasons through the
 harmony format instead, where `reasoning_effort` *is* a real knob
 (low/medium/high, default medium). Both are left unset — reasoning earns its
 tokens for agentic work — and are worth reaching for only if a small-context
-model is burning its window on preamble.
+model is burning its window on preamble. On Basalt, a request that names no
+effort gets the template's default; Gemma 4 (`vision` on terra) thinks by
+default.
 
 Both providers point at caddy, including on terra itself, so terra's own
 requests loop out to amos1 and back rather than hitting its loopback port. That
@@ -907,7 +985,7 @@ without it the feature cannot run at all.
 
 Its value is derived from the host's own `myAuthentik.forwardAuthApps` entries
 — the ones carrying `upstreamBearerEnvVar = "LLAMA_API_KEY"`, which is what
-identifies a route as a llama-server one — so hpp-1 allows terra's route,
+identifies a route as an LLM one — so hpp-1 allows terra's route,
 amos1 allows its own and terra's, and a host with neither (tests-server) gets
 an empty string and no AI. Both the slashed and unslashed spelling of each
 base URL are listed, because the check is an exact string match against a
@@ -915,8 +993,9 @@ field a human types and LiteLLM treats the two identically.
 
 Nothing else in the stack needed changing. Tandoor sends the provider's API key
 as a bearer token, so the request lands on the `@bypass_auth` branch of the
-route (`/v1/*` plus an `Authorization` header) and llama-server's own
-`--api-key` gates it. Caddy sets no response timeout and no body limit, and
+route (`/v1/*` plus an `Authorization` header) and the key gates it: amos1's
+llama-server checks it itself, and the `llm-terra` route checks it before
+Basalt. Caddy sets no response timeout and no body limit, and
 gunicorn already runs `--threads 2`, which puts it on the `gthread` worker whose
 arbiter heartbeat is not held up by a slow request — a synchronous AI call is
 therefore not on a 30-second clock.
@@ -924,16 +1003,17 @@ therefore not on a 30-second clock.
 Two settings live in the UI and are easy to get wrong:
 
 - **Model name takes LiteLLM's provider prefix** — `openai/vision`, not
-  `vision`. LiteLLM strips it again on the wire, so the router still sees the
+  `vision`. LiteLLM strips it again on the wire, so the server still sees the
   alias. Image import needs the vision model; the other three features are
   text-only and `openai/text` is cheaper for them.
-- **PDF import doesn't work against llama-server, on any model.** Tandoor never
-  rasterizes: when PIL can't open the upload it posts the bytes as an
+- **PDF import doesn't work against amos1's llama-server, on any model.**
+  Tandoor never rasterizes: when PIL can't open the upload it posts the bytes as an
   `image_url` part with a `data:application/pdf;base64,` URI, and llama.cpp's
   multimodal path takes `data:image/` only. It comes back as
   `InternalServerError: Invalid url format: data:application/pdf` — unhandled,
   so the operator sees a 500 rather than Tandoor's provider-error message.
-  Photograph or screenshot the page and import that.
+  Photograph or screenshot the page and import that. PDF import against
+  terra's Basalt is untested; the same workaround applies.
 - **Turn "log credit cost" off.** Tandoor meters every call against a monthly
   credit ceiling, priced from LiteLLM's estimate for the model — which it has no
   price list for when the model is local. The flag gates the whole computation,

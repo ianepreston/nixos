@@ -46,7 +46,7 @@ restating it.
 | [Authentik (SSO)](runbooks/authentik-sso.md) | blueprints, adding an OIDC app, forward-auth |
 | [Jellyfin](runbooks/jellyfin.md) | LDAP authentication via authentik, hardware transcoding |
 | [Home Assistant](runbooks/home-assistant.md) | native deployment, adding devices, declarative vs stateful config |
-| [Local LLM inference](runbooks/local-llm.md) | llama.cpp hosts, sizing, routing, coding agents |
+| [Local LLM inference](runbooks/local-llm.md) | llama.cpp and Basalt hosts, sizing, routing, coding agents |
 | [Paperless lookup for agent sessions](runbooks/paperless-lookup.md) | `paperless-lookup` CLI, the read-only reader account and token, moving to prod |
 | [Vault search (QMD)](runbooks/vault-search.md) | keyword and semantic search over the Obsidian vault on terra, refresh, GPU use |
 | [UPS monitoring (NUT)](runbooks/ups-nut.md) | topology, pfSense NUT setup, the self-heal watchdog, the `debug_min` driver setting, manual repair |

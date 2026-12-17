@@ -146,8 +146,14 @@ the drafts' bodies, and re-run the same inputs with
 The drafts move to `duplicates`.
 
 For a human-approved draft, create exactly one issue labelled `llm-candidate`
-with the rendered title/body. Do not add a model to the host engine's model
-list (`scripts/llm-host-attr.sh <host> engine` names the engine), download a
-GGUF, or run an eval. Record its final accepted/deferred/rejected
-reason in that issue; GitHub is the durable ledger. The local cache and
-candidate JSON are disposable.
+with the rendered title/body. Take host and engine facts from the published
+inference contract, never from an engine's own options: the targets
+`task llm:radar` exported from each host's `myInference.published`, and
+`scripts/llm-host-attr.sh <host> engine` for the engine (`llama-cpp` or
+`basalt`) serving a target host. Do not add a model to that engine's model
+list, download weights (a GGUF or a Basalt pack), or run an eval; serving and
+evaluating belong to the `llm-eval` skill. A candidate for a Basalt host is
+still identified by its GGUF, which the fit arithmetic sizes; `llm-eval`
+checks whether a Basalt pack exists for it. Record its final
+accepted/deferred/rejected reason in that issue; GitHub is the durable
+ledger. The local cache and candidate JSON are disposable.
