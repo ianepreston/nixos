@@ -127,6 +127,16 @@ be classified into a group in `modules/flake/options-reference.nix`, or
 evaluation fails. For `myAppState` and `myRecovery.apps` see
 [app-state.md](app-state.md).
 
+An app's alerts go in `myObservability.metricRuleGroups.<app>.groups` (vmalert
+against VictoriaMetrics) or `logRuleGroups.<app>.groups` (VictoriaLogs, with
+`type = "vlogs"`). Both are typed: a group needs `name` and `rules`; a rule
+needs `alert`, `expr`, `labels.severity` (`warning` or `critical`) and
+`annotations.summary` and `.description`. `interval` and `for` are optional
+Prometheus durations, left out of the YAML when unset. Labels and annotations
+take further string keys. An unknown key, a missing field or a wrong type fails
+evaluation with the contributor's option path. The option reference has the
+schema; `checks.observability-rule-groups` holds its fixtures.
+
 `myRuntimeCredentials` differs in shape: an app that generates its own API key
 (the *arrs, sabnzbd, jellyfin) declares `myRuntimeCredentials.readers.<VAR>`
 beside the service that writes it; a consumer declares

@@ -1288,7 +1288,17 @@ Alert rules, monitored units and exporter drop directories that apps contribute 
 
 Application-owned VictoriaLogs rule groups, keyed by the
 contributing module. The platform combines these with its generic
-security and configuration-change groups.
+security and configuration-change groups. A log group also sets
+`type = "vlogs"`.
+
+Each group is `{ name; interval ? null; rules; }` and each rule is
+`{ alert; expr; for ? null; labels; annotations; }`. `interval` and
+`for` are Prometheus durations (`5m`, `1h30m`), and a null one is left
+out of the rendered rule YAML. `labels.severity` is `warning` or
+`critical`; `annotations` needs `summary` and `description`. Both maps
+accept further string keys, rendered as written. Any other key, a
+missing required one or a wrong type fails evaluation, naming the
+contributor's option path (and its file, for a value it defined).
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
@@ -1298,8 +1308,104 @@ security and configuration-change groups.
 
 VictoriaLogs/vmalert rule groups contributed by one application.
 
-- **Type:** `list of (attribute set)`
+- **Type:** `list of (submodule)`
 - **Default:** `[ ]`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.interval`
+
+Group evaluation interval. Null leaves the key out, so vmalert's global interval applies.
+
+- **Type:** `null or string matching the pattern ([0-9]+(ms|[smhdwy]))+`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.name`
+
+vmalert group name.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules`
+
+Alerting rules, in evaluation order.
+
+- **Type:** `list of (submodule)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.alert`
+
+Alert name; becomes the `alertname` label.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.annotations`
+
+Alert annotations: the required `summary` and `description` plus any further string annotations.
+
+- **Type:** `open submodule of attribute set of string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.annotations.description`
+
+Alert detail: what fired and where to look.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.annotations.summary`
+
+One-line alert summary.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.expr`
+
+The query: MetricsQL for a metric group, LogsQL for a log group.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.for`
+
+How long `expr` must hold before the alert fires. Null leaves the key out of the rule.
+
+- **Type:** `null or string matching the pattern ([0-9]+(ms|[smhdwy]))+`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.labels`
+
+Alert labels: the required `severity` plus any further string labels.
+
+- **Type:** `open submodule of attribute set of string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.rules.*.labels.severity`
+
+Alert severity.
+
+- **Type:** `one of "warning", "critical"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.type`
+
+vmalert datasource type; `vlogs` sends the group's queries to VictoriaLogs.
+
+- **Type:** `value "vlogs" (singular enum)`
+- **Default:** none (required)
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
 
 ### `myObservability.metricRuleGroups`
@@ -1307,6 +1413,15 @@ VictoriaLogs/vmalert rule groups contributed by one application.
 Application-owned VictoriaMetrics rule groups, keyed by the
 contributing module. The platform combines these with its host,
 hardware, power, and security groups when configuring vmalert.
+
+Each group is `{ name; interval ? null; rules; }` and each rule is
+`{ alert; expr; for ? null; labels; annotations; }`. `interval` and
+`for` are Prometheus durations (`5m`, `1h30m`), and a null one is left
+out of the rendered rule YAML. `labels.severity` is `warning` or
+`critical`; `annotations` needs `summary` and `description`. Both maps
+accept further string keys, rendered as written. Any other key, a
+missing required one or a wrong type fails evaluation, naming the
+contributor's option path (and its file, for a value it defined).
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
@@ -1316,8 +1431,96 @@ hardware, power, and security groups when configuring vmalert.
 
 VictoriaMetrics/vmalert rule groups contributed by one application.
 
-- **Type:** `list of (attribute set)`
+- **Type:** `list of (submodule)`
 - **Default:** `[ ]`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.interval`
+
+Group evaluation interval. Null leaves the key out, so vmalert's global interval applies.
+
+- **Type:** `null or string matching the pattern ([0-9]+(ms|[smhdwy]))+`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.name`
+
+vmalert group name.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules`
+
+Alerting rules, in evaluation order.
+
+- **Type:** `list of (submodule)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.alert`
+
+Alert name; becomes the `alertname` label.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.annotations`
+
+Alert annotations: the required `summary` and `description` plus any further string annotations.
+
+- **Type:** `open submodule of attribute set of string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.annotations.description`
+
+Alert detail: what fired and where to look.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.annotations.summary`
+
+One-line alert summary.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.expr`
+
+The query: MetricsQL for a metric group, LogsQL for a log group.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.for`
+
+How long `expr` must hold before the alert fires. Null leaves the key out of the rule.
+
+- **Type:** `null or string matching the pattern ([0-9]+(ms|[smhdwy]))+`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.labels`
+
+Alert labels: the required `severity` plus any further string labels.
+
+- **Type:** `open submodule of attribute set of string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.rules.*.labels.severity`
+
+Alert severity.
+
+- **Type:** `one of "warning", "critical"`
+- **Default:** none (required)
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
 
 ### `myObservability.monitoredSystemdUnits`
