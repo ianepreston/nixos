@@ -739,9 +739,19 @@ task llm:bench -- watch --duration 1200 --process 'serve/server.py' --label 'gam
 `speed` reads llama.cpp-style response `timings`, which the bench is written
 against for llama-server, its router and Strata. Nothing here establishes that
 Basalt's responses carry them, so there is no Basalt `speed` baseline command;
-a response without them leaves the tok/s columns empty rather than inferred. `watch` reads only memory, so it can name Basalt's server on
-terra (`--process 'basalt serve'`; the engine process it starts is counted as
-a descendant).
+a response without them leaves the tok/s columns empty rather than inferred.
+`watch` reads only memory, so it can measure Basalt on terra. Name the server
+by PID rather than `--process`: `basalt.service` starts `bin/basalt serve`,
+but the launcher hands over to its Python server, so the running command line
+isn't `basalt serve`. systemd tracks the unit's main PID through that:
+
+```sh
+task llm:bench -- watch --duration 1200 --pid "$(systemctl show -p MainPID --value basalt.service)" --label 'game + basalt'
+```
+
+`MainPID` is `0` while the unit is stopped, so start it first. The bench
+counts every process whose parent chain leads back to that PID, so the engine
+process the server starts for a loaded model is included.
 
 Stop or idle the host's own server (`llama-cpp.service`, or `basalt.service`
 on terra) before benchmarking another engine, so the two don't compete for the
