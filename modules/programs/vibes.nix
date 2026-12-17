@@ -11,10 +11,11 @@
 # OpenCode has no equivalent settings hook. For child GLIBC_2.x errors, inspect
 # wrapper library paths with objdump -T before changing the host tool.
 #
-# Local providers use router role aliases, not model filenames. Keep the roles,
-# context windows and optional thinkingLevelMap aligned with the host modules.
-# Thinking controls are template-specific; do not assume reasoning_effort gates
-# a hybrid model's thinking.
+# Local providers are generated from flake.lib.inferenceFleet: one per serving
+# host, one model per router alias (not model filenames), with the contract's
+# context windows, input modalities and pi thinking maps. Thinking controls are
+# template-specific; do not assume reasoning_effort gates a hybrid model's
+# thinking.
 # Set chat_template_kwargs.enable_thinking = false via pi samplingParams or opencode options.
 # Both clients use Caddy/API-key routes even on terra itself; terra's provider
 # is unavailable while that desktop is powered off.
@@ -124,119 +125,150 @@ _: {
       # module lands on.
       llamaKeyPath = "${config.xdg.configHome}/sops-nix/secrets/llama-cpp-api-key";
 
-      # One model catalog rendered into each agent's config dialect.
-      # Match ctxSize to the serving host's ctxSize/maxContext, not the training
-      # limit. maxTokens leaves room for prompts within that window.
-      # Optional thinkingLevelMap mirrors myLlamaCpp's template effort mapping;
-      # only pi renders it, and OpenCode against such templates is untested.
-      llamaHosts = {
-        # Always-on RTX 3070 host; budget and transcoding trade-off: modules/hosts/amos1.nix.
+      # One provider per inferenceFleet host, rendered into each agent's
+      # config dialect. Aliases, context windows, modalities and thinking
+      # maps are the host's published contract. terra's own Home Manager
+      # reads terra's entry without a cycle: the fleet reads nothing but
+      # `myInference.published`, which no Home Manager setting feeds.
+      fleet = inputs.self.lib.inferenceFleet;
+
+      # Client policy the contract does not carry, keyed <host>.<alias>: the
+      # picker label and the output budget, which leaves room for the prompt
+      # within the window. An alias without an entry is labelled by its
+      # incumbent model and gets a quarter of its window, at most 8192.
+      modelPolicy = {
         amos1 = {
-          routeSuffix = "";
-          models = {
-            text = {
-              label = "Qwen3.5-9B";
-              ctxSize = 32768;
-              maxTokens = 4096;
-              vision = false;
-            };
-            vision = {
-              label = "Qwen3.5-9B";
-              ctxSize = 32768;
-              maxTokens = 4096;
-              vision = true;
-            };
+          text = {
+            label = "Qwen3.5-9B";
+            maxTokens = 4096;
+          };
+          vision = {
+            label = "Qwen3.5-9B";
+            maxTokens = 4096;
           };
         };
-        # RTX 5080 desktop, available only while powered on. Basalt maps pi's
-        # medium effort to Qwen4's high; no client thinkingLevelMap is needed.
-        # Keep text and code as separate roles even when they share a model;
-        # coding quality is measured by task llm:agent-eval.
         terra = {
-          routeSuffix = "-terra";
-          models = {
-            text = {
-              label = "Qwen4-35B-A3B";
-              ctxSize = 131072;
-              maxTokens = 16384;
-              vision = false;
-            };
-            code = {
-              label = "Qwen4-35B-A3B";
-              ctxSize = 131072;
-              maxTokens = 16384;
-              vision = false;
-            };
-            vision = {
-              label = "Gemma-4-26B-A4B";
-              ctxSize = 131072;
-              maxTokens = 8192;
-              vision = true;
-            };
+          text = {
+            label = "Qwen4-35B-A3B";
+            maxTokens = 16384;
+          };
+          code = {
+            label = "Qwen4-35B-A3B";
+            maxTokens = 16384;
+          };
+          vision = {
+            label = "Gemma-4-26B-A4B";
+            maxTokens = 8192;
           };
         };
       };
 
-      llamaBaseUrl = host: "https://llm${host.routeSuffix}.amos.ipreston.net/v1";
+      # Every policy entry must name a fleet alias, so a renamed or removed
+      # alias fails evaluation instead of leaving a dead override.
+      policyProblems = lib.concatLists (
+        lib.mapAttrsToList (
+          host: aliases:
+          if fleet ? ${host} then
+            map (alias: "${host}.${alias}") (
+              lib.subtractLists (lib.attrNames fleet.${host}.evalTargets.targets) (lib.attrNames aliases)
+            )
+          else
+            [ "${host} (not a fleet host)" ]
+        ) modelPolicy
+      );
+
+      engineNames = {
+        llama-cpp = "llama.cpp";
+        basalt = "Basalt";
+      };
+
+      # Clients reach every fleet host through amos1's Caddy, terra included
+      # (see the header): `llm` is amos1's own server (modules/apps/llm.nix),
+      # `llm-<host>` the route to another host (modules/apps/llm-terra.nix).
+      gateway = {
+        host = "amos1";
+        domain = "amos.ipreston.net";
+      };
+      routeUrl =
+        host: "https://${if host == gateway.host then "llm" else "llm-${host}"}.${gateway.domain}/v1";
+
+      localProviders = lib.mapAttrs (host: entry: {
+        name = "${
+          engineNames.${entry.engine} or (throw "vibes: no display name for inference engine ${entry.engine}")
+        } (${host})";
+        baseUrl = routeUrl host;
+        models = lib.mapAttrs (
+          alias: target:
+          let
+            policy = modelPolicy.${host}.${alias} or { };
+          in
+          {
+            inherit (target) contextTokens modalities;
+            label = policy.label or target.incumbent;
+            maxTokens = policy.maxTokens or (lib.min 8192 (target.contextTokens / 4));
+            thinkingLevelMap = entry.operator.thinkingLevelMaps.${alias} or { };
+          }
+        ) entry.evalTargets.targets;
+      }) fleet;
 
       searchMcp = {
         exa = "https://mcp.exa.ai/mcp";
         parallel = "https://search.parallel.ai/mcp";
       };
 
-      # `!cmd` is pi's shell-command form for a credential; it runs per
-      # request, so the key is never written into /nix/store (this file is
-      # world-readable there) and rotation is picked up without a rebuild.
-      piProviders = lib.mapAttrs (_hostName: host: {
-        baseUrl = llamaBaseUrl host;
+      # One local provider in pi's dialect. `!cmd` is pi's shell-command form
+      # for a credential; it runs per request, so the key is never written
+      # into /nix/store (this file is world-readable there) and rotation is
+      # picked up without a rebuild.
+      renderPiProvider = provider: {
+        inherit (provider) baseUrl;
         api = "openai-completions";
         apiKey = "!cat ${llamaKeyPath}";
         models = lib.mapAttrsToList (
-          role: model:
+          alias: model:
           {
-            id = role;
+            id = alias;
             name = model.label;
             reasoning = true;
-            contextWindow = model.ctxSize;
+            contextWindow = model.contextTokens;
             inherit (model) maxTokens;
           }
           # pi defaults `input` to ["text"], so this is only ever an
           # addition.
-          // lib.optionalAttrs model.vision {
-            input = [
-              "text"
-              "image"
-            ];
+          // lib.optionalAttrs (model.modalities != [ "text" ]) {
+            input = model.modalities;
           }
-          // lib.optionalAttrs ((model.thinkingLevelMap or { }) != { }) {
+          // lib.optionalAttrs (model.thinkingLevelMap != { }) {
             inherit (model) thinkingLevelMap;
           }
-        ) host.models;
-      }) llamaHosts;
+        ) provider.models;
+      };
 
       # `{file:...}` is opencode's equivalent of pi's `!cat`, resolved when
       # the config is read, and keeps the key out of the store for the same
       # reason. The providers need that key, so they are only rendered
       # where sops is; web search needs nothing and is rendered everywhere.
+      # opencode ignores pi's thinking maps; it is untested against
+      # templates that need one.
       opencodeConfig = (pkgs.formats.json { }).generate "opencode.json" {
         "$schema" = "https://opencode.ai/config.json";
         websearch.provider = "exa";
         provider = lib.optionalAttrs hasSops (
-          lib.mapAttrs (hostName: host: {
+          lib.mapAttrs (_host: provider: {
             npm = "@ai-sdk/openai-compatible";
-            name = "llama.cpp (${hostName})";
+            inherit (provider) name;
             options = {
-              baseURL = llamaBaseUrl host;
+              baseURL = provider.baseUrl;
               apiKey = "{file:${llamaKeyPath}}";
             };
-            models = lib.mapAttrs (_role: model: {
+            models = lib.mapAttrs (_alias: model: {
               name = model.label;
               tool_call = true;
               reasoning = true;
-              attachment = model.vision;
-              modalities.input = [ "text" ] ++ lib.optional model.vision "image";
+              attachment = lib.elem "image" model.modalities;
+              modalities.input = model.modalities;
               limit = {
-                context = model.ctxSize;
+                context = model.contextTokens;
                 output = model.maxTokens;
               };
               # Stated rather than omitted: opencode reports per-session
@@ -245,8 +277,8 @@ _: {
                 input = 0;
                 output = 0;
               };
-            }) host.models;
-          }) llamaHosts
+            }) provider.models;
+          }) localProviders
         );
       };
 
@@ -262,7 +294,14 @@ _: {
           path = llamaKeyPath;
         };
 
-        myPi.providers = piProviders;
+        myPi.providers = lib.mapAttrs (_host: renderPiProvider) localProviders;
+
+        assertions = [
+          {
+            assertion = policyProblems == [ ];
+            message = "vibes: modelPolicy names no inferenceFleet alias at ${lib.concatStringsSep ", " policyProblems}.";
+          }
+        ];
       };
     in
     {

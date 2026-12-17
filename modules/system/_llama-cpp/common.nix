@@ -198,9 +198,9 @@ in
                 answers anything else with a 400, so pi's default
                 `medium` fails outright on Qwen4 (low/high/xhigh/off).
                 Not rendered into the preset. It reaches clients through
-                `operator.thinkingLevelMaps` (`task llm:agent-eval`) and
-                the published pi provider; vibes.nix's `llamaHosts`
-                carries the same map in lockstep.
+                the published `operator.thinkingLevelMaps`:
+                `task llm:agent-eval` reads it, and vibes.nix generates
+                pi's provider from it through `flake.lib.inferenceFleet`.
               '';
             };
           };
