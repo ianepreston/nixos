@@ -9,7 +9,7 @@
 { pkgsUnstable, lib, ... }:
 let
   # renovate: datasource=github-releases depName=databricks/cli
-  version = "1.31.0";
+  version = "1.32.0";
   release =
     { arch, hash }:
     pkgsUnstable.fetchurl {
@@ -22,12 +22,12 @@ let
     aarch64-linux = release {
       arch = "arm64";
       # regen-hash: legacyPackages.x86_64-linux.coding-sandbox-bundle-sources.databricks-cli.aarch64-linux
-      hash = "sha256-uJhq84/oc9DAJf9Ye5jV7KaUO6BRHgJQGOhJrCy3u8g=";
+      hash = "sha256-nrCDtixVKN4fnz9hHFsap1YkoOVsyAFdDbCx796RAPc=";
     };
     x86_64-linux = release {
       arch = "amd64";
       # regen-hash: legacyPackages.x86_64-linux.coding-sandbox-bundle-sources.databricks-cli.x86_64-linux
-      hash = "sha256-mVZZgY7w1VtvdyeScje3rg7tQD4fuT5yNpfigRjbwYs=";
+      hash = "sha256-OKa85oTwiLu6osEB3PYYVbwLsr+JDikqrCNp/Q9+Pi8=";
     };
   };
   databricks-cli = pkgsUnstable.stdenvNoCC.mkDerivation {
