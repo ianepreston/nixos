@@ -193,6 +193,28 @@ dispatch; results stand on resume within the batch.
   `plan --data-file` merges shallowly, so each write carries the whole
   `model_smoke` and `unavailable_models` values.
 
+## Long supervisor commands
+
+`sys_os_shell` kills its command after a tool timeout of about 420 seconds
+and returns no exit status. A covered command the supervisor runs ([Build
+claim](build-claim.md)) and expects to take longer than about 7 minutes
+(`task check`, `task check:linux`, an `x86_64-linux` check build, `task
+validate:<host>`) runs in the `shell` terminal instead. Launch it with
+`sys_terminal_launch` (`cwd` set to the task's worktree) and type the command
+with its exit status written to a file:
+
+```sh
+timeout 3600 task check >"$log" 2>&1; echo "exit=$?" >"$log.exit"
+```
+
+Stay in the turn while it runs, as the Build claim's **Form** requires. Wait
+on the exit file with bounded `sys_os_shell` calls, each under the tool
+timeout (`timeout 400 sh -c 'until [ -s "$1" ]; do sleep 10; done' _
+"$log.exit"`), and give the Build claim's **Status** update between waits.
+The exit file's value is the command's real exit status. A missing exit file
+means the command has not exited, so `build` stays held. Commands that
+finish well inside the tool timeout stay in `sys_os_shell`.
+
 ## Collect, interrupt and resume
 
 Omnigent child completion may wake the parent with an inbox notice; collect
