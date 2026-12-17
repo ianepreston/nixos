@@ -1,11 +1,16 @@
 # CIFS mounts for laconiatrust shares
-{ inputs, ... }:
+{ inputs, lib, ... }:
 let
   sopsFolder = (builtins.toString inputs.nix-secrets) + "/sops";
 in
 {
   flake.modules.nixos.smbclient =
-    { pkgs, ... }:
+    {
+      config,
+      hostSpec,
+      pkgs,
+      ...
+    }:
     {
       environment.systemPackages = with pkgs; [
         cifs-utils
@@ -44,9 +49,13 @@ in
             options = [ "${automount_options},${useroptions},credentials=${credsFile}" ];
           };
         in
-        {
-          "/mnt/content" = mkShare "//laconia/content" "/etc/nixos/smb-secrets-prod";
-          "/mnt/dev_content" = mkShare "//laconia/dev-content" "/etc/nixos/smb-secrets-dev";
+        lib.mapAttrs' (
+          _: share:
+          lib.nameValuePair share.smbMountPoint (
+            mkShare "//laconia/${share.content}" config.sops.secrets.${share.smbCredentialsSecret}.path
+          )
+        ) hostSpec.environmentShares
+        // {
           "/mnt/laconiahome" = mkShare "//laconia/home" "/etc/nixos/smb-secrets";
         };
     };

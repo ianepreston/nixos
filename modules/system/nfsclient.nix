@@ -4,27 +4,16 @@
 # /mnt/<otherEnv>-content / /mnt/<otherEnv>-backups for migrations or
 # copies. UID/GID-based access control on the NAS (server-dev 1029,
 # server-prod 1030, group servers 65536) decides who can actually write.
-#
-# The dev/prod environment set is hard-coded here (contentByEnv /
-# backupsByEnv) while the server user/UID is derived on hostSpec. Folding
-# these onto hostSpec too would make a third environment a one-file change.
-_: {
+{ lib, ... }:
+{
   flake.modules.nixos.nfsclient =
     { hostSpec, ... }:
     let
       nasHost = "laconia.ipreston.net";
 
-      contentByEnv = {
-        dev = "dev-content";
-        prod = "content";
-      };
-      backupsByEnv = {
-        dev = "server-dev-backups";
-        prod = "server-prod-backups";
-      };
-
       env = hostSpec.serverEnvironment;
-      otherEnv = if env == "dev" then "prod" else "dev";
+      shares = hostSpec.environmentShares;
+      otherEnv = hostSpec.otherServerEnvironment;
 
       automountOpts = [
         "x-systemd.automount"
@@ -63,11 +52,15 @@ _: {
         "d /var/lib/nfs/sm.bak 0755 root root - -"
       ];
 
-      fileSystems = {
-        "/mnt/content" = mkMount contentByEnv.${env};
-        "/mnt/backups" = mkMount backupsByEnv.${env};
-        "/mnt/${otherEnv}-content" = mkMount contentByEnv.${otherEnv};
-        "/mnt/${otherEnv}-backups" = mkMount backupsByEnv.${otherEnv};
-      };
+      fileSystems =
+        assert lib.assertMsg (
+          env != null
+        ) "nfsclient requires hostSpec.serverEnvironment to be \"dev\" or \"prod\".";
+        {
+          "/mnt/content" = mkMount shares.${env}.content;
+          "/mnt/backups" = mkMount shares.${env}.backups;
+          "/mnt/${otherEnv}-content" = mkMount shares.${otherEnv}.content;
+          "/mnt/${otherEnv}-backups" = mkMount shares.${otherEnv}.backups;
+        };
     };
 }
