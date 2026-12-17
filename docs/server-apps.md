@@ -27,9 +27,17 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
   `sudo chown -R server-<env>:servers` on first deploy — `tmpfiles` rules with
   type `d` won't re-chown an existing directory.
 - **Networking:** bind container ports to `127.0.0.1` only — Caddy fronts
-  everything externally. Containers reach host services (e.g. postgres) via
-  `host.containers.internal`, which resolves to the podman bridge gateway; the
-  bridge is in `networking.firewall.trustedInterfaces`.
+  everything externally. Containers reach host services (e.g. postgres) at
+  `config.myContainerNetwork.default.hostAlias`, which podman resolves to the
+  bridge gateway, or at a producer's `myServiceEndpoints.<name>.containerUrl`;
+  the bridge interface is in `networking.firewall.trustedInterfaces`. An app
+  that must trust its proxy's source address reads the bridge subnet from the
+  same contract rather than restating it:
+  ```nix
+  environment.APP_TRUSTED_PROXIES = config.myContainerNetwork.default.subnet;
+  ```
+  The contract publishes the default network Podman renders; it doesn't pin it
+  (see [architecture.md](agents/architecture.md#cross-cutting-option-surfaces)).
 - **Reverse proxy:** add a `myCaddy.apps.<name>` entry inside the same module —
   `host` defaults to `<name>.${hostSpec.serverDomain}` and `routeConfig` is the
   body of the `handle` block (typically a `reverse_proxy localhost:<port>`
@@ -54,8 +62,9 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
   the rotate-on-secret-change oneshot wired `before` the consumer unit. The app
   is responsible for plumbing `${config.sops.placeholder."<app>/db_password"}`
   into its own env file (e.g. as `POSTGRES_PASSWORD`) and pointing the upstream
-  container at `host.containers.internal:5432` with the matching role and
-  database name; native services can use `127.0.0.1:5432`.
+  container at port 5432 on `config.myContainerNetwork.default.hostAlias` with
+  the matching role and database name; native services can use
+  `127.0.0.1:5432`.
 - **UI-stored config can silently beat the module.** Several apps keep a
   settings row in their own database and prefer it over the environment —
   paperless-ngx's AI configuration page is `app_config.X or settings.X` for

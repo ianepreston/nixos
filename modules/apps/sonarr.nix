@@ -59,7 +59,7 @@ in
       # podman bridge can reach it too.
       myServiceEndpoints.sonarr = {
         url = "http://127.0.0.1:${toString port}";
-        containerUrl = "http://host.containers.internal:${toString port}";
+        containerUrl = "http://${config.myContainerNetwork.default.hostAlias}:${toString port}";
         unit = "sonarr.service";
       };
 

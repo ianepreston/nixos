@@ -161,7 +161,7 @@ _: {
           # silently downgrade the OIDC redirect_uri and the OPDS feed links to
           # http:// — upstream calls it out as required even when proxy auth
           # isn't in use.
-          BINDERY_TRUSTED_PROXY = "10.88.0.0/16";
+          BINDERY_TRUSTED_PROXY = config.myContainerNetwork.default.subnet;
           BINDERY_COOKIE_SECURE = "always";
           BINDERY_OIDC_REDIRECT_BASE_URL = "https://${binderyHost}";
           # authentik.<serverDomain> resolves to a LAN address here, and

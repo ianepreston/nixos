@@ -24,11 +24,11 @@ _: {
         package = pkgs.mariadb_114;
 
         settings.mysqld = {
-          # Listen on all interfaces so containers on the podman bridge
-          # (10.88.0.0/16) can reach 3306 via host.containers.internal.
-          # The host firewall blocks 3306 on the external NIC; podman0
-          # is in trustedInterfaces (see oci-containers.nix), so this
-          # surface is only loopback + the bridge in practice.
+          # Listen on all interfaces so containers on the default podman
+          # bridge can reach 3306 via `myContainerNetwork.default.hostAlias`.
+          # The host firewall blocks 3306 on the external NIC; the bridge
+          # interface is in trustedInterfaces (see oci-containers.nix), so
+          # this surface is only loopback + the bridge in practice.
           bind-address = "0.0.0.0";
         };
       };

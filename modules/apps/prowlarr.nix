@@ -61,7 +61,7 @@ _: {
       # containers on the podman bridge can reach it too.
       myServiceEndpoints.prowlarr = {
         url = "http://127.0.0.1:${toString port}";
-        containerUrl = "http://host.containers.internal:${toString port}";
+        containerUrl = "http://${config.myContainerNetwork.default.hostAlias}:${toString port}";
         unit = "prowlarr.service";
       };
 

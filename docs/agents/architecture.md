@@ -33,7 +33,8 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
 4. **Cross-module consumers use a published contract, not a private read.** A
    producer publishes only what a consumer needs — `myServiceEndpoints` for a
    URL + readiness unit (plus `containerUrl`, never loopback, when containers
-   on the podman bridge can reach it),
+   on the podman bridge can reach it), `myContainerNetwork.default` for the
+   default podman bridge's subnet, interface and host alias,
    `myObservability.nodeExporterTextfileDirectory` for
    the textfile drop directory. No consumer reads another module's
    `services.*` / container attrset, and no shared literal is copied between
@@ -171,6 +172,22 @@ homepage (`HOMEPAGE_VAR_` prefix) and shelfmark (prowlarr + sabnzbd).
 Decluttarr reuses the readers' `readScript`/`sourceUnit` directly instead,
 because it must block on a missing key and re-read keys on every container
 start, which the tolerant once-per-boot consumer oneshot does not do.
+
+`myContainerNetwork.default = { subnet; interface; hostAlias; }` is the
+read-only contract for the default podman bridge, declared beside the Podman
+renderer in `modules/system/oci-containers.nix`. Proxy-trust lists and database
+access rules read `subnet`, firewall trust reads `interface`, and a container's
+URL or connection string to a host service uses `hostAlias` (or the producer's
+`myServiceEndpoints.<name>.containerUrl` when one is published). The values are
+the defaults the pinned nixpkgs Podman module renders, not a pin this flake
+sets: Podman's network settings stay `dns_enabled` only, and an assertion fails
+evaluation if `defaultNetwork.settings` overrides the subnet or interface
+without the contract changing too. Pinning, renaming or recreating the network
+is a separate behaviour change, not something publishing the contract
+authorizes. The bridge is host-local, so a consumer on another host never uses
+it; that needs a cross-host contract (checklist item 2).
+`checks.container-network-contract-<case>` holds the consumer and override
+fixtures.
 
 `flake.lib.inferenceFleet` is the fleet-level contract for cross-host
 inference facts (checklist item 2): each publishing host's

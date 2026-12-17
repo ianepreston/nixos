@@ -40,7 +40,7 @@ _: {
       inherit (config.services.sabnzbd.settings.misc) port;
       # podman's name for the host on its bridge; whitelisted below and
       # published as the container-side endpoint.
-      containerHost = "host.containers.internal";
+      containerHost = config.myContainerNetwork.default.hostAlias;
       sabnzbdHost = "sabnzbd.${hostSpec.serverDomain}";
       sabnzbdUser = hostSpec.serverUser;
       inherit (hostSpec) serverUid serverGid;

@@ -19,9 +19,9 @@
 # instance on 6379, and sidekiq is heavy enough on redis that a
 # shared logical DB is worse isolation than just running a second
 # server. Binds 0.0.0.0 so the container can reach it via
-# host.containers.internal -> 10.88.0.1; same pattern as
+# `myContainerNetwork.default.hostAlias`; same pattern as
 # mariadb/postgres in this repo. Host firewall blocks 6380 on
-# external NICs and podman0 is in trustedInterfaces (see
+# external NICs and the bridge interface is in trustedInterfaces (see
 # oci-containers.nix), so the practical surface is loopback + the
 # bridge.
 #
@@ -156,12 +156,12 @@ _: {
         ];
         environment = {
           DATABASE_ADAPTER = "postgresql";
-          DATABASE_HOST = "host.containers.internal";
+          DATABASE_HOST = config.myContainerNetwork.default.hostAlias;
           DATABASE_PORT = "5432";
           DATABASE_USER = "manyfold";
           DATABASE_NAME = "manyfold";
 
-          REDIS_URL = "redis://host.containers.internal:${toString redisPort}/0";
+          REDIS_URL = "redis://${config.myContainerNetwork.default.hostAlias}:${toString redisPort}/0";
 
           MULTIUSER = "enabled";
           HTTPS_ONLY = "enabled";

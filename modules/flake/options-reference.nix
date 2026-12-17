@@ -94,10 +94,11 @@ let
     {
       title = "Container plumbing";
       roots = [
+        "myContainerNetwork"
         "myContainerApp"
         "myPodmanPrune"
       ];
-      intro = "Per-app Podman state directories, port binding and runtime identity (`modules/system/oci-containers.nix`).";
+      intro = "The default Podman network contract and per-app Podman state directories, port binding and runtime identity (`modules/system/oci-containers.nix`).";
     }
     {
       title = "Service endpoints";

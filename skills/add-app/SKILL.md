@@ -65,6 +65,13 @@ over the module as well. Checklist:
 
 - [ ] Service / container, with any sops env via
       `sops.templates."<app>.env"` — `restartUnits` on the template only
+- [ ] Container networking through published contracts: host services at
+      `myContainerNetwork.default.hostAlias` or a producer's
+      `myServiceEndpoints.<name>.containerUrl`, proxy trust or DB access from
+      `myContainerNetwork.default.subnet`. Never restate a CIDR, interface,
+      host alias or service port; the contract publishes Podman's default
+      network and doesn't authorize pinning or recreating it
+      ([architecture.md](../../docs/agents/architecture.md#cross-cutting-option-surfaces))
 - [ ] `myCaddy.apps.<app>` route
 - [ ] `myPostgresApp.<app>` (or peer-auth `createLocally` when the role name
       is free), with every DB consumer in `consumerService`
