@@ -17,9 +17,10 @@
 # hashed; sops just supplies the cleartext.
 #
 # Network exposure: bind to 0.0.0.0:1883 with no firewall openings.
-# The host firewall blocks the port on every external NIC; podman0 is
-# in trustedInterfaces (see oci-containers.nix), so containers on the
-# default bridge reach the broker via 10.88.0.1:1883 — same model as
+# The host firewall blocks the port on every external NIC; the bridge
+# interface is in trustedInterfaces (see oci-containers.nix), so
+# containers on the default bridge reach the broker on port 1883 at
+# `myContainerNetwork.default.hostAlias` — same model as
 # postgres/mariadb. Apps on macvlan networks (vlan30) keep their
 # default-bridge NIC so this bridge route still applies. For ad-hoc
 # debugging, ssh into the broker host and use 127.0.0.1:1883. No

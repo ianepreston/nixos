@@ -15,8 +15,9 @@
 # Apps that consume `myPostgresApp` still have to:
 #   1. wire `POSTGRES_PASSWORD` (or whatever env var the upstream image
 #      reads) into their own env file via the secret placeholder, and
-#   2. point their consumer service at host.containers.internal:5432
-#      with the matching role + dbName.
+#   2. point their consumer service at port 5432 on
+#      `myContainerNetwork.default.hostAlias` with the matching role +
+#      dbName.
 #
 # Major version is pinned: upgrades are a manual operation
 # (`nix-shell -p postgresql_<new>` + `upgrade-pg-cluster`) so we never
@@ -58,7 +59,7 @@ _: {
           sops-managed password. The helper provisions the db + role +
           rotation oneshot; the app module is responsible for plumbing
           the password into its own env file and pointing the upstream
-          service at host.containers.internal:5432.
+          service at port 5432 on `myContainerNetwork.default.hostAlias`.
         '';
         type = lib.types.attrsOf (
           lib.types.submodule (
@@ -129,12 +130,12 @@ _: {
             enableTCPIP = true;
 
             # Peer auth for native services on the Unix socket; scram for TCP.
-            # Container apps connect from the default podman bridge (10.88.0.0/16).
+            # Container apps connect from the default podman bridge.
             authentication = lib.mkOverride 10 ''
               local all all                peer
               host  all all 127.0.0.1/32   scram-sha-256
               host  all all ::1/128        scram-sha-256
-              host  all all 10.88.0.0/16   scram-sha-256
+              host  all all ${config.myContainerNetwork.default.subnet}   scram-sha-256
             '';
           };
         }

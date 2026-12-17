@@ -32,7 +32,7 @@ _: {
         else if m != null && lib.hasInfix "@" (lib.head m) then
           "carries userinfo (`user@` before the host); a container URL must not embed credentials"
         else if !(reachableHost url) then
-          "must be an absolute URL whose host a container can reach (normally host.containers.internal); a loopback or wildcard host names the container itself"
+          "must be an absolute URL whose host a container can reach (normally ${config.myContainerNetwork.default.hostAlias}); a loopback or wildcard host names the container itself"
         else
           null;
 
@@ -173,16 +173,16 @@ _: {
                   default = null;
                   description = ''
                     URL a container on the default podman bridge uses to reach
-                    the ${name} service, normally via
-                    `host.containers.internal`. Set only by a producer that
-                    listens on the bridge; null means containers cannot reach
-                    it. Never a loopback or wildcard address: an assertion
+                    the ${name} service, normally with
+                    `myContainerNetwork.default.hostAlias` as its host. Set
+                    only by a producer that listens on the bridge; null means
+                    containers cannot reach it. Never a loopback or wildcard address: an assertion
                     rejects every literal spelling of one, as well as
                     userinfo and any whitespace or control character. That a host name
                     resolves to this host from inside a container is the
                     producer's responsibility.
                   '';
-                  example = "http://host.containers.internal:8080";
+                  example = lib.literalExpression ''"http://''${config.myContainerNetwork.default.hostAlias}:8080"'';
                 };
                 unit = lib.mkOption {
                   type = lib.types.str;

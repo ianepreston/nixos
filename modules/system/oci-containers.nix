@@ -10,6 +10,10 @@
 # fragments. App modules keep only what's genuinely app-specific (image,
 # volumes, extra env). The `my`-prefix marks an option owned by this
 # flake (vs upstream `virtualisation.*`).
+#
+# `myContainerNetwork.default` publishes the default `podman` network's
+# subnet, bridge interface and host alias for consumers (proxy trust,
+# pg_hba, endpoint URLs) so none of them copies the literal.
 _: {
   flake.modules.nixos.oci-containers =
     {
@@ -21,6 +25,7 @@ _: {
     }:
     let
       inherit (hostSpec) serverUid serverGid;
+      net = config.myContainerNetwork.default;
 
       # Shared node_exporter textfile-collector drop dir; see
       # ./observability-options.nix.
@@ -49,137 +54,213 @@ _: {
       );
     in
     {
-      options.myContainerApp = lib.mkOption {
-        type = lib.types.attrsOf (
-          lib.types.submodule (
-            { name, config, ... }:
-            {
-              options = {
-                port = lib.mkOption {
-                  type = lib.types.nullOr lib.types.port;
-                  default = null;
-                  description = ''
-                    Host port to publish on 127.0.0.1. Left null for apps that
-                    don't publish a host port at all (e.g. valheim, which uses
-                    `--network=host` and opens UDP game ports on the firewall
-                    directly) — no `ports` entry is emitted in that case.
-                  '';
-                };
-                containerPort = lib.mkOption {
-                  type = lib.types.nullOr lib.types.port;
-                  default = config.port;
-                  defaultText = lib.literalExpression "config.port";
-                  description = "Port the app listens on inside the container. Defaults to `port`.";
-                };
-                stateDirs = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [ "/var/lib/containers/${name}" ];
-                  defaultText = lib.literalExpression ''[ "/var/lib/containers/''${name}" ]'';
-                  description = ''
-                    Host directories to create (0750, owned by stateDirOwner:stateDirGroup)
-                    for this container's persistent state. Multi-subdir apps list every
-                    subdir they bind-mount.
-                  '';
-                };
-                stateDirOwner = lib.mkOption {
-                  type = lib.types.str;
-                  default = toString serverUid;
-                  defaultText = lib.literalExpression "toString serverUid";
-                  description = "Owner for the stateDirs tmpfiles rules. Defaults to the server user's uid.";
-                };
-                stateDirGroup = lib.mkOption {
-                  type = lib.types.str;
-                  default = toString serverGid;
-                  defaultText = lib.literalExpression "toString serverGid";
-                  description = "Group for the stateDirs tmpfiles rules. Defaults to the servers gid.";
-                };
-                tzEnv = lib.mkOption {
-                  type = lib.types.bool;
-                  default = true;
-                  description = "Emit `TZ = config.time.timeZone` in the container environment.";
-                };
-                manageUser = lib.mkOption {
-                  type = lib.types.bool;
-                  default = true;
-                  description = ''
-                    Whether this module sets the container's runtime user identity.
-                    Set false for images that take their uid/gid via app-specific env
-                    vars the module doesn't model (e.g. grimmory's USER_ID/GROUP_ID) —
-                    the app module then sets those itself.
-                  '';
-                };
-                linuxServer = lib.mkOption {
-                  type = lib.types.bool;
-                  default = false;
-                  description = ''
-                    Emit PUID/PGID env (server uid/gid) instead of a container
-                    `user =` override, for images that start as root and drop
-                    privileges themselves (linuxserver.io-style entrypoints).
-                    Only meaningful when `manageUser` is true.
-                  '';
-                };
-                capabilities = lib.mkOption {
-                  type = lib.types.nullOr (lib.types.listOf (lib.types.strMatching "[A-Z_]+"));
-                  default = null;
-                  example = [
-                    "CHOWN"
-                    "KILL"
-                  ];
-                  description = ''
-                    Capability names without `CAP_`. When set, the container
-                    runs with `--cap-drop=ALL` plus one `--cap-add` for each
-                    entry; null keeps podman's default set. An image whose
-                    root init signals an app running as another uid (e.g.
-                    tini forwarding SIGTERM after su-exec) needs `KILL`, or
-                    `podman stop` cannot reach the app.
-                  '';
-                };
-                cleanStopExitStatus = lib.mkOption {
-                  type = lib.types.listOf lib.types.ints.u8;
-                  default = [ ];
-                  example = [ 143 ];
-                  description = ''
-                    Exit statuses, besides 0, that the container's unit
-                    treats as a clean stop (`SuccessExitStatus`). Set 143
-                    when the app exits by re-raising the SIGTERM it was
-                    stopped with; otherwise a clean `systemctl stop` leaves
-                    the unit failed, which aborts a recovery restore.
-                  '';
-                };
-              };
-            }
-          )
-        );
-        default = { };
-        description = ''
-          Containerized apps' shared plumbing: per-app state dirs, the
-          127.0.0.1 host-port bind, runtime user identity, and TZ. Mirrors
-          `myCaddy.apps` — one declaration per app, emitted into
-          `systemd.tmpfiles.rules` and `virtualisation.oci-containers.containers`.
-        '';
-      };
+      options = {
+        # Values the pinned nixpkgs Podman module writes into
+        # /etc/containers/networks/podman.json (its `networkConfig` defaults,
+        # rendered because `defaultNetwork.settings` is non-empty) and the alias
+        # podman adds to each container's /etc/hosts. Publishing them pins
+        # nothing: the module only sets `dns_enabled`, and the assertion in the
+        # network block keeps an override of the subnet or interface from
+        # silently diverging from this contract.
+        myContainerNetwork.default = {
+          subnet = lib.mkOption {
+            type = lib.types.str;
+            readOnly = true;
+            default = "10.88.0.0/16";
+            defaultText = lib.literalMD "the default `podman` network's subnet as rendered by the pinned nixpkgs Podman module";
+            description = ''
+              CIDR containers on the default `podman` bridge send from, as
+              seen by host services. Use it for proxy-trust lists and
+              database access rules instead of copying the range. This is
+              the expected default the module renders, not a pin: changing
+              the runtime subnet (and recreating the network) is a separate,
+              deliberate change.
+            '';
+          };
+          interface = lib.mkOption {
+            type = lib.types.str;
+            readOnly = true;
+            default = "podman0";
+            description = ''
+              Host-side bridge interface of the default `podman` network,
+              for firewall trust on the host.
+            '';
+          };
+          hostAlias = lib.mkOption {
+            type = lib.types.str;
+            readOnly = true;
+            default = "host.containers.internal";
+            description = ''
+              Name podman writes into every container's `/etc/hosts` for the
+              host's address on the bridge. Use it as the host part of a URL
+              or connection string a container uses to reach a host service.
+            '';
+          };
+        };
 
-      options.myPodmanPrune.keepImages = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-        example = [ "ghcr.io/ianepreston/spierscraper:2026.07.17.1" ];
-        description = ''
-          Extra image references the prune must never remove, for images
-          run outside `virtualisation.oci-containers` — a timer-driven
-          `podman run --rm` oneshot has no container object between runs,
-          so it is invisible to any liveness-based prune, and a
-          nix-built image carries a SOURCE_DATE_EPOCH=0 manifest
-          timestamp, so the age window matches it too. The
-          oci-containers list is collected automatically; this is only
-          for out-of-band callers. Declare it next to the `podman run`
-          that uses the image so the ref and its renovate annotation stay
-          in one place.
-        '';
+        myContainerApp = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule (
+              { name, config, ... }:
+              {
+                options = {
+                  port = lib.mkOption {
+                    type = lib.types.nullOr lib.types.port;
+                    default = null;
+                    description = ''
+                      Host port to publish on 127.0.0.1. Left null for apps that
+                      don't publish a host port at all (e.g. valheim, which uses
+                      `--network=host` and opens UDP game ports on the firewall
+                      directly) — no `ports` entry is emitted in that case.
+                    '';
+                  };
+                  containerPort = lib.mkOption {
+                    type = lib.types.nullOr lib.types.port;
+                    default = config.port;
+                    defaultText = lib.literalExpression "config.port";
+                    description = "Port the app listens on inside the container. Defaults to `port`.";
+                  };
+                  stateDirs = lib.mkOption {
+                    type = lib.types.listOf lib.types.str;
+                    default = [ "/var/lib/containers/${name}" ];
+                    defaultText = lib.literalExpression ''[ "/var/lib/containers/''${name}" ]'';
+                    description = ''
+                      Host directories to create (0750, owned by stateDirOwner:stateDirGroup)
+                      for this container's persistent state. Multi-subdir apps list every
+                      subdir they bind-mount.
+                    '';
+                  };
+                  stateDirOwner = lib.mkOption {
+                    type = lib.types.str;
+                    default = toString serverUid;
+                    defaultText = lib.literalExpression "toString serverUid";
+                    description = "Owner for the stateDirs tmpfiles rules. Defaults to the server user's uid.";
+                  };
+                  stateDirGroup = lib.mkOption {
+                    type = lib.types.str;
+                    default = toString serverGid;
+                    defaultText = lib.literalExpression "toString serverGid";
+                    description = "Group for the stateDirs tmpfiles rules. Defaults to the servers gid.";
+                  };
+                  tzEnv = lib.mkOption {
+                    type = lib.types.bool;
+                    default = true;
+                    description = "Emit `TZ = config.time.timeZone` in the container environment.";
+                  };
+                  manageUser = lib.mkOption {
+                    type = lib.types.bool;
+                    default = true;
+                    description = ''
+                      Whether this module sets the container's runtime user identity.
+                      Set false for images that take their uid/gid via app-specific env
+                      vars the module doesn't model (e.g. grimmory's USER_ID/GROUP_ID) —
+                      the app module then sets those itself.
+                    '';
+                  };
+                  linuxServer = lib.mkOption {
+                    type = lib.types.bool;
+                    default = false;
+                    description = ''
+                      Emit PUID/PGID env (server uid/gid) instead of a container
+                      `user =` override, for images that start as root and drop
+                      privileges themselves (linuxserver.io-style entrypoints).
+                      Only meaningful when `manageUser` is true.
+                    '';
+                  };
+                  capabilities = lib.mkOption {
+                    type = lib.types.nullOr (lib.types.listOf (lib.types.strMatching "[A-Z_]+"));
+                    default = null;
+                    example = [
+                      "CHOWN"
+                      "KILL"
+                    ];
+                    description = ''
+                      Capability names without `CAP_`. When set, the container
+                      runs with `--cap-drop=ALL` plus one `--cap-add` for each
+                      entry; null keeps podman's default set. An image whose
+                      root init signals an app running as another uid (e.g.
+                      tini forwarding SIGTERM after su-exec) needs `KILL`, or
+                      `podman stop` cannot reach the app.
+                    '';
+                  };
+                  cleanStopExitStatus = lib.mkOption {
+                    type = lib.types.listOf lib.types.ints.u8;
+                    default = [ ];
+                    example = [ 143 ];
+                    description = ''
+                      Exit statuses, besides 0, that the container's unit
+                      treats as a clean stop (`SuccessExitStatus`). Set 143
+                      when the app exits by re-raising the SIGTERM it was
+                      stopped with; otherwise a clean `systemctl stop` leaves
+                      the unit failed, which aborts a recovery restore.
+                    '';
+                  };
+                };
+              }
+            )
+          );
+          default = { };
+          description = ''
+            Containerized apps' shared plumbing: per-app state dirs, the
+            127.0.0.1 host-port bind, runtime user identity, and TZ. Mirrors
+            `myCaddy.apps` — one declaration per app, emitted into
+            `systemd.tmpfiles.rules` and `virtualisation.oci-containers.containers`.
+          '';
+        };
+
+        myPodmanPrune.keepImages = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          example = [ "ghcr.io/ianepreston/spierscraper:2026.07.17.1" ];
+          description = ''
+            Extra image references the prune must never remove, for images
+            run outside `virtualisation.oci-containers` — a timer-driven
+            `podman run --rm` oneshot has no container object between runs,
+            so it is invisible to any liveness-based prune, and a
+            nix-built image carries a SOURCE_DATE_EPOCH=0 manifest
+            timestamp, so the age window matches it too. The
+            oci-containers list is collected automatically; this is only
+            for out-of-band callers. Declare it next to the `podman run`
+            that uses the image so the ref and its renovate annotation stay
+            in one place.
+          '';
+        };
       };
 
       config = lib.mkMerge [
+        # The default network: its renderer (nixpkgs' Podman module) and the
+        # host wiring that reads `myContainerNetwork.default`.
         {
-          # Guard the port-bind emitter above: it builds
+          assertions = [
+            {
+              assertion =
+                let
+                  inherit (config.virtualisation.podman.defaultNetwork) settings;
+                in
+                !(settings ? subnets || settings ? network_interface);
+              message = "myContainerNetwork.default: virtualisation.podman.defaultNetwork.settings must not set `subnets` or `network_interface`; this contract publishes the defaults the Podman module renders, so a different network needs the contract changed with it.";
+            }
+          ];
+
+          virtualisation = {
+            podman = {
+              enable = true;
+              dockerCompat = true;
+              defaultNetwork.settings.dns_enabled = true;
+            };
+            oci-containers.backend = "podman";
+          };
+
+          # Trust the bridge so the firewall doesn't drop packets containers
+          # send to host services through `hostAlias`.
+          networking.firewall.trustedInterfaces = [ net.interface ];
+          # Podman isn't allowed to forward packets from the bridge to the actual NIC by default
+          boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
+          boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
+        }
+
+        {
+          # Guard the `myContainerApp` port-bind emitter: it builds
           # "127.0.0.1:${port}:${containerPort}" whenever `port` is set, so a
           # null `containerPort` would emit a malformed bind ending in a bare
           # colon.
@@ -189,13 +270,6 @@ _: {
           }) config.myContainerApp;
 
           virtualisation = {
-            podman = {
-              enable = true;
-              dockerCompat = true;
-              defaultNetwork.settings.dns_enabled = true;
-            };
-            oci-containers.backend = "podman";
-
             # Per-app container fragments contributed via `myContainerApp.<name>`.
             # Each entry merges with the app module's own container definition
             # (image, volumes, extra env), which stays in the app module.
@@ -223,14 +297,6 @@ _: {
               ]
             ) config.myContainerApp;
           };
-
-          # Containers on the default podman bridge reach host services
-          # (postgres, etc.) via host.containers.internal -> 10.88.0.1.
-          # Trust the bridge so the firewall doesn't drop those packets.
-          networking.firewall.trustedInterfaces = [ "podman0" ];
-          # Podman isn't allowed to forward packets from podman0 to the actual NIC by default
-          boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
-          boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
 
           # Restic paths per container app, from the same `stateDirs`
           # declaration that drives the tmpfiles rules below — the container

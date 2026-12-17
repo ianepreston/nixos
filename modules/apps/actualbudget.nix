@@ -53,7 +53,7 @@ _: {
           ACTUAL_OPENID_AUTH_METHOD = "openid";
           ACTUAL_OPENID_DISCOVERY_URL = "https://${authentikHost}/application/o/actualbudget/.well-known/openid-configuration";
           ACTUAL_OPENID_SERVER_HOSTNAME = "https://${actualHost}";
-          ACTUAL_TRUSTED_PROXIES = "10.88.0.0/16,127.0.0.1/32";
+          ACTUAL_TRUSTED_PROXIES = "${config.myContainerNetwork.default.subnet},127.0.0.1/32";
         };
         environmentFiles = [ config.sops.templates."actualbudget.env".path ];
       };

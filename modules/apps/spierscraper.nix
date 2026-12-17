@@ -93,7 +93,7 @@ _: {
             ExecStart = pkgs.writeShellScript "spierscraper-run" ''
               exec ${pkgs.podman}/bin/podman run --rm \
                 --env DISCORD_WEBHOOK_URL \
-                --env FLARESOLVERR_URL=http://host.containers.internal:8191/v1 \
+                --env FLARESOLVERR_URL=http://${config.myContainerNetwork.default.hostAlias}:8191/v1 \
                 -v ${configFile}:/config/config.yaml:ro \
                 -v /var/lib/containers/spierscraper/cache:/data/cache \
                 ${image} \

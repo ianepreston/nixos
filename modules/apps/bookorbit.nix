@@ -77,7 +77,7 @@ _: {
           content = ''
             DATABASE_URL=postgres://bookorbit:${
               config.sops.placeholder."bookorbit/db_password"
-            }@host.containers.internal:5432/bookorbit
+            }@${config.myContainerNetwork.default.hostAlias}:5432/bookorbit
             JWT_SECRET=${config.sops.placeholder."bookorbit/jwt_secret"}
             SETUP_BOOTSTRAP_TOKEN=${config.sops.placeholder."bookorbit/setup_bootstrap_token"}
           '';

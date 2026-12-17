@@ -22,7 +22,7 @@ it is in [server app conventions](../server-apps.md) and the
 
 ## Contents
 
-- [Container plumbing](#container-plumbing): `myContainerApp`, `myPodmanPrune`
+- [Container plumbing](#container-plumbing): `myContainerNetwork`, `myContainerApp`, `myPodmanPrune`
 - [Service endpoints](#service-endpoints): `myServiceEndpoints`
 - [State, backup and recovery](#state-backup-and-recovery): `myAppState`, `myAppStateAudit`, `mySqliteQuiesce`, `myRecovery`
 - [Credentials and databases](#credentials-and-databases): `myRuntimeCredentials`, `myPostgresApp`
@@ -38,7 +38,7 @@ it is in [server app conventions](../server-apps.md) and the
 
 ## Container plumbing
 
-Per-app Podman state directories, port binding and runtime identity (`modules/system/oci-containers.nix`).
+The default Podman network contract and per-app Podman state directories, port binding and runtime identity (`modules/system/oci-containers.nix`).
 
 ### `myContainerApp`
 
@@ -166,6 +166,41 @@ Emit `TZ = config.time.timeZone` in the container environment.
 - **Default:** `true`
 - **Declared in:** [`modules/system/oci-containers.nix`](../../modules/system/oci-containers.nix)
 
+### `myContainerNetwork.default.hostAlias`
+
+Name podman writes into every container's `/etc/hosts` for the
+host's address on the bridge. Use it as the host part of a URL
+or connection string a container uses to reach a host service.
+
+- **Type:** `string`
+- **Default:** `"host.containers.internal"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/oci-containers.nix`](../../modules/system/oci-containers.nix)
+
+### `myContainerNetwork.default.interface`
+
+Host-side bridge interface of the default `podman` network,
+for firewall trust on the host.
+
+- **Type:** `string`
+- **Default:** `"podman0"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/oci-containers.nix`](../../modules/system/oci-containers.nix)
+
+### `myContainerNetwork.default.subnet`
+
+CIDR containers on the default `podman` bridge send from, as
+seen by host services. Use it for proxy-trust lists and
+database access rules instead of copying the range. This is
+the expected default the module renders, not a pin: changing
+the runtime subnet (and recreating the network) is a separate,
+deliberate change.
+
+- **Type:** `string`
+- **Default:** the default `podman` network's subnet as rendered by the pinned nixpkgs Podman module
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/oci-containers.nix`](../../modules/system/oci-containers.nix)
+
 ### `myPodmanPrune.keepImages`
 
 Extra image references the prune must never remove, for images
@@ -207,10 +242,10 @@ instead of reading the producer's implementation configuration.
 ### `myServiceEndpoints.<name>.containerUrl`
 
 URL a container on the default podman bridge uses to reach
-the ‹name› service, normally via
-`host.containers.internal`. Set only by a producer that
-listens on the bridge; null means containers cannot reach
-it. Never a loopback or wildcard address: an assertion
+the ‹name› service, normally with
+`myContainerNetwork.default.hostAlias` as its host. Set
+only by a producer that listens on the bridge; null means
+containers cannot reach it. Never a loopback or wildcard address: an assertion
 rejects every literal spelling of one, as well as
 userinfo and any whitespace or control character. That a host name
 resolves to this host from inside a container is the
@@ -218,7 +253,7 @@ producer's responsibility.
 
 - **Type:** `null or string`
 - **Default:** `null`
-- **Example:** `"http://host.containers.internal:8080"`
+- **Example:** `"http://${config.myContainerNetwork.default.hostAlias}:8080"`
 - **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
 
 ### `myServiceEndpoints.<name>.unit`
@@ -551,7 +586,7 @@ Apps that consume the shared native postgres instance with a
 sops-managed password. The helper provisions the db + role +
 rotation oneshot; the app module is responsible for plumbing
 the password into its own env file and pointing the upstream
-service at host.containers.internal:5432.
+service at port 5432 on `myContainerNetwork.default.hostAlias`.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
