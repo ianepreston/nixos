@@ -1616,6 +1616,16 @@ TCP port the server listens on.
 - **Default:** `8080`
 - **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
 
+### `myInference.adapters.*.cudaCapabilities`
+
+CUDA compute capabilities the adapter compiles for on this host;
+empty when the adapter does not use CUDA. Fleet consumers use
+these to compile tools for every inference GPU.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
 ### `myInference.adapters.*.engine`
 
 The engine serving this host's API, for the operator tasks that differ per engine (how weights are fetched, listed and pruned).
@@ -1724,13 +1734,23 @@ Each non-empty pi `thinkingLevelMap`, keyed by the model's routing name and ever
 
 ### `myInference.published`
 
-What this host's inference adapter publishes: its engine, evaluation
-export and operator endpoint. Read this, never an engine's own
-options.
+What this host's inference adapter publishes: its engine, CUDA
+capabilities, evaluation export and operator endpoint. Read this,
+never an engine's own options.
 
 - **Type:** `null or (submodule)`
 - **Default:** the enabled adapter's contract; `null` when none is enabled
 - **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.cudaCapabilities`
+
+CUDA compute capabilities the adapter compiles for on this host;
+empty when the adapter does not use CUDA. Fleet consumers use
+these to compile tools for every inference GPU.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
 - **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
 
 ### `myInference.published.engine`

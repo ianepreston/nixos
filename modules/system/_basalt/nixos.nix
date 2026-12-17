@@ -259,6 +259,7 @@ in
   config = lib.mkIf cfg.enable {
     myInference.adapters = lib.singleton {
       engine = "basalt";
+      cudaCapabilities = [ cfg.cudaCapability ];
       evalTargets = evaluationExport;
       operator = {
         platform = "linux";
