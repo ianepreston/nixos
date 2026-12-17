@@ -11,7 +11,7 @@
 #     stub `nix-secrets` input, so no private value can reach a default and
 #     generation needs no access to the private secrets flake;
 #   - home-manager: a stub user with only the `vibes` module (which imports
-#     `pi`), for `myPi` and `myVibes`.
+#     `pi` and `opencode`), for `myPi`, `myOpenCode` and `myVibes`.
 # Only declarations, descriptions and declared defaults are read. Nothing is
 # built for a host, no secret is decrypted and no host is contacted: an
 # options walk forces no service
@@ -65,7 +65,8 @@ let
       inputs = fixtureInputs;
     };
   };
-  # Stub home-manager user: `vibes` imports `pi`, so one module covers both.
+  # Stub home-manager user: `vibes` imports `pi` and `opencode`, so one module
+  # covers all three.
   # No `osConfig`, so vibes takes its no-sops path and never reads nix-secrets.
   homeFixture = inputs.home-manager.lib.homeManagerConfiguration {
     pkgs = inputs.nixpkgs.legacyPackages.x86_64-linux;
@@ -180,9 +181,10 @@ let
       title = "Coding agents (home-manager)";
       roots = [
         "myPi"
+        "myOpenCode"
         "myVibes"
       ];
-      intro = "Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with only the `vibes` module (`modules/programs/pi.nix`, `modules/programs/vibes.nix`).";
+      intro = "Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with only the `vibes` module (`modules/programs/pi.nix`, `modules/programs/opencode.nix`, `modules/programs/vibes.nix`).";
     }
   ];
 

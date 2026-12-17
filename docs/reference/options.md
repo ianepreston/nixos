@@ -34,7 +34,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
-- [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myVibes`
+- [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myOpenCode`, `myVibes`
 
 ## Container plumbing
 
@@ -2960,7 +2960,49 @@ unset that too.
 
 ## Coding agents (home-manager)
 
-Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with only the `vibes` module (`modules/programs/pi.nix`, `modules/programs/vibes.nix`).
+Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with only the `vibes` module (`modules/programs/pi.nix`, `modules/programs/opencode.nix`, `modules/programs/vibes.nix`).
+
+### `myOpenCode.enable`
+
+Whether to enable the OpenCode coding agent.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Example:** `true`
+- **Declared in:** [`modules/programs/opencode.nix`](../../modules/programs/opencode.nix)
+
+### `myOpenCode.package`
+
+OpenCode package, shared by Linux and Darwin configurations.
+
+- **Type:** `package`
+- **Default:** _computed from other options; see the declaration_
+- **Declared in:** [`modules/programs/opencode.nix`](../../modules/programs/opencode.nix)
+
+### `myOpenCode.providers`
+
+Additive provider declarations rendered under `provider` in opencode.json, in OpenCode's own schema. Credentials are runtime references (`{file:...}` or `{env:...}`), never values. Work-only providers belong in the private work module.
+
+- **Type:** `attribute set of (JSON value)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/programs/opencode.nix`](../../modules/programs/opencode.nix)
+
+### `myOpenCode.settings`
+
+Other global opencode.json settings, merged across modules. Providers go in `myOpenCode.providers`.
+
+- **Type:** `JSON value`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    websearch = {
+      provider = "exa";
+    };
+  }
+  ```
+- **Declared in:** [`modules/programs/opencode.nix`](../../modules/programs/opencode.nix)
 
 ### `myPi.enable`
 

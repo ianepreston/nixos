@@ -1,5 +1,6 @@
 # Terminal coding agents: Claude Code, pi and OpenCode, from nixpkgs-unstable.
-# The shared pi aspect owns pi's package/config; Lima owns the VM boundary.
+# The shared pi and opencode aspects own those agents' packages and config;
+# Lima owns the VM boundary.
 # Guest demos do not inherit this host-only agent or local-model configuration.
 #
 # Claude's Linux wrapper prefixes LD_LIBRARY_PATH with unstable alsa-lib.
@@ -24,10 +25,8 @@
 # Gate the entire sops-dependent module through imports using specialArgs.
 # mkIf still validates undeclared sops options, while testing the options tree
 # for sops would make the module shape depend on its own fixpoint.
-# pi's writable settings and read-only models/MCP config: see pi.nix.
-# OpenCode stores providers with other settings in opencode.json: declare global
-# plugins here because opencode plugin --global cannot rewrite a store symlink.
-# Project config layers on top; credentials remain in writable auth.json.
+# pi's writable settings and read-only models/MCP config: see pi.nix; the
+# read-only opencode.json and what stays writable: see opencode.nix.
 # NixOS homes with local providers default OpenCode to terra/code because
 # Omnigent has no pre-session OpenCode model picker; revisit when
 # https://github.com/omnigent-ai/omnigent/issues/9392 is resolved. pi pins no
@@ -251,50 +250,35 @@ _: {
         ) provider.models;
       };
 
-      # `{file:...}` is opencode's equivalent of pi's `!cat`, resolved when
-      # the config is read, and keeps the key out of the store for the same
-      # reason. The providers need that key, so they are only rendered
-      # where sops is; web search needs nothing and is rendered everywhere.
-      # opencode ignores pi's thinking maps; it is untested against
-      # templates that need one.
-      opencodeConfig = (pkgs.formats.json { }).generate "opencode.json" (
-        {
-          "$schema" = "https://opencode.ai/config.json";
-          websearch.provider = "exa";
-          provider = lib.optionalAttrs hasSops (
-            lib.mapAttrs (_host: provider: {
-              npm = "@ai-sdk/openai-compatible";
-              inherit (provider) name;
-              options = {
-                baseURL = provider.baseUrl;
-                apiKey = "{file:${llamaKeyPath}}";
-              };
-              models = lib.mapAttrs (_alias: model: {
-                name = model.label;
-                tool_call = true;
-                reasoning = true;
-                attachment = lib.elem "image" model.modalities;
-                modalities.input = model.modalities;
-                limit = {
-                  context = model.contextTokens;
-                  output = model.maxTokens;
-                };
-                # Stated rather than omitted: opencode reports per-session
-                # spend, and these cost nothing to run.
-                cost = {
-                  input = 0;
-                  output = 0;
-                };
-              }) provider.models;
-            }) localProviders
-          );
-        }
-        // lib.optionalAttrs hasSops {
-          model =
-            opencodeModelIds.terra.code
-              or (throw "vibes: opencode default model terra/code is not in inferenceFleet; select a published provider/model in vibes.nix.");
-        }
-      );
+      # One local provider in opencode's dialect. `{file:...}` is opencode's
+      # equivalent of pi's `!cat`, resolved when the config is read, and
+      # keeps the key out of the store for the same reason. opencode ignores
+      # pi's thinking maps; it is untested against templates that need one.
+      renderOpencodeProvider = provider: {
+        npm = "@ai-sdk/openai-compatible";
+        inherit (provider) name;
+        options = {
+          baseURL = provider.baseUrl;
+          apiKey = "{file:${llamaKeyPath}}";
+        };
+        models = lib.mapAttrs (_alias: model: {
+          name = model.label;
+          tool_call = true;
+          reasoning = true;
+          attachment = lib.elem "image" model.modalities;
+          modalities.input = model.modalities;
+          limit = {
+            context = model.contextTokens;
+            output = model.maxTokens;
+          };
+          # Stated rather than omitted: opencode reports per-session
+          # spend, and these cost nothing to run.
+          cost = {
+            input = 0;
+            output = 0;
+          };
+        }) provider.models;
+      };
 
       # llm.yaml because that is where `myLlamaCpp` and `myBasalt` read the
       # same key from — one token covers both hosts' servers and caddy's
@@ -309,6 +293,10 @@ _: {
         };
 
         myPi.providers = lib.mapAttrs (_host: renderPiProvider) localProviders;
+        myOpenCode.providers = lib.mapAttrs (_host: renderOpencodeProvider) localProviders;
+        myOpenCode.settings.model =
+          opencodeModelIds.terra.code
+            or (throw "vibes: opencode default model terra/code is not in inferenceFleet; select a published provider/model in vibes.nix.");
 
         assertions = [
           {
@@ -319,7 +307,11 @@ _: {
       };
     in
     {
-      imports = [ inputs.self.modules.homeManager.pi ] ++ lib.optional hasSops localInference;
+      imports = [
+        inputs.self.modules.homeManager.pi
+        inputs.self.modules.homeManager.opencode
+      ]
+      ++ lib.optional hasSops localInference;
 
       # Published so another HM module can run the *same* agent CLIs this
       # aspect installs rather than a second copy from a different nixpkgs
@@ -332,7 +324,8 @@ _: {
 
       config = {
         myVibes.agentPackages = {
-          inherit (pkgsUnstable) claude-code opencode;
+          inherit (pkgsUnstable) claude-code;
+          opencode = config.myOpenCode.package;
           pi = config.myPi.package;
         };
 
@@ -351,11 +344,13 @@ _: {
           };
         };
 
-        xdg.configFile."opencode/opencode.json".source = opencodeConfig;
+        # The local providers need the sops key, so localInference adds them
+        # only where sops is; web search needs nothing and is set everywhere.
+        myOpenCode.enable = true;
+        myOpenCode.settings.websearch.provider = "exa";
 
         home.packages = [
           config.myVibes.agentPackages.claude-code
-          config.myVibes.agentPackages.opencode
           pkgsUnstable.worktrunk
         ];
 

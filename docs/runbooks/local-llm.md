@@ -797,7 +797,39 @@ pi --version
 Use plain `pi` for the combined configuration. `ug pi` uses its own agent
 directory and generated provider overlay; it remains a separate launch mode.
 
-`modules/programs/vibes.nix` also carries Claude Code and
+`modules/programs/opencode.nix` owns OpenCode's Nix package (pinned
+`nixpkgs-unstable`) and the single global `~/.config/opencode/opencode.json`
+writer, the same way. Enable it with `myOpenCode.enable = true`; contribute
+providers through `myOpenCode.providers` and other global settings (default
+model, search provider) through `myOpenCode.settings`, both in OpenCode's own
+schema with credentials as `{file:...}`/`{env:...}` references. OpenCode
+substitutes those when it loads the config and has no per-request credential
+command like pi's `!cmd`, so a renewable work token must be refreshed outside
+OpenCode into the referenced file or variable; the `opencode.nix` header says
+what that leaves unverified. With no contributions it installs only the CLI
+and leaves `~/.config/opencode` alone.
+Settings are owned where they are declared:
+
+| setting | owner |
+| --- | --- |
+| package | `myOpenCode.package` in `opencode.nix` (`vibes` publishes it as `myVibes.agentPackages.opencode`) |
+| personal fleet providers, `terra/code` default model, Exa search | `vibes` |
+| work providers and their authentication helpers | the private `nix-secrets` work Home Manager module |
+
+`work` imports `opencode` directly and gets none of the personal settings.
+Once anything contributes, `opencode.json` is a read-only symlink. OpenCode
+loads it and then a user-owned `opencode.jsonc` from the same directory, and
+writes global config changes to the last of the two that exists, so keep an
+`opencode.jsonc` there for settings you change from inside OpenCode. After
+activation, check that no earlier PATH entry (such as a global npm
+`opencode-ai`) shadows Nix's `opencode`:
+
+```sh
+type -a opencode
+opencode --version
+```
+
+`modules/programs/vibes.nix` also carries Claude Code and enables
 [opencode](https://github.com/sst/opencode). Its pi and opencode providers can
 both drive the fleet's GPUs:
 
@@ -883,10 +915,10 @@ itself (`/model` Ctrl+S, `pi install`), so it is left alone. `models.json` and
 `pi mcp add` and the `/mcp` exposure toggles can't save (declare servers
 through `myPi.mcpServers` instead). opencode has no such split:
 providers share `opencode.json` with everything else, so managing providers
-means managing the file, and the cost is that `opencode plugin --global` can't
-rewrite it (declare plugins in the module instead). Project-local
-`opencode.json` still layers on top, and `opencode providers` writes credentials
-to a separate `auth.json`.
+means managing the file, and the cost is that OpenCode can't write global
+changes such as `opencode plugin --global` into it (declare them through
+`myOpenCode.settings` instead). Project-local `opencode.json` still layers on top, and
+`opencode auth login` keeps credentials in OpenCode's own writable state.
 
 penguin is the exception to all of it. It is a standalone home-manager config
 with no sops, so it gets both agents with no local-inference providers rather
@@ -906,7 +938,7 @@ person.
 | client | how it's wired | where |
 | --- | --- | --- |
 | pi | both servers, `direct` exposure, Parallel's `send_feedback` hidden | `myPi.mcpServers` in `modules/programs/vibes.nix` |
-| opencode | built-in `websearch` tool, `exa` provider | `opencode.json` in `modules/programs/vibes.nix` |
+| opencode | built-in `websearch` tool, `exa` provider | `myOpenCode.settings` in `modules/programs/vibes.nix` |
 
 ### The web UI
 
