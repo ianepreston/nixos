@@ -5,6 +5,15 @@ containers — see the [Authentik runbook](../runbooks/authentik-sso.md) for
 rationale and the per-app onboarding pattern. The `myAuthentik.{oidcApps,forwardAuthApps}` surface lives
 in `modules/apps/authentik.nix` beside the IDP.
 
+- **App-native OIDC and homepage links.** Register app-native OIDC through
+  `myAuthentik.oidcApps.<name>` and contribute its `blueprintsDir`. A non-null
+  `homepage` requires a matching `myCaddy.apps.<name>` route: the tile's href
+  is `https://` plus that route's `host`, including host overrides. Set
+  `homepage = null` (the default) to opt out of the tile without requiring a
+  route for it. Keep provider blueprints and issuer/discovery URLs in the
+  app's integration (generated blueprints are tracked in
+  [#1270](https://github.com/ianepreston/nixos/issues/1270)). The
+  `authentik-oidc-homepage` flake check exercises an overridden Caddy host.
 - **`bypassAuthPaths` for key-gated APIs.** When registering
   `myAuthentik.forwardAuthApps.<app>`, declare `bypassAuthPaths` for routes the
   app gates with its own API key (`/api/*`, healthchecks, feeds), with a
