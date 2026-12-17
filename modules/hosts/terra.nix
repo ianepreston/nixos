@@ -98,7 +98,6 @@
             # cache and keeps the rest in pinned RAM, hottest first by the
             # shipped profile. The 11 GiB n-gram table is read from the
             # SSD (`ple-io direct`, the default); `ram` would lock it too.
-            # Match maxContext to the client windows in modules/programs/vibes.nix.
             Qwen4-35B-A3B-NVFP4 = {
               architecture = "qwen4exp";
               hfRepo = "jesdga/Qwen4-35B-A3B-Basalt";

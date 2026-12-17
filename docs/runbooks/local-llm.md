@@ -733,13 +733,19 @@ both drive the fleet's GPUs:
 | pi | `~/.pi/agent/models.json` | `!cat <path>` |
 | opencode | `~/.config/opencode/opencode.json` | `{file:<path>}` |
 
-Both get the same five entries — `text` and `vision` on `amos1`, plus `code`
-alongside those two on `terra` — rendered from one `llamaHosts` attrset in that
-module rather than written twice. It mirrors each host's model set
-(`myLlamaCpp.models` on amos1, `myBasalt.models` on terra) and has to be edited
-in lockstep with it. The two agents disagree about nearly every field name
-(`contextWindow` vs `limit.context`, `input` vs `modalities.input`) but not
-about the facts.
+Both get one provider per host in
+[`flake.lib.inferenceFleet`](../../modules/system/_inference/README.md#the-fleet-view)
+and one model per alias that host publishes (today `text` and `vision` on
+`amos1`, plus `code` on `terra`), generated from the published contract rather
+than written per host. The contract supplies each alias's context window
+(`contextTokens`), input modalities and pi thinking map, and the provider
+label comes from the published engine (`llama.cpp (amos1)`,
+`Basalt (terra)`). Only client policy stays in the module: `modelPolicy`, keyed
+`<host>.<alias>`, holds the picker label and output budget, and evaluation
+fails if an entry names an alias the fleet does not publish. An alias without
+an entry still appears, labelled by its incumbent model. The two agents
+disagree about nearly every field name (`contextWindow` vs `limit.context`,
+`input` vs `modalities.input`) but not about the facts.
 
 Both use the flake's pinned `nixpkgs-unstable` packages, served by
 `cache.nixos.org`. pi's community flake would add transitive inputs and a
@@ -783,6 +789,8 @@ model is burning its window on preamble.
 Both providers point at caddy, including on terra itself, so terra's own
 requests loop out to amos1 and back rather than hitting its loopback port. That
 buys one identical file on every host in exchange for a hop on a wired segment.
+A provider's base URL is its host's route there: `llm` for amos1's own server,
+`llm-<host>` for another host's.
 `terra` 502s whenever that desktop is off; pick an `amos1` model instead.
 
 Two things stay unmanaged on purpose. pi's `settings.json` is written by pi
