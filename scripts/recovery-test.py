@@ -85,6 +85,28 @@ RECORD = """rec() {
 }
 """
 
+# flake.lib.hostInventory.hosts as the nix stub serves it: h is the
+# generic test target, "flake host" proves the name is never re-parsed; desk has no NixOS configuration and odd an unusable
+# username, so neither yields a default TARGET_USER.
+INVENTORY = {
+    name: {
+        "configurationKind": kind,
+        "username": user,
+        "buildAll": False,
+        "sshAudit": False,
+    }
+    for name, kind, user in (
+        ("h", "nixos", "op-h"),
+        ("flake host", "nixos", "op-fh"),
+        ("hpp-1", "nixos", "op-dev"),
+        ("amos1", "nixos", "op-prod"),
+        ("tests-server", "nixos", "op-vm"),
+        ("desk", "darwin", "op-desk"),
+        ("odd", "nixos", "odd user"),
+    )
+}
+INVENTORY_EVAL = ["nix", "eval", "--json", ".#lib.hostInventory.hosts"]
+
 # A pg_dumpall-shaped dump: the target section sits between its \\connect and
 # the next CREATE DATABASE / \\connect.
 DUMP = r"""CREATE ROLE app_db;
@@ -118,7 +140,9 @@ class RecoveryDriverTest(unittest.TestCase):
             CURL_CODES=str(self.codes),
             DUMP=str(self.root / "dump.sql"),
             NIX_MANIFEST=str(self.root / "manifest.json"),
+            NIX_INVENTORY=str(self.root / "inventory.json"),
         )
+        (self.root / "inventory.json").write_text(json.dumps(INVENTORY))
         self.stub("ssh", SSH_STUB)
         self.stub(
             "sudo",
@@ -159,11 +183,12 @@ class RecoveryDriverTest(unittest.TestCase):
         # hostSpec.serverEnvironment for the repo-mount default (#1143):
         # amos1 is prod, hpp-1 and tests-server dev, desk a non-server
         # (null); any other host does not evaluate. Everything else is the
-        # manifest.
+        # manifest, except the host inventory (INVENTORY).
         self.stub(
             "nix",
             'rec nix "$@"\n'
             'case "${*: -1}" in\n'
+            '  .#lib.hostInventory.hosts) cat "$NIX_INVENTORY" ;;\n'
             "  *._module.specialArgs.hostSpec.serverEnvironment)\n"
             "    h=${*: -1}; h=${h#.#nixosConfigurations.}; h=${h%%._module.*}\n"
             '    case "$h" in\n'
@@ -217,7 +242,12 @@ class RecoveryDriverTest(unittest.TestCase):
             text=True,
         )
         self.output = result.stdout + result.stderr
-        self.calls = [shlex.split(line) for line in self.trace.read_text().splitlines()]
+        # The target-user lookup is kept apart so the transcript assertions
+        # stay about restores; all_calls keeps the full order.
+        self.all_calls = [
+            shlex.split(line) for line in self.trace.read_text().splitlines()
+        ]
+        self.calls = [c for c in self.all_calls if c != INVENTORY_EVAL]
         return result.returncode
 
     def commands(self):
@@ -253,7 +283,7 @@ class RecoveryDriverTest(unittest.TestCase):
                     "-p",
                     "22",
                     "-oForwardAgent=yes",
-                    "ipreston@h",
+                    "op-h@h",
                     RESTORE_CMD,
                 ],
                 ["restic", *repo, "--no-lock", "cat", "config"],
@@ -620,7 +650,7 @@ class RecoveryDriverTest(unittest.TestCase):
                 "-p",
                 "22",
                 "-oForwardAgent=yes",
-                "ipreston@h",
+                "op-h@h",
                 RESTORE_CMD,
             ],
         )
@@ -773,6 +803,143 @@ class RecoveryDriverTest(unittest.TestCase):
                 # Nothing reached the target, so nothing was stopped.
                 self.assertEqual(set(self.commands()), {"nix"})
 
+    def test_target_user_default_follows_the_flake_host(self):
+        manifest = {"app": self.entry()}
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+        mf = f"MANIFEST_FILE={self.root / 'manifest.json'}"
+        cases = [
+            # (Task variables, ssh port, ssh destination)
+            (["HOST=h"], "22", "op-h@h"),
+            (["HOST=hpp-1", "DEST=10.0.0.9"], "22", "op-dev@10.0.0.9"),
+            (["HOST=10.0.0.9", "MANIFEST_HOST=hpp-1"], "22", "op-dev@10.0.0.9"),
+            (
+                ["HOST=tests-server", "DEST=127.0.0.1", "SSH_PORT=22322"],
+                "22322",
+                "op-vm@127.0.0.1",
+            ),
+            (["HOST=amos1", "SOURCE_HOST=hpp-1"], "22", "op-prod@amos1"),
+        ]
+        for variables, port, target in cases:
+            with self.subTest(variables=variables):
+                self.assertEqual(
+                    self.task("recovery:app", "APP=app", mf, *variables),
+                    0,
+                    self.output,
+                )
+                self.assertEqual(
+                    self.calls[[c[0] for c in self.calls].index("ssh")][:-1],
+                    ["ssh", *SSH_OPTS, "-p", port, "-oForwardAgent=yes", target],
+                )
+                # One lookup, before the first connection.
+                self.assertEqual(self.all_calls.count(INVENTORY_EVAL), 1)
+                self.assertLess(
+                    self.all_calls.index(INVENTORY_EVAL),
+                    [c[0] for c in self.all_calls].index("ssh"),
+                )
+
+        # An explicit TARGET_USER wins and needs no lookup, for any HOST.
+        for host in ("hpp-1", "nosuch", "10.0.0.9"):
+            with self.subTest(host=host):
+                self.assertEqual(
+                    self.task(
+                        "recovery:app",
+                        "APP=app",
+                        mf,
+                        f"HOST={host}",
+                        "TARGET_USER=root",
+                    ),
+                    0,
+                    self.output,
+                )
+                self.assertIn(f"root@{host}", self.calls[0])
+                self.assertNotIn(INVENTORY_EVAL, self.all_calls)
+
+        # recovery:all and the hidden templates derive it the same way.
+        self.assertEqual(
+            self.run_driver(manifest, "all", "--host", "amos1"), 0, self.output
+        )
+        self.assertIn("op-prod@amos1", self.calls[0])
+        # Every hidden template takes the logical host from MANIFEST_HOST when
+        # HOST is an IP, for the user and for the repo mount alike.
+        templates = {
+            "_restore-volume": ["APP=v", "UNITS=v.service", "PATHS=/v"],
+            "_restore-pg": ["APP=p", "UNITS=p.service", "DB=app_db"],
+            "_restore-sqlite": [
+                "APP=s",
+                "UNITS=s.service",
+                "PATHS=/s",
+                "SWAPS=/st/x:/lv/x:@env@",
+            ],
+            "_health": ["APP=x", "URL=http://u/"],
+        }
+        for template, variables in templates.items():
+            with self.subTest(template=template):
+                self.assertEqual(
+                    self.task(
+                        f"recovery:{template}",
+                        "HOST=10.0.0.9",
+                        "MANIFEST_HOST=hpp-1",
+                        "SOURCE_HOST=amos1",
+                        *variables,
+                    ),
+                    0,
+                    self.output,
+                )
+                ssh = next(c for c in self.calls if c[0] == "ssh")
+                self.assertIn("op-dev@10.0.0.9", ssh)
+                # _health takes no SOURCE_HOST and reads no repository.
+                if template != "_health":
+                    self.assertEqual(self.env_evals(), ["amos1", "hpp-1"])
+                    self.assertEqual(
+                        self.restore_call()[2], "/mnt/prod-backups/restic/amos1"
+                    )
+        self.assertEqual(
+            self.task("recovery:_health", "HOST=hpp-1", "APP=x", "URL=http://u/"),
+            0,
+            self.output,
+        )
+        self.assertEqual(
+            self.calls[0], ["ssh", *SSH_OPTS, "-p", "22", "op-dev@hpp-1", PROBE_CMD]
+        )
+
+    def test_target_user_default_refuses_unknown_hosts_before_connecting(self):
+        manifest = {"app": self.entry()}
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+        mf = f"MANIFEST_FILE={self.root / 'manifest.json'}"
+        for args, bad in (
+            (["recovery:app", "APP=app", mf, "HOST=nosuch"], "nosuch"),
+            # DEST never names the user, even when it is a flake host.
+            (["recovery:app", "APP=app", mf, "HOST=nosuch", "DEST=hpp-1"], "nosuch"),
+            (["recovery:app", "APP=app", mf, "HOST=10.0.0.9"], "10.0.0.9"),
+            (["recovery:app", "APP=app", mf, "HOST=desk"], "desk"),
+            (["recovery:app", "APP=app", mf, "HOST=odd"], "odd"),
+            (["recovery:all", mf, "HOST=hpp-1", "MANIFEST_HOST=nosuch"], "nosuch"),
+            (
+                ["recovery:_restore-volume", "HOST=10.0.0.9", "APP=v"]
+                + ["UNITS=v.service", "PATHS=/v"],
+                "10.0.0.9",
+            ),
+            (
+                ["recovery:_health", "HOST=10.0.0.9", "APP=x", "URL=http://u/"],
+                "10.0.0.9",
+            ),
+            (
+                ["recovery:_health", "HOST=10.0.0.9", "MANIFEST_HOST=nosuch"]
+                + ["APP=x", "URL=http://u/"],
+                "nosuch",
+            ),
+        ):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.task(*args), 0)
+                self.assertIn(
+                    f"cannot derive the target user: {bad} is not a NixOS host "
+                    "in flake.lib.hostInventory",
+                    self.output,
+                )
+                # Nothing reached the target, so nothing was stopped.
+                self.assertEqual(set(self.commands()) - {"nix"}, set())
+                self.assertIn(INVENTORY_EVAL, self.all_calls)
+
     def test_unopenable_repo_aborts_before_stopping(self):
         # Repository errors must leave the app running.
         for kind, fields in (
@@ -831,7 +998,7 @@ class RecoveryDriverTest(unittest.TestCase):
             self.output,
         )
         self.assertEqual(
-            self.calls[0], ["ssh", *SSH_OPTS, "-p", "22", "ipreston@h", PROBE_CMD]
+            self.calls[0], ["ssh", *SSH_OPTS, "-p", "22", "op-h@h", PROBE_CMD]
         )
         self.assertIn("x: 200 OK", self.output)
 

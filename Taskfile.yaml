@@ -78,12 +78,17 @@ tasks:
     cmds:
       - nix build .#nixosConfigurations.{{.HOST}}.config.system.build.toplevel
   build-all:
-    desc: Build the luna, terra, hpp-1 and amos1 configurations
-    cmds:
-      - nix build .#nixosConfigurations.luna.config.system.build.toplevel
-      - nix build .#nixosConfigurations.terra.config.system.build.toplevel
-      - nix build .#nixosConfigurations.hpp-1.config.system.build.toplevel
-      - nix build .#nixosConfigurations.amos1.config.system.build.toplevel
+    desc: Build every configuration whose hostSpec sets buildAllOrder, in that order
+    # Targets come from flake.lib.hostInventory.buildAll; see
+    # docs/agents/testing-and-bootstrap.md#host-inventory. Builds run one at a
+    # time and stop at the first failure.
+    cmd: |
+      set -euo pipefail
+      hosts=$(nix eval --raw .#lib.hostInventory.buildAll --apply 'builtins.concatStringsSep " "')
+      [ -n "$hosts" ] || { echo "no hostSpec sets buildAllOrder" >&2; exit 1; }
+      for host in $hosts; do
+        nix build ".#nixosConfigurations.$host.config.system.build.toplevel"
+      done
   # All three use scripts/activate-nixos.sh, which runs a transport preflight
   # before building. Run task ssh:preflight HOST=<host> to probe a remote
   # target without building. SKIP_PREFLIGHT=true bypasses the probes. The

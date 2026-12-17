@@ -1,6 +1,12 @@
 # Consolidates NixOS + home-manager SSH configuration
 { inputs, ... }:
 {
+  # github.com's host keys are pinned in programs.ssh.knownHosts.
+  myHostInventory.externalSshTargets."github.com" = {
+    sshAuditOrder = 90;
+    description = "GitHub git endpoint";
+  };
+
   flake.modules.nixos.ssh =
     { lib, pkgs, ... }:
     {

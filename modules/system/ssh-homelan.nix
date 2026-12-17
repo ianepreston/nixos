@@ -1,5 +1,17 @@
-# Home-manager SSH client aliases for home-LAN hosts.
+# Home-manager SSH client aliases for home-LAN hosts, and their places in
+# `task ssh:verify-keys`'s default HOSTS (flake.lib.hostInventory).
 _: {
+  myHostInventory.externalSshTargets = {
+    laconia = {
+      sshAuditOrder = 70;
+      description = "Synology NAS";
+    };
+    behemoth = {
+      sshAuditOrder = 80;
+      description = "pfSense router";
+    };
+  };
+
   flake.modules.homeManager.ssh-homelan = _: {
     programs.ssh = {
       settings = {

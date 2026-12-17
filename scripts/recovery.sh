@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Operator-side restore driver behind `task recovery:*`.
 #
-#   recovery.sh app --app NAME [--manifest-file F] [--manifest-host H] COMMON
-#   recovery.sh all [--manifest-file F] [--manifest-host H] COMMON
+#   recovery.sh app --app NAME [--manifest-file F] COMMON
+#   recovery.sh all [--manifest-file F] COMMON
 #   recovery.sh template volume|pg|sqlite --app NAME --units S --paths S
 #               [--db D] [--swaps S] COMMON
 #   recovery.sh template health --app NAME --url U [--expect E]
 #               [--retries N] [--sleep N] COMMON
 #
-#   COMMON: --host H [--dest D] [--source-host S] [--ssh-port P]
-#           [--target-user U] [--repo-mount M]
+#   COMMON: --host H [--manifest-host H] [--dest D] [--source-host S]
+#           [--ssh-port P] [--target-user U] [--repo-mount M]
+#
+# --manifest-host (default HOST) names the target's flake host when HOST is
+# an IP or another non-flake name; every mode derives the default
+# TARGET_USER and REPO_MOUNT from it.
 #
 # `app` restores one entry of the Nix-generated recovery manifest
 # (`myRecovery.manifest`, app-owned metadata from `myRecovery.apps`) and then
@@ -24,10 +28,13 @@
 # manifest and goes through the same validation and restore code.
 #
 # An empty option means "use the default", matching the Task variables: DEST
-# and SOURCE_HOST default to HOST, SSH_PORT to 22 and TARGET_USER to
-# ipreston. REPO_MOUNT defaults to where the target mounts SOURCE_HOST's
-# backup share: /mnt/backups when both are in the same serverEnvironment,
-# /mnt/<sourceEnv>-backups otherwise (see resolve_repo_mount).
+# and SOURCE_HOST default to HOST and SSH_PORT to 22. TARGET_USER defaults to
+# the target flake host's username in flake.lib.hostInventory (see
+# resolve_target_user). REPO_MOUNT defaults to where the target mounts
+# SOURCE_HOST's backup share: /mnt/backups when both are in the same
+# serverEnvironment, /mnt/<sourceEnv>-backups otherwise (see
+# resolve_repo_mount). Both derived defaults are evaluated before the first
+# connection, and an underivable one stops the run there.
 #
 # Trust boundary: manifest values and operator arguments are validated here
 # with jq and reach the target only as jq `@sh`-quoted bash assignments
@@ -166,7 +173,26 @@ parse_args() {
   dest=${dest:-$host}
   source_host=${source_host:-$host}
   ssh_port=${ssh_port:-22}
-  target_user=${target_user:-ipreston}
+}
+
+# An empty --target-user becomes the username of the target's flake host
+# from flake.lib.hostInventory. The target is named by its flake
+# configuration (the manifest host, default HOST), never by DEST, which may be
+# an IP or a forwarded localhost port. A name the inventory does not list as a
+# NixOS host has no trustworthy user, so the run stops instead of guessing
+# one. An explicit --target-user always wins and skips the evaluation.
+resolve_target_user() { # target-flake-host
+  local user
+  [ -z "$target_user" ] || return 0
+  # shellcheck disable=SC2016 # jq program, not shell
+  if ! user=$(nix eval --json .#lib.hostInventory.hosts |
+    jq -r --arg host "$1" '.[$host]
+      | if . != null and .configurationKind == "nixos"
+          and (.username | test("^[a-z_][a-z0-9_-]*$")) then .username else empty end') ||
+    [ -z "$user" ]; then
+    die "recovery.sh: cannot derive the target user: $1 is not a NixOS host in flake.lib.hostInventory. MANIFEST_HOST (default HOST) must name a flake host, or pass TARGET_USER."
+  fi
+  target_user=$user
 }
 
 # Prints a flake host's hostSpec.serverEnvironment (dev or prod), or stops:
@@ -408,12 +434,14 @@ case "$mode" in
   app)
     parse_args "$@"
     resolve_repo_mount "${manifest_host:-$host}"
+    resolve_target_user "${manifest_host:-$host}"
     load_manifest
     run_one
     ;;
   all)
     parse_args "$@"
     resolve_repo_mount "${manifest_host:-$host}"
+    resolve_target_user "${manifest_host:-$host}"
     load_manifest
     run_all
     ;;
@@ -422,7 +450,8 @@ case "$mode" in
     template_kind=$1
     shift
     parse_args "$@"
-    resolve_repo_mount "$host"
+    resolve_repo_mount "${manifest_host:-$host}"
+    resolve_target_user "${manifest_host:-$host}"
     run_template "$template_kind"
     ;;
   *) usage ;;

@@ -25,7 +25,10 @@ tasks:
     # with verify-required need both per *signature*, and no agent can
     # absorb that. Budget accordingly, or narrow HOSTS.
     vars:
-      HOSTS: '{{.HOSTS | default "hpp-1 amos1 terra luna xps13 toshibachromebook laconia behemoth github.com"}}'
+      # Empty means flake.lib.hostInventory.sshAudit: the hostSpecs with
+      # sshAuditOrder plus myHostInventory.externalSshTargets, in that order
+      # (docs/agents/testing-and-bootstrap.md#host-inventory).
+      HOSTS: '{{.HOSTS | default ""}}'
       KEYS: '{{.KEYS | default "~/.ssh/id_ed25519_sk_1 ~/.ssh/id_ed25519_sk_2"}}'
       # SIGN=false stops at "did the server accept the offer", which is
       # what proves the *pubkey* is installed in authorized_keys. That
@@ -40,6 +43,13 @@ tasks:
         set +e
         set -uo pipefail
         pass=0; fail=0; failed=""
+        hosts={{.HOSTS | shellQuote}}
+        if [ -z "$hosts" ]; then
+          if ! hosts=$(nix eval --raw .#lib.hostInventory.sshAudit --apply 'builtins.concatStringsSep " "') || [ -z "$hosts" ]; then
+            echo "cannot read the default HOSTS from flake.lib.hostInventory.sshAudit; pass HOSTS" >&2
+            exit 1
+          fi
+        fi
 
         # Isolating a single identity is harder than it looks: `-i` only
         # *prepends* to the identity list, and IdentitiesOnly still honours
@@ -94,7 +104,7 @@ tasks:
             read -r -p "    Insert the YubiKey holding this credential, then press enter: " _ || true
           fi
 
-          for host in {{.HOSTS}}; do
+          for host in $hosts; do
             printf '    %-22s ' "$host"
             # github is a git-only endpoint under a fixed user, and it
             # refuses the probe command after authenticating.
