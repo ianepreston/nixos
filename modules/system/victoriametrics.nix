@@ -977,8 +977,29 @@ _: {
           }
         ];
       };
+
+      redisScrapeTargets = config.myObservability.redisScrapeTargets;
+      # Field value -> contributor names, kept only where two or more share it.
+      sharedRedisField =
+        field:
+        lib.filterAttrs (_: names: lib.length names > 1) (
+          lib.groupBy (name: redisScrapeTargets.${name}.${field}) (lib.attrNames redisScrapeTargets)
+        );
+      redisClaimants = lib.concatMapStringsSep ", " (name: "myObservability.redisScrapeTargets.${name}");
     in
     {
+      # A shared label makes two targets indistinguishable to RedisDown; a
+      # shared URL scrapes one server twice under two labels.
+      assertions =
+        lib.mapAttrsToList (label: names: {
+          assertion = false;
+          message = "myObservability.redisScrapeTargets: instanceLabel `${label}` is claimed by ${redisClaimants names}; give each Redis target its own stable label.";
+        }) (sharedRedisField "instanceLabel")
+        ++ lib.mapAttrsToList (url: names: {
+          assertion = false;
+          message = "myObservability.redisScrapeTargets: url `${url}` is claimed by ${redisClaimants names}; only the module that declares that Redis server contributes its target.";
+        }) (sharedRedisField "url");
+
       # TSDB, persisted across reboots so the retention window means what
       # it says; not backed up (derived). nixpkgs sets
       # StateDirectoryMode=0700, so the preserved mode follows (#949).
@@ -1179,24 +1200,22 @@ _: {
                 ];
               }
               # Multi-target scrape: one redis_exporter, many redis
-              # instances. Each app's `services.redis.servers.<name>`
-              # is picked up automatically so long as it exposes a TCP
-              # port (loopback is fine). Unix-socket-only instances
-              # aren't reachable from the exporter's user — apps that
-              # want metrics must open a loopback port (see
+              # instances, one per `myObservability.redisScrapeTargets`
+              # entry the Redis-owning app contributes. Unix-socket-only
+              # instances aren't reachable from the exporter's user, so an
+              # app that wants metrics opens a loopback port (see
               # modules/apps/paperless-ngx.nix for the pattern).
               #
-              # `redis_instance` label preserves the friendly attr name
-              # ("default" for the unnamed authentik instance); the
+              # `redis_instance` carries the contributed stable label; the
               # `instance` label ends up as the redis URL so per-target
               # alerts (RedisDown) differentiate cleanly.
               {
                 job_name = "redis";
                 metrics_path = "/scrape";
-                static_configs = lib.mapAttrsToList (name: srv: {
-                  targets = [ "redis://127.0.0.1:${toString srv.port}" ];
-                  labels.redis_instance = if name == "" then "default" else name;
-                }) (lib.filterAttrs (_: srv: srv.enable && srv.port != 0) config.services.redis.servers);
+                static_configs = lib.mapAttrsToList (_: target: {
+                  targets = [ target.url ];
+                  labels.redis_instance = target.instanceLabel;
+                }) redisScrapeTargets;
                 relabel_configs = [
                   {
                     source_labels = [ "__address__" ];

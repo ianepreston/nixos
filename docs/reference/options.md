@@ -1554,6 +1554,54 @@ this is a shared contract, not a per-host knob.
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
 
+### `myObservability.redisScrapeTargets`
+
+Redis/Valkey servers scraped through the host's one multi-target
+redis_exporter, keyed by the contributing module. The module that
+declares a `services.redis.servers` instance contributes its target
+here, gated on that server being enabled with a TCP port, so a
+disabled or socket-only server is never scraped. The monitoring stack
+renders the `redis` scrape job from these entries and never inspects
+`services.redis.servers` itself. Two entries may share neither a
+`url` nor an `instanceLabel`; a shared one fails evaluation, naming
+every claimant.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    paperless-ngx = {
+      url = "redis://127.0.0.1:6382";
+      instanceLabel = "paperless";
+    };
+  }
+  ```
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.redisScrapeTargets.<name>.instanceLabel`
+
+Stable `redis_instance` label for the target, which RedisDown
+and dashboards name it by. Keep it unchanged for as long as
+the server exists so its series stay continuous.
+
+- **Type:** `non-empty string`
+- **Default:** none (required)
+- **Example:** `"paperless"`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.redisScrapeTargets.<name>.url`
+
+The `redis://<host>:<port>` address redis_exporter connects
+to. It must be a TCP listener the exporter can reach: a
+unix-socket-only server has no target.
+
+- **Type:** `string matching the pattern redis://[^/[:space:]]+:[0-9]+`
+- **Default:** none (required)
+- **Example:** `"redis://127.0.0.1:6382"`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
 ### `myObservability.sandboxInspectableUnits`
 
 Exact systemd unit names (with their `.service` or `.timer`

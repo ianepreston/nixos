@@ -74,7 +74,11 @@ over the module as well. Checklist:
       Caddy route ([OIDC guidance](../../docs/agents/authentik.md))
 - [ ] `myAppState.<app>` (preservation + backup)
 - [ ] `myRecovery.apps.<app>` with the right `kind`, `order`, and `health.url`
-- [ ] `myObservability.monitoredSystemdUnits`
+- [ ] Monitoring through `myObservability.*` only:
+      `monitoredSystemdUnits`, alert `metricRuleGroups` / `logRuleGroups`,
+      and `redisScrapeTargets` for an app-owned Redis with a TCP port
+      ([observability options](../../docs/agents/architecture.md#cross-cutting-option-surfaces)).
+      Never edit `victoriametrics.nix` or `log-alerts.nix` to register an app
 - [ ] sops ordering edge on any unit that reads a sops file but isn't in an
       aggregator list
 - [ ] Header comment explaining non-obvious departures from module defaults

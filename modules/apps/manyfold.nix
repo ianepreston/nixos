@@ -35,6 +35,7 @@ _: {
     {
       config,
       hostSpec,
+      lib,
       ...
     }:
     let
@@ -123,6 +124,16 @@ _: {
         # model the postgres/mariadb instances use on this host.
         settings.protected-mode = "no";
       };
+
+      # Scraped over loopback while the server above listens on TCP.
+      myObservability.redisScrapeTargets.manyfold =
+        let
+          redis = config.services.redis.servers.manyfold;
+        in
+        lib.mkIf (redis.enable && redis.port != 0) {
+          url = "redis://127.0.0.1:${toString redis.port}";
+          instanceLabel = "manyfold";
+        };
 
       myContainerApp.manyfold = {
         inherit port;
