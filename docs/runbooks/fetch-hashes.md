@@ -45,7 +45,7 @@ entry point: after editing a pin by hand, run `task hashes`, or
   the file says where that derivation is reachable in the flake. Add that one
   line for any new `cargoHash` / `npmDepsHash` / vendor pin.
 
-Build-derived markers in use (`rg -n '#\s*regen-hash:' modules` lists them):
+Build-derived markers in use (`rg -n '#\s*regen-hash:' -g '*.nix'` lists them):
 
 | File | Pin | Marker attribute |
 | ---- | --- | ---------------- |
@@ -53,6 +53,7 @@ Build-derived markers in use (`rg -n '#\s*regen-hash:' modules` lists them):
 | `modules/apps/_acb/package.nix` | ACB wasm, `canada-acb` and web builds | `packages.x86_64-linux.acb-wasm`, `.acb-canada-acb`, `.acb-web` |
 | `modules/apps/_valheim/bepinex-plugins.nix` | BetterNetworking10 and FiresGhettoNetworking sources | `nixosConfigurations.hpp-1.config.myValheim.availablePlugins.<plugin>.src` |
 | `modules/programs/_coding-sandbox/bundles/databricks-cli.nix` | per-platform CLI archives | `legacyPackages.x86_64-linux.coding-sandbox-bundle-sources.databricks-cli.<system>` |
+| `lib/orjsonMeteorjson.nix` | meteorjson cargo vendor tree | `nixosConfigurations.hpp-1.config.services.home-assistant.package.python3Packages.meteorjson.cargoDeps` |
 
 Coding-sandbox bundles aren't flake attributes, so a bundle returns its pinned
 sources in `sources` and the marker names

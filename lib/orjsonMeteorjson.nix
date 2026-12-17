@@ -24,11 +24,12 @@
 # `packageOverrides` argument) on the package sets that need it.
 final: _prev:
 let
+  # renovate: datasource=github-releases depName=trailofbits/meteorjson
   version = "3.13.0";
   src = final.pkgs.fetchFromGitHub {
     owner = "trailofbits";
     repo = "meteorjson";
-    tag = "v${version}";
+    rev = "v3.13.0";
     hash = "sha256-NqBn9pSzHWKkMtzb1Ck7KUdK+Ea/t4bvIbz2vuGrqnU=";
   };
   meteorjson = final.buildPythonPackage {
@@ -39,6 +40,7 @@ let
     cargoDeps = final.pkgs.rustPlatform.fetchCargoVendor {
       inherit src;
       name = "meteorjson-${version}";
+      # regen-hash: nixosConfigurations.hpp-1.config.services.home-assistant.package.python3Packages.meteorjson.cargoDeps
       hash = "sha256-UsBdRcU6YmRNJOQ9KPR182Xvf3cLsyNrt3Jnp6Y2JLQ=";
     };
 
@@ -66,7 +68,7 @@ in
       shim=$(mktemp -d)
       mkdir -p "$shim/orjson"
       cp "$sourceRoot/orjson-compat/_meteorjson_orjson/orjson/__init__.py" "$shim/orjson/"
-      cp "$sourceRoot/orjson-compat/startup/orjson-stubs/orjson.pyi" "$shim/orjson/__init__.pyi" || true
+      cp "$sourceRoot/orjson-compat/startup/orjson-stubs/orjson.pyi" "$shim/orjson/__init__.pyi"
       touch "$shim/orjson/py.typed"
       cat > "$shim/pyproject.toml" <<EOF
       [project]
