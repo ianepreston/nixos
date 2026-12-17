@@ -165,10 +165,30 @@
         # on terra. The token/host_id persist in ~/.omnigent; the unit retries
         # until login succeeds.
         #
-        # Use myVibes.agentPackages for the same harness versions as interactive
-        # sessions; upstream harness toggles would select stable nixpkgs copies.
-        # QMD comes from myQmd.packages. Agent terminal sessions resolve tools
-        # through the HM profile on the user manager's PATH.
+        # Omnigent starts each harness by looking up its CLI (`pi`, `opencode`,
+        # `claude`, ...) on the host's PATH, so a harness needs no upstream
+        # toggle: the toggles only prepend a package from this HM `pkgs` (stable
+        # nixpkgs) and upstream has none for pi. extraPackages prepends
+        # myVibes.agentPackages instead, so sessions run the same harness
+        # versions as interactive use and read the same ~/.pi/agent and
+        # ~/.config/opencode configs. QMD comes from myQmd.packages. Agent
+        # terminal sessions resolve other tools through the HM profile on the
+        # user manager's PATH.
+        #
+        # Omnigent accepts opencode only inside the version range its
+        # opencode_native client pins (OPENCODE_MIN_VERSION up to
+        # OPENCODE_MAX_VERSION_EXCLUSIVE) and reports anything else as
+        # `version-too-low`. The vibes opencode is newer than that range, so the
+        # host unit sets OMNIGENT_OPENCODE_SKIP_VERSION_CHECK to start it anyway.
+        # The host checks the range for readiness, and each session's runner
+        # checks it again before launching `opencode serve`. Runners inherit
+        # only an allowlisted environment, so OMNIGENT_RUNNER_ENV_PASSTHROUGH
+        # (comma-separated names) forwards the variable to them. Whether
+        # Omnigent's client speaks that opencode's server protocol is unverified
+        # until a live session completes a task. Drop both variables once the
+        # omnigent input's range admits the vibes opencode. The upstream module
+        # has no host environment option, so this extends the unit it defines
+        # (omnigent-host); list entries merge with upstream's.
         home-manager.users.${hostSpecs.terra.username} =
           { config, ... }:
           {
@@ -184,6 +204,10 @@
               extraPackages =
                 builtins.attrValues config.myVibes.agentPackages ++ builtins.attrValues config.myQmd.packages;
             };
+            systemd.user.services.omnigent-host.Service.Environment = [
+              "OMNIGENT_OPENCODE_SKIP_VERSION_CHECK=1"
+              "OMNIGENT_RUNNER_ENV_PASSTHROUGH=OMNIGENT_OPENCODE_SKIP_VERSION_CHECK"
+            ];
           };
 
         system.stateVersion = "25.05";
