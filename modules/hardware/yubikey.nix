@@ -100,31 +100,16 @@ in
       # by default (it looks for a bare `id_ed25519_sk`), so the stubs have
       # to be named explicitly or they are never offered.
       #
-      # id_ed25519 has to be re-listed even though it *is* a default:
-      # OpenSSH appends its built-in identity list only when no
-      # IdentityFile was configured at all (readconf.c), so naming the sk
-      # keys here would otherwise silently drop the sops-provisioned
-      # software key.
-      #
-      # The software key goes *first*. A resident credential only exists
-      # on its own token, so an sk key listed ahead of it makes every
-      # connection attempt a hardware signature: with the other YubiKey in
-      # the slot (or none) ssh burns the attempt on `signing failed ...
-      # invalid format`, and with the right one it demands a PIN + touch.
-      # Fleet hosts authorize only the sk keys plus `id_penguin.pub` (see
-      # `_ssh-keys/README.md`), so they refuse id_ed25519 and the sk
-      # entries take over; `task ssh:verify-keys` exercises them
-      # deliberately. GitHub is the one host where offering id_ed25519 is
-      # harmful — see the `github.com` block below.
+      # Keep IdentityFile explicit: OpenSSH appends its built-in identity
+      # list (including id_ed25519) only when no IdentityFile is configured
+      # (readconf.c). Fleet login uses the sk keys; the per-host software
+      # key is a machine identity that fleet hosts refuse.
       #
       # Only IdentityFile lives in this `Host * !github.com` block. Every
       # other shared setting (ControlPersist, keepalives, …) stays in
       # `Host *` (modules/system/ssh.nix), so github.com keeps all of
       # them.
-      programs.ssh.settings."* !github.com".IdentityFile = [
-        "${homeDirectory}/.ssh/id_ed25519"
-      ]
-      ++ (map stubPath tokens);
+      programs.ssh.settings."* !github.com".IdentityFile = map stubPath tokens;
 
       # GitHub gets the sk keys and nothing else.
       #
@@ -145,8 +130,8 @@ in
       # read-only identity until `ssh -O exit git@github.com`.
       #
       # IdentityFile accumulates across matching blocks and ssh_config
-      # cannot clear an inherited one, which is why the software key sits
-      # in the `Host * !github.com` block above rather than in `Host *`.
+      # cannot clear an inherited one, so keep software keys out of every
+      # block matching github.com.
       # Confirm with `ssh -G git@github.com`: only sk_1 and sk_2.
       # IdentitiesOnly keeps agent identities out as well.
       #
