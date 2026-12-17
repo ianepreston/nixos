@@ -771,6 +771,10 @@
             reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
           };
 
+          myObservability.monitoredSystemdUnits = lib.mkIf config.services.authentik.enable [
+            "authentik(-worker|-migrate)?"
+          ];
+
           services = {
             authentik = {
               enable = true;
