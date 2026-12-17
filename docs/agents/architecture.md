@@ -137,6 +137,13 @@ take further string keys. An unknown key, a missing field or a wrong type fails
 evaluation with the contributor's option path. The option reference has the
 schema; `checks.observability-rule-groups` holds its fixtures.
 
+An app contributes `myObservability.monitoredSystemdUnits` beside its service,
+gated by the service's enable flag so a disabled app adds no alternatives.
+Use regular-expression alternatives without the common `.service` suffix;
+the collector adds the suffix and anchors the complete expression. For example,
+`lib.mkIf config.services.gatus.enable [ "gatus" ]` monitors `gatus.service`
+only when Gatus is enabled. Keep app names out of the core collector regex.
+
 `myRuntimeCredentials` differs in shape: an app that generates its own API key
 (the *arrs, sabnzbd, jellyfin) declares `myRuntimeCredentials.readers.<VAR>`
 beside the service that writes it; a consumer declares

@@ -1084,12 +1084,10 @@ _: {
                 #                succeeds.
                 + "sshd|caddy|postgresql|mysql|redis(-.+)?|restic-backups-server"
                 + "|nixos-upgrade"
-                # Authentik (SSO) — server + worker + migrate one-shot.
-                + "|authentik(-worker|-migrate)?"
                 # Observability stack itself — useful to know if our
                 # own scrapers fall over.
                 + "|victoriametrics|victorialogs|vmalert(-.+)?"
-                + "|alertmanager|grafana|vector|cadvisor|gatus"
+                + "|alertmanager|grafana|vector|cadvisor"
                 + "|prometheus-(node|postgres|mysqld|redis|snmp|nvidia-gpu)-exporter"
                 # NUT client + per-master exporters (issue #82).
                 + "|upsmon|nut-exporter-(router|nas)"

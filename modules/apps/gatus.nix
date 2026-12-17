@@ -157,6 +157,8 @@ _: {
       };
       users.groups.gatus.gid = uid;
 
+      myObservability.monitoredSystemdUnits = lib.mkIf config.services.gatus.enable [ "gatus" ];
+
       services.gatus = {
         enable = true;
         settings = gatusSettings;
