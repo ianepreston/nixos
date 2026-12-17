@@ -820,6 +820,12 @@ an entry still appears, labelled by its incumbent model. The two agents
 disagree about nearly every field name (`contextWindow` vs `limit.context`,
 `input` vs `modalities.input`) but not about the facts.
 
+On NixOS homes that render the local providers, opencode defaults to
+`terra/code` because Omnigent has no pre-session opencode model picker; revisit
+this default when
+[upstream #9392](https://github.com/omnigent-ai/omnigent/issues/9392) is resolved.
+pi pins no default model. Hosted providers remain selectable in-session.
+
 Both use the flake's pinned `nixpkgs-unstable` packages, served by
 `cache.nixos.org`. pi's community flake would add transitive inputs and a
 separate update cadence for features this setup does not need.

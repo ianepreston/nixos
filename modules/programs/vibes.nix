@@ -28,7 +28,10 @@
 # OpenCode stores providers with other settings in opencode.json: declare global
 # plugins here because opencode plugin --global cannot rewrite a store symlink.
 # Project config layers on top; credentials remain in writable auth.json.
-# Neither agent pins a default model, allowing authenticated hosted providers.
+# NixOS homes with local providers default OpenCode to terra/code because
+# Omnigent has no pre-session OpenCode model picker; revisit when
+# https://github.com/omnigent-ai/omnigent/issues/9392 is resolved. pi pins no
+# default; hosted providers remain selectable in-session.
 #
 # Keyless web search works without sops. pi uses direct MCP exposure so a small
 # model can call the tools without writing a codemode script. Hide Parallel's
@@ -211,6 +214,10 @@ _: {
         ) entry.evalTargets.targets;
       }) fleet;
 
+      opencodeModelIds = lib.mapAttrs (
+        host: provider: lib.mapAttrs (alias: _model: "${host}/${alias}") provider.models
+      ) localProviders;
+
       searchMcp = {
         exa = "https://mcp.exa.ai/mcp";
         parallel = "https://search.parallel.ai/mcp";
@@ -250,37 +257,44 @@ _: {
       # where sops is; web search needs nothing and is rendered everywhere.
       # opencode ignores pi's thinking maps; it is untested against
       # templates that need one.
-      opencodeConfig = (pkgs.formats.json { }).generate "opencode.json" {
-        "$schema" = "https://opencode.ai/config.json";
-        websearch.provider = "exa";
-        provider = lib.optionalAttrs hasSops (
-          lib.mapAttrs (_host: provider: {
-            npm = "@ai-sdk/openai-compatible";
-            inherit (provider) name;
-            options = {
-              baseURL = provider.baseUrl;
-              apiKey = "{file:${llamaKeyPath}}";
-            };
-            models = lib.mapAttrs (_alias: model: {
-              name = model.label;
-              tool_call = true;
-              reasoning = true;
-              attachment = lib.elem "image" model.modalities;
-              modalities.input = model.modalities;
-              limit = {
-                context = model.contextTokens;
-                output = model.maxTokens;
+      opencodeConfig = (pkgs.formats.json { }).generate "opencode.json" (
+        {
+          "$schema" = "https://opencode.ai/config.json";
+          websearch.provider = "exa";
+          provider = lib.optionalAttrs hasSops (
+            lib.mapAttrs (_host: provider: {
+              npm = "@ai-sdk/openai-compatible";
+              inherit (provider) name;
+              options = {
+                baseURL = provider.baseUrl;
+                apiKey = "{file:${llamaKeyPath}}";
               };
-              # Stated rather than omitted: opencode reports per-session
-              # spend, and these cost nothing to run.
-              cost = {
-                input = 0;
-                output = 0;
-              };
-            }) provider.models;
-          }) localProviders
-        );
-      };
+              models = lib.mapAttrs (_alias: model: {
+                name = model.label;
+                tool_call = true;
+                reasoning = true;
+                attachment = lib.elem "image" model.modalities;
+                modalities.input = model.modalities;
+                limit = {
+                  context = model.contextTokens;
+                  output = model.maxTokens;
+                };
+                # Stated rather than omitted: opencode reports per-session
+                # spend, and these cost nothing to run.
+                cost = {
+                  input = 0;
+                  output = 0;
+                };
+              }) provider.models;
+            }) localProviders
+          );
+        }
+        // lib.optionalAttrs hasSops {
+          model =
+            opencodeModelIds.terra.code
+              or (throw "vibes: opencode default model terra/code is not in inferenceFleet; select a published provider/model in vibes.nix.");
+        }
+      );
 
       # llm.yaml because that is where `myLlamaCpp` and `myBasalt` read the
       # same key from — one token covers both hosts' servers and caddy's
