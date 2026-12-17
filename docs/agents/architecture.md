@@ -27,7 +27,9 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
    and `expectedPreservedDirs` guard; `myRecovery.apps` generates the recovery
    dispatcher manifest. No parallel Taskfile or profile inventory: a task's
    host inventory comes from `hostSpecs` or flake evaluation
-   (`nixosConfigurations`), not a hand-maintained host list.
+   (`nixosConfigurations`), not a hand-maintained host list; default host
+   lists and ssh users come from
+   [`flake.lib.hostInventory`](testing-and-bootstrap.md#host-inventory).
 4. **Cross-module consumers use a published contract, not a private read.** A
    producer publishes only what a consumer needs — `myServiceEndpoints` for a
    URL + readiness unit (plus `containerUrl`, never loopback, when containers

@@ -131,6 +131,8 @@ esac
                 str(TASKFILE),
                 f"_restore-{shape}",
                 "HOST=disposable",
+                # disposable is no flake host, so no user can be derived.
+                "TARGET_USER=operator",
                 "APP=recovery-test",
                 "UNITS=" + " ".join(units),
                 "PATHS=/recovery-test/state",

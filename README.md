@@ -244,7 +244,7 @@ via Task's `includes:`, so `task --list` shows the full prefixed surface
 | `task build_darwin:<host>`                       | Rebuild a nix-darwin host                                                        |
 | `task build_home:<target>`                       | Rebuild standalone home-manager                                                  |
 | `task build`                                     | Build a host without switching (default: luna)                                   |
-| `task build-all`                                 | Build luna, terra, hpp-1, and amos1 without switching                            |
+| `task build-all`                                 | Build the hosts whose hostSpec sets `buildAllOrder`, without switching           |
 | `task update`                                    | Update flake inputs                                                              |
 | `task update_dconf`                              | Capture host dconf config into the repo via `scripts/dconf.sh`                   |
 | `task fmt`                                       | Format all Nix files with nixfmt                                                 |

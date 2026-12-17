@@ -72,7 +72,9 @@ the same `serverEnvironment`, `/mnt/<sourceEnv>-backups` across environments
 (so prod → dev reads `/mnt/prod-backups/restic/<prod-host>`). `SOURCE_HOST` and
 the target's flake host (`MANIFEST_HOST`, default `HOST`) must be flake server
 hosts for that. Pass `REPO_MOUNT=<path>` only to read a repo from somewhere
-else; it always wins. The longhand below
+else; it always wins. The ssh user defaults to that flake host's username
+([host inventory](../agents/testing-and-bootstrap.md#host-inventory)); when
+`HOST` is an IP, set `MANIFEST_HOST`, or pass `TARGET_USER`. The longhand below
 documents what each per-app dispatcher actually does so the runbook keeps
 working if a task is unavailable or you need to deviate.
 

@@ -115,6 +115,18 @@ in
               default = false;
               description = "Whether `task validate:<host>` (scripts/validate-host.py) may preflight, check and switch this host. Only a dev server that is a real ssh target sets this; the driver also requires serverEnvironment = \"dev\" and refuses every other host before connecting.";
             };
+            buildAllOrder = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.positive;
+              default = null;
+              example = 10;
+              description = "Position of this host's nixosConfiguration in `task build-all` (`flake.lib.hostInventory.buildAll`), lowest first; two hosts may not share one. null leaves the host out, so a test, installer or retired configuration is never built by default.";
+            };
+            sshAuditOrder = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.positive;
+              default = null;
+              example = 10;
+              description = "Position of this host among `task ssh:verify-keys`'s default HOSTS (`flake.lib.hostInventory.sshAudit`), lowest first, ordered together with `myHostInventory.externalSshTargets`; no two targets may share one. null leaves the host out. Set it only on a host operators reach by ssh under its flake name.";
+            };
             # Read-only identities aligned with the NAS. server-users.nix
             # creates them; consumers read this contract instead of services/users.
             serverUser = lib.mkOption {

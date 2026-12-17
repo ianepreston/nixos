@@ -202,6 +202,39 @@ When `nix flake check --no-build` fails, every non-native system is reported
 `NOT-RUN` (a failure), never `DEFERRED`. Host toplevel builds stay out of
 `task check`; use `task build HOST=<host>`.
 
+## Host inventory
+
+Task wrappers that need a default set of hosts, or a host's ssh user, read
+`flake.lib.hostInventory` (`lib/hostInventory.nix`) instead of keeping their
+own list. Building it evaluates no configuration and contacts no host: it
+reads hostSpecs, the *names* of the flake's configurations and typed
+external-target contributions.
+
+- `hosts.<name>`: every hostSpecs host, with `configurationKind` (`nixos`,
+  `darwin`, `home`, or null without a configuration), `username`, and whether
+  it is in each default list.
+- `buildAll`: `task build-all`'s targets, the hostSpecs that set
+  `buildAllOrder`, lowest first. Only a `nixosConfiguration` may set it.
+- `sshAudit`: `task ssh:verify-keys`'s default `HOSTS`, the hostSpecs that
+  set `sshAuditOrder` plus `myHostInventory.externalSshTargets` (machines
+  outside the flake, declared beside their ssh client block in
+  `modules/system/ssh-homelan.nix` and `modules/system/ssh.nix`), all in one
+  `sshAuditOrder` sequence. A hostSpec host may not also be an external target.
+
+Membership is opt-in per host: a new configuration (a test VM, the installer,
+a retired machine) joins no default list until its hostSpec sets the order
+field, and a shared order, an ineligible host or a bad name fails evaluation
+naming the fix. An explicit `HOSTS` still replaces the SSH default.
+
+`task recovery:*` defaults `TARGET_USER` to `hosts.<host>.username` of the
+target's flake host: `MANIFEST_HOST`, which defaults to `HOST`, never `DEST`
+(an IP or a forwarded VM port). A name the inventory does not list as a
+NixOS host stops the run before any connection; pass `TARGET_USER` or
+`MANIFEST_HOST`. An explicit `TARGET_USER` always wins. The
+`recovery:test:full` drill reads tests-server's username the same way and
+keeps its VM transport (`127.0.0.1`, `SSH_PORT`). `checks.host-inventory`
+holds the contract and its negative fixtures.
+
 ## Local VM sandbox (`task vm:*`)
 
 `taskfiles/vm.yaml` drives one quickemu VM at a time under `~/vms/nixos-vm/`,
