@@ -105,6 +105,13 @@
               default = null;
               description = "Static LAN IPv4 address for this server. Used by local consumers that need the server's L3 address (e.g. Caddy's Gatus probe-log filter). null on non-server hosts.";
             };
+            lanAddress = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = config.serverLanIp;
+              defaultText = lib.literalExpression "config.serverLanIp";
+              example = "workstation.example.net";
+              description = "Name or IP address other LAN hosts reach this host at, read by fleet-level contracts such as `flake.lib.inferenceFleet`. Set it on a host without a static server address, such as a workstation the router registers by name from its DHCP reservation. null when other hosts have no address for it.";
+            };
             sandboxObserveHostKey = lib.mkOption {
               type = lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
               default = null;

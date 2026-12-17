@@ -38,6 +38,7 @@ let
     hostName = "fixture-server";
     serverDomain = "fixture.example";
     serverLanIp = "192.0.2.10";
+    lanAddress = "192.0.2.10";
     email = { };
     userFullName = "Fixture User";
     gh_user = "fixture";
