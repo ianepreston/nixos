@@ -156,6 +156,53 @@ in
       example = [ "nixos-upgrade.service" ];
     };
 
+    redisScrapeTargets = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            url = mkOption {
+              type = types.strMatching "redis://[^/[:space:]]+:[0-9]+";
+              description = ''
+                The `redis://<host>:<port>` address redis_exporter connects
+                to. It must be a TCP listener the exporter can reach: a
+                unix-socket-only server has no target.
+              '';
+              example = "redis://127.0.0.1:6382";
+            };
+            instanceLabel = mkOption {
+              type = types.nonEmptyStr;
+              description = ''
+                Stable `redis_instance` label for the target, which RedisDown
+                and dashboards name it by. Keep it unchanged for as long as
+                the server exists so its series stay continuous.
+              '';
+              example = "paperless";
+            };
+          };
+        }
+      );
+      default = { };
+      description = ''
+        Redis/Valkey servers scraped through the host's one multi-target
+        redis_exporter, keyed by the contributing module. The module that
+        declares a `services.redis.servers` instance contributes its target
+        here, gated on that server being enabled with a TCP port, so a
+        disabled or socket-only server is never scraped. The monitoring stack
+        renders the `redis` scrape job from these entries and never inspects
+        `services.redis.servers` itself. Two entries may share neither a
+        `url` nor an `instanceLabel`; a shared one fails evaluation, naming
+        every claimant.
+      '';
+      example = lib.literalExpression ''
+        {
+          paperless-ngx = {
+            url = "redis://127.0.0.1:6382";
+            instanceLabel = "paperless";
+          };
+        }
+      '';
+    };
+
     metricRuleGroups = contributions {
       kind = "VictoriaMetrics/vmalert";
       group = { };

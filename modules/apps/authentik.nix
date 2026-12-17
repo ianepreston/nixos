@@ -822,6 +822,17 @@
             '';
           };
 
+          # Scrape the unnamed Redis server above while it listens on TCP;
+          # `default` is its stable label.
+          myObservability.redisScrapeTargets.authentik =
+            let
+              redis = config.services.redis.servers."";
+            in
+            lib.mkIf (redis.enable && redis.port != 0) {
+              url = "redis://127.0.0.1:${toString redis.port}";
+              instanceLabel = "default";
+            };
+
           myCaddy.apps.authentik = {
             host = authentikHost;
             routeConfig = ''

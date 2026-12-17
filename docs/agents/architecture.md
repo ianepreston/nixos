@@ -18,9 +18,9 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
 2. **Platforms aggregate additive, typed contributions.** When several apps
    feed one platform — alerts and monitored units into observability
    (`myObservability.metricRuleGroups` / `logRuleGroups` /
-   `monitoredSystemdUnits`), routes into caddy, tiles into homepage — the
-   platform declares a narrow typed option beside the code that renders it and
-   each app fills it in. Never add a central app-specific list or regex.
+   `monitoredSystemdUnits` / `redisScrapeTargets`), routes into caddy, tiles
+   into homepage — the platform declares a narrow typed option beside the code
+   that renders it and each app fills it in. Never add a central app-specific list or regex.
 3. **One authoritative declaration.** State, backup, preservation, recovery,
    and similar metadata are declared once beside the service and rendered for
    every consumer. `myAppState` renders the preservation entry, restic path,
@@ -143,6 +143,21 @@ Use regular-expression alternatives without the common `.service` suffix;
 the collector adds the suffix and anchors the complete expression. For example,
 `lib.mkIf config.services.gatus.enable [ "gatus" ]` monitors `gatus.service`
 only when Gatus is enabled. Keep app names out of the core collector regex.
+
+A Redis/Valkey server is scraped only through
+`myObservability.redisScrapeTargets.<app> = { url; instanceLabel; }`,
+contributed beside the app's `services.redis.servers` declaration and gated on
+that server being enabled with a TCP port (`redis.enable && redis.port != 0`),
+so a disabled or socket-only server adds no target. `instanceLabel` becomes
+the target's `redis_instance` label and stays stable for the server's life.
+The VictoriaMetrics `redis` job renders the contributions and never scans
+`services.redis.servers`; a label or URL two contributions share fails
+evaluation naming both. `checks.redis-scrape-targets-<case>` holds the
+enabled, disabled, socket-only and collision fixtures.
+
+App monitoring is contributed through these `myObservability.*` options only.
+Registering an app never edits `victoriametrics.nix` or `log-alerts.nix`;
+those files change only for the generic renderers and platform rules.
 
 `myRuntimeCredentials` differs in shape: an app that generates its own API key
 (the *arrs, sabnzbd, jellyfin) declares `myRuntimeCredentials.readers.<VAR>`

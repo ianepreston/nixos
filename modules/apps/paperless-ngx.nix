@@ -348,13 +348,24 @@
         # Revisit if a full re-embed stops taking minutes (#558).
         restic.backups.server.exclude = [ "${dataDir}/llm_index" ];
 
-        # Loopback TCP for redis_exporter (modules/system/victoriametrics.nix)
-        # only; paperless uses the unix socket.
+        # Loopback TCP for redis_exporter only (the redisScrapeTargets entry
+        # below); paperless uses the unix socket.
         redis.servers.paperless = {
           port = 6382;
           bind = "127.0.0.1";
         };
       };
+
+      # The services.paperless module enables the server above; scrape it
+      # while it does and keeps the loopback port.
+      myObservability.redisScrapeTargets.paperless-ngx =
+        let
+          redis = config.services.redis.servers.paperless;
+        in
+        lib.mkIf (redis.enable && redis.port != 0) {
+          url = "redis://127.0.0.1:${toString redis.port}";
+          instanceLabel = "paperless";
+        };
 
       myCaddy.apps.paperless-ngx = {
         host = paperlessHost;
