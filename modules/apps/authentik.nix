@@ -92,6 +92,10 @@
       fwAppNames = lib.attrNames fwApps;
 
       inherit (config.myAuthentik) oidcApps;
+      oidcHomepageApps = lib.filterAttrs (_: app: app.homepage != null) oidcApps;
+      oidcHomepageRouteMessage =
+        name:
+        "myAuthentik.oidcApps.${name}.homepage requires myCaddy.apps.${name}: register a matching Caddy route or set homepage = null to skip the tile.";
 
       ldapEnabled = config.myAuthentik.ldap.enable;
       ldapPort = 3389;
@@ -987,10 +991,15 @@
         (lib.mkIf (oidcApps != { }) {
           # Guard the gate's start-rate-limit opt-out (see the gate unit):
           # a re-introduced limit would fail the gate before its script runs.
-          assertions = lib.mapAttrsToList (appName: _: {
-            assertion = config.systemd.services.${blueprintGateName appName}.startLimitIntervalSec == 0;
-            message = "${blueprintGateName appName} must set startLimitIntervalSec = 0 (shared-gate start-limit-hit, #682).";
-          }) oidcApps;
+          assertions =
+            lib.mapAttrsToList (appName: _: {
+              assertion = config.systemd.services.${blueprintGateName appName}.startLimitIntervalSec == 0;
+              message = "${blueprintGateName appName} must set startLimitIntervalSec = 0 (shared-gate start-limit-hit, #682).";
+            }) oidcApps
+            ++ lib.mapAttrsToList (name: _: {
+              assertion = builtins.hasAttr name config.myCaddy.apps;
+              message = oidcHomepageRouteMessage name;
+            }) oidcHomepageApps;
 
           # OIDC client_id/_secret per app, plus any extras the app declares.
           sops.secrets =
@@ -1131,12 +1140,13 @@
             {
               inherit (app.homepage) group icon description;
               inherit (app) displayName;
-              href = "https://${name}.${hostSpec.serverDomain}";
+              # Direct tile evaluation must report the same error as a host build.
+              href = "https://${config.myCaddy.apps.${name}.host or (throw (oidcHomepageRouteMessage name))}";
             }
             // lib.optionalAttrs (app.homepage.widget != null) {
               inherit (app.homepage) widget;
             }
-          ) (lib.filterAttrs (_: app: app.homepage != null) oidcApps);
+          ) oidcHomepageApps;
         })
 
         # LDAP outpost. Blueprint creates the LDAP provider + app +

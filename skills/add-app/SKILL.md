@@ -70,7 +70,8 @@ over the module as well. Checklist:
       is free), with every DB consumer in `consumerService`
 - [ ] `myAuthentik.oidcApps.<app>` + `<app>-blueprints/` dir, or
       `forwardAuthApps` with verified `bypassAuthPaths`; homepage tile via the
-      `homepage` attr (or `myHomepage.tiles`)
+      `homepage` attr (or `myHomepage.tiles`); an OIDC tile needs a matching
+      Caddy route ([OIDC guidance](../../docs/agents/authentik.md))
 - [ ] `myAppState.<app>` (preservation + backup)
 - [ ] `myRecovery.apps.<app>` with the right `kind`, `order`, and `health.url`
 - [ ] `myObservability.monitoredSystemdUnits`
