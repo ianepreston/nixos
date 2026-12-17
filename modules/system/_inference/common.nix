@@ -47,6 +47,14 @@ in
         ];
         description = "The engine serving this host's API, for the operator tasks that differ per engine (how weights are fetched, listed and pruned).";
       };
+      cudaCapabilities = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        description = ''
+          CUDA compute capabilities the adapter compiles for on this host;
+          empty when the adapter does not use CUDA. Fleet consumers use
+          these to compile tools for every inference GPU.
+        '';
+      };
       # Built by mkEvaluationExport. Typed as a plain attrset so the export's
       # JSON stays exactly what the radar reads (a submodule would add
       # `engine = null` for llama.cpp); evalTargetsProblems checks the shape

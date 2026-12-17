@@ -12,12 +12,8 @@
     { pkgs, lib, ... }:
     let
       # gpu-burn is `broken = !cudaSupport`, and this flake's nixpkgs has
-      # CUDA off, so it needs its own instance. Deliberately not shared with
-      # modules/system/llama-cpp.nix's: that one pins cudaCapabilities per
-      # host from `myLlamaCpp`, and a perSystem package has no host to ask.
-      # Both fleet cards are hardcoded instead — amos1's RTX 3070 (8.6) and
-      # terra's RTX 5080 (12.0) — so one store path serves both hosts and
-      # the build compiles two architectures rather than the default nine.
+      # CUDA off, so it needs its own instance. Compile for the fleet's
+      # inference GPUs so one store path serves every publishing host.
       #
       # CUDA is unfree and no binary cache serves it: the first build is
       # local and slow.
@@ -26,10 +22,11 @@
         config = {
           allowUnfree = true;
           cudaSupport = true;
-          cudaCapabilities = [
-            "8.6"
-            "12.0"
-          ];
+          cudaCapabilities = lib.sort lib.versionOlder (
+            lib.unique (
+              lib.concatMap (host: host.cudaCapabilities) (lib.attrValues inputs.self.lib.inferenceFleet)
+            )
+          );
         };
       };
     in

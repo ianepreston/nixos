@@ -9,6 +9,12 @@ the type and `published.nix` the option.
 
 - **`engine`** names the adapter, for the few operator tasks that really
   differ per engine (`task llm:models*`: GGUF cache versus Basalt packs).
+- **`cudaCapabilities`** lets fleet consumers compile GPU tools without
+  reading an engine's options. Each adapter normalizes its own setting:
+  llama.cpp publishes `myLlamaCpp.cudaCapabilities`, Basalt wraps
+  `myBasalt.cudaCapability` in a list, and an adapter without CUDA publishes
+  `[]`. `thermal-bench` compiles gpu-burn for the fleet's unique capabilities,
+  sorted by version; empty lists contribute no architectures.
 - **`evalTargets`** is the evaluation export `task llm:radar`, `task llm:gate`
   and the `llm-radar` flake check read, built by `mkEvaluationExport`. Its
   sizing fields are llama.cpp-shaped; an adapter for another engine translates
@@ -37,10 +43,10 @@ are transitional read-only aliases of the contract; read
 `scripts/llm-host-attr.sh` is how tasks read it, and `task llm:radar` takes
 its hosts from every configuration that publishes it. The
 `inference-contract` flake check proves every publishing host carries
-exactly the declared keys and a well-shaped export, that both engines are
-published somewhere, that enabling both adapters fails the one-adapter
-assertion, and that malformed exports (`{ }`, a target missing a sizing
-field) fail.
+exactly the declared keys with their declared types and a well-shaped
+export, that both engines are published somewhere, that enabling both
+adapters fails the one-adapter assertion, and that malformed exports
+(`{ }`, a target missing a sizing field) fail.
 
 ## The fleet view
 

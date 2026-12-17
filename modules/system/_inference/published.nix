@@ -22,9 +22,9 @@ in
       default = if cfg.adapters == [ ] then null else lib.head cfg.adapters;
       defaultText = lib.literalMD "the enabled adapter's contract; `null` when none is enabled";
       description = ''
-        What this host's inference adapter publishes: its engine, evaluation
-        export and operator endpoint. Read this, never an engine's own
-        options.
+        What this host's inference adapter publishes: its engine, CUDA
+        capabilities, evaluation export and operator endpoint. Read this,
+        never an engine's own options.
       '';
     };
 

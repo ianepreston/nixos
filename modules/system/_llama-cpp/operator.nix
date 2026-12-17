@@ -43,6 +43,7 @@ in
   config = lib.mkIf cfg.enable {
     myInference.adapters = lib.singleton {
       engine = "llama-cpp";
+      inherit (cfg) cudaCapabilities;
       evalTargets = evaluationExport;
       operator = {
         platform = "linux";
