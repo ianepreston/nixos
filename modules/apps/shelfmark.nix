@@ -28,7 +28,8 @@
 # Direct Download uses the bundled chromium to solve Cloudflare
 # challenges, which is why this is the standard image and not
 # `shelfmark-lite` — upstream calls out that an external resolver
-# (our flaresolverr, reachable at host.containers.internal:8191 via
+# (our flaresolverr, at its published
+# `myServiceEndpoints.flaresolverr.containerUrl` via
 # USING_EXTERNAL_BYPASSER + EXT_BYPASSER_URL) is slower and less
 # reliable. It wants ~2GB of headroom; swap to lite + flaresolverr if
 # this ever lands on a host that can't spare it.
@@ -67,6 +68,12 @@
           url = (config.myServiceEndpoints.${name} or { }).containerUrl or null;
         in
         if url == null then "" else url;
+      # Where shelfmark's UI links audiobooks: bookorbit's public route.
+      audiobookLibraryUrl =
+        let
+          url = (config.myServiceEndpoints.bookorbit or { }).publicUrl or null;
+        in
+        if url == null then "" else url;
       # gatus already owns 127.0.0.1:8084 on the host, so publish on a
       # distinct host port and leave the container on the image default
       # (which is also what its built-in HEALTHCHECK probes).
@@ -74,10 +81,17 @@
       containerPort = 8084;
     in
     {
-      assertions = map (name: {
-        assertion = containerUrl name != "";
-        message = "modules/apps/shelfmark.nix runs in a container and needs myServiceEndpoints.${name}.containerUrl, published by modules/apps/${name}.nix.";
-      }) upstreams;
+      assertions =
+        map (name: {
+          assertion = containerUrl name != "";
+          message = "modules/apps/shelfmark.nix runs in a container and needs myServiceEndpoints.${name}.containerUrl, published by modules/apps/${name}.nix.";
+        }) upstreams
+        ++ [
+          {
+            assertion = audiobookLibraryUrl != "";
+            message = "modules/apps/shelfmark.nix links audiobooks to myServiceEndpoints.bookorbit.publicUrl, published by modules/apps/bookorbit.nix.";
+          }
+        ];
 
       myObservability.monitoredSystemdUnits = [ "podman-shelfmark" ];
 
@@ -197,7 +211,7 @@
           # organize and quietly break the hand-off.
           FILE_ORGANIZATION = "rename";
 
-          AUDIOBOOK_LIBRARY_URL = "https://bookorbit.${hostSpec.serverDomain}";
+          AUDIOBOOK_LIBRARY_URL = audiobookLibraryUrl;
         };
         environmentFiles = [
           config.sops.templates."shelfmark.env".path

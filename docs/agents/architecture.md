@@ -33,12 +33,21 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
 4. **Cross-module consumers use a published contract, not a private read.** A
    producer publishes only what a consumer needs — `myServiceEndpoints` for a
    URL + readiness unit (plus `containerUrl`, never loopback, when containers
-   on the podman bridge can reach it), `myContainerNetwork.default` for the
+   on the podman bridge can reach it, and `publicUrl`, derived from the
+   producer's own registered `myCaddy.apps.<app>.host`, when others link to
+   it), `myContainerNetwork.default` for the
    default podman bridge's subnet, interface and host alias,
    `myObservability.nodeExporterTextfileDirectory` for
    the textfile drop directory. No consumer reads another module's
    `services.*` / container attrset, and no shared literal is copied between
    producer and consumer; the contract owner does duplicate/conflict checking.
+   A consumer picks the view it needs — `url` for host processes,
+   `containerUrl` for containers, `publicUrl` for links, `authority` for a
+   `host:port` target, `unit` for ordering — and appends API paths (`/v1`,
+   `/insert/elasticsearch/`) itself, so they stay visible where they are
+   used. `myServiceEndpoints` is host-local: a fact another host needs comes
+   from a producer-host or fleet-level contract (checklist item 2), never
+   from reading that host's configuration.
 5. **Keep executable source inspectable.** Nix owns dependencies, environment,
    and unit wiring; executable Python or shell goes in a colocated tracked
    file read with `builtins.readFile` (`modules/<tier>/_<app>/<script>.py`).

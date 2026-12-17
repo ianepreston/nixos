@@ -13,12 +13,19 @@ in
 {
   flake.modules.nixos.lidarr =
     {
+      config,
       hostSpec,
       pkgs,
       ...
     }:
     let
       inherit (hostSpec) serverUser serverGroup;
+      # nixpkgs' default listener; the route and widget follow it. No
+      # in-repo consumer reaches lidarr, so it publishes no endpoint.
+      listener = arrLib.mkLocalListener {
+        inherit (config.services.lidarr.settings.server) port;
+        unit = "lidarr.service";
+      };
       # Lidarr's only root folder, on the NFS share.
       musicDir = "/mnt/content/taylor-music";
     in
@@ -33,7 +40,7 @@ in
       };
 
       myAuthentik.forwardAuthApps.lidarr = {
-        port = 8686;
+        inherit (listener) port;
         displayName = "Lidarr";
         # Unlike the other arrs (Infrastructure — admin tooling), the
         # music library is driven by another household member. `Home` is
@@ -55,7 +62,7 @@ in
           description = "Music manager";
           widget = {
             type = "lidarr";
-            url = "http://localhost:8686";
+            url = listener.widgetUrl;
             key = "{{HOMEPAGE_VAR_LIDARR_API_KEY}}";
           };
         };

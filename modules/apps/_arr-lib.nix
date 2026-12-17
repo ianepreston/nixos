@@ -1,8 +1,32 @@
-# Shared helpers for the *arr stack (radarr/sonarr/lidarr/prowlarr).
+# Shared helpers for the *arr stack (radarr/sonarr/lidarr/prowlarr) and
+# sabnzbd, the download client they share.
 # Leading underscore keeps import-tree from auto-importing this as a
 # flake module (same convention as modules/hosts/_rollback-root.nix) —
 # it's a plain attrset consumed via `import ./_arr-lib.nix`.
 {
+  # One local HTTP listener and the views a native app registers for it:
+  # the port its Caddy route proxies to, the homepage widget URL, and the
+  # `myServiceEndpoints` entry. The loopback spellings are the rendered
+  # ones (homepage's widgets say `localhost`, endpoint consumers
+  # `127.0.0.1`); unifying them changes homepage's services.yaml, so it is
+  # a behaviour change of its own. Pass `containerHost` only for an app
+  # that listens on the podman bridge.
+  mkLocalListener =
+    {
+      port,
+      unit,
+      containerHost ? null,
+    }:
+    {
+      inherit port;
+      widgetUrl = "http://localhost:${toString port}";
+      endpoint = {
+        url = "http://127.0.0.1:${toString port}";
+        containerUrl = if containerHost == null then null else "http://${containerHost}:${toString port}";
+        inherit unit;
+      };
+    };
+
   # Shell fragment that extracts a *arr API key from its config.xml.
   # Paths differ per app; only this extraction pattern is shared.
   mkArrApiKeyScript = configXmlPath: "grep -oP '(?<=<ApiKey>)[^<]+' ${configXmlPath}";

@@ -1,11 +1,13 @@
 # VictoriaLogs — single-binary log store.
 #
-# Listens on loopback only; Grafana queries via the VictoriaLogs
-# datasource provisioned in ./grafana.nix (plugin
-# `victoriametrics-logs-datasource`). Vector ingests through VL's
-# native elasticsearch-bulk endpoint at `/insert/elasticsearch/_bulk`
-# (see ./vector.nix), so every journal field stays queryable as its own
-# field.
+# Listens on loopback only and publishes that base URL as
+# `myServiceEndpoints.victorialogs`. Grafana queries it via the
+# VictoriaLogs datasource provisioned in ./grafana.nix (plugin
+# `victoriametrics-logs-datasource`), vmalert-logs evaluates rules
+# against it, and Vector ingests through VL's native elasticsearch-bulk
+# endpoint at `/insert/elasticsearch/_bulk` (see ./vector.nix), so
+# every journal field stays queryable as its own field. Each consumer
+# appends the API path it uses.
 #
 # No backup hook, by design: if the host dies only historical logs are
 # lost; the runtime config and vector wire-up recreate themselves
@@ -15,7 +17,9 @@
 _: {
   flake.modules.nixos.victorialogs =
     {
+      config,
       hostSpec,
+      lib,
       ...
     }:
     let
@@ -41,6 +45,11 @@ _: {
         # 30d is comfortably within the host's free space at VL's
         # storage density.
         extraOptions = [ "-retentionPeriod=30d" ];
+      };
+
+      myServiceEndpoints.victorialogs = lib.mkIf config.services.victorialogs.enable {
+        url = "http://127.0.0.1:${toString vlPort}";
+        unit = "victorialogs.service";
       };
 
       # Forward-auth via the embedded authentik outpost — VictoriaLogs'
