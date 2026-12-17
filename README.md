@@ -171,7 +171,7 @@ recovery, runtime credentials, observability, MQTT, and the Omnigent and
 Valheim app options), is listed with its type, default and declaring file in
 the generated [option reference](docs/reference/options.md), which also covers
 the `myLlamaCpp` options and `myLlmMetrics`, `myBambuddy`, and the
-home-manager options `myPi` and `myVibes`. The module conventions an app must
+home-manager options `myPi`, `myOpenCode` and `myVibes`. The module conventions an app must
 follow (registration, container runtime, NFS UID alignment, networking, image pins, volumes, Postgres, secrets) are in
 [server app conventions](docs/server-apps.md); adding an app end to end is the
 [`add-app` workflow](skills/add-app/SKILL.md).

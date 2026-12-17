@@ -30,6 +30,8 @@ in
           inputs.self.modules.homeManager.wealthsimple-convert
           inputs.self.modules.homeManager.pi
           { myPi.enable = true; }
+          inputs.self.modules.homeManager.opencode
+          { myOpenCode.enable = true; }
           inputs.nix-secrets.homeManagerModules.work
         ];
 

@@ -8,7 +8,7 @@ restating it.
 | ---- | ---- | ----- |
 | Onboarding | [`README.md`](../README.md) | what this repo is, hosts, layout, the module and server-app patterns, the Task entry points, links onward |
 | Extension guidance | [`docs/server-apps.md`](server-apps.md) | conventions an app module follows (runtime, networking, NFS UIDs, volumes, secrets) |
-| Option contracts | [`docs/reference/options.md`](reference/options.md) | **generated** reference for the `my*` options the server configuration declares: type, default, description, declaring file. Covers the server configuration plus `myLlamaCpp` and `myLlmMetrics`; plus `myBambuddy` and the home-manager `myPi`/`myVibes` (see [Option reference scope](#option-reference-scope)) |
+| Option contracts | [`docs/reference/options.md`](reference/options.md) | **generated** reference for the `my*` options the server configuration declares: type, default, description, declaring file. Covers the server configuration plus `myLlamaCpp` and `myLlmMetrics`; plus `myBambuddy` and the home-manager `myPi`/`myOpenCode`/`myVibes` (see [Option reference scope](#option-reference-scope)) |
 | Operations | [`docs/runbooks/`](runbooks/) | operator procedures: restore, upgrades, bootstrap, activation, per-subsystem setup and their rationale |
 | Agent constraints | [`docs/agents/`](agents/), indexed from [`AGENTS.md`](../AGENTS.md) | rules agents must follow; short, imperative, linking to runbooks for procedure |
 | Agent workflows | [`skills/`](../skills/) | canonical multi-step workflows (`add-app`, `resolve-issue`, …); adapters under `.claude/` and `.agents/` only point at them |
@@ -75,8 +75,8 @@ secret, a live host or a heavy package:
   `bambuddy` modules the server profiles do not import (the NixOS surfaces,
   including `myBambuddy`), and the declaration-only `github-runner-options`
   for `myGithubRunner` (the runner module itself is live on import);
-- a stub home-manager user with only the `vibes` module (which imports `pi`),
-  for the home-manager `myPi` and `myVibes`.
+- a stub home-manager user with only the `vibes` module (which imports `pi`
+  and `opencode`), for the home-manager `myPi`, `myOpenCode` and `myVibes`.
 
 A new top-level `my*` option in any of them fails evaluation until it is
 classified in a group in `modules/flake/options-reference.nix`.
