@@ -3,6 +3,33 @@
   lib,
   ...
 }:
+let
+  environments = [
+    "dev"
+    "prod"
+  ];
+  environmentType = lib.types.enum environments;
+  environmentShareType = lib.types.submodule {
+    options = {
+      content = lib.mkOption {
+        type = lib.types.strMatching "[^/]+";
+        description = "NAS content share name, relative to the NFS volume or SMB server.";
+      };
+      backups = lib.mkOption {
+        type = lib.types.strMatching "[^/]+";
+        description = "NAS backup share name, relative to the NFS volume.";
+      };
+      smbMountPoint = lib.mkOption {
+        type = lib.types.strMatching "/.+";
+        description = "Absolute local mount path for this environment's SMB content share.";
+      };
+      smbCredentialsSecret = lib.mkOption {
+        type = lib.types.nonEmptyStr;
+        description = "Existing sops.secrets key whose path supplies this environment's SMB credentials; never a secret value.";
+      };
+    };
+  };
+in
 {
   options.hostSpecs = lib.mkOption {
     description = "AttrSet of Host Configuration Options";
@@ -45,14 +72,43 @@
               description = "Used to indicate a minimal host";
             };
             serverEnvironment = lib.mkOption {
-              type = lib.types.nullOr (
-                lib.types.enum [
-                  "dev"
-                  "prod"
-                ]
-              );
+              type = lib.types.nullOr environmentType;
               default = null;
               description = "Server environment: \"dev\" => server-dev (1029), \"prod\" => server-prod (1030). null on non-server hosts.";
+            };
+            environmentShares = lib.mkOption {
+              type = lib.types.submodule {
+                options = lib.genAttrs environments (_: lib.mkOption { type = environmentShareType; });
+              };
+              readOnly = true;
+              default = {
+                dev = {
+                  content = "dev-content";
+                  backups = "server-dev-backups";
+                  smbMountPoint = "/mnt/dev_content";
+                  smbCredentialsSecret = "smb-secrets-dev";
+                };
+                prod = {
+                  content = "content";
+                  backups = "server-prod-backups";
+                  smbMountPoint = "/mnt/content";
+                  smbCredentialsSecret = "smb-secrets-prod";
+                };
+              };
+              description = "Authoritative per-environment NAS share metadata, shared by all hosts. NFS and SMB mount consumers read this contract rather than maintaining private environment tables. NAS connection addresses belong to the site identity, separately from share selection.";
+            };
+            otherServerEnvironment = lib.mkOption {
+              type = lib.types.nullOr environmentType;
+              readOnly = true;
+              default =
+                if config.serverEnvironment == null then
+                  null
+                else if config.serverEnvironment == "dev" then
+                  "prod"
+                else
+                  "dev";
+              defaultText = lib.literalExpression "the opposite dev/prod environment (null on non-server hosts)";
+              description = "The other of the two server environments, whose NFS content and backup shares are exposed alongside this server's own shares. null when serverEnvironment is unset.";
             };
             validationTarget = lib.mkOption {
               type = lib.types.bool;
