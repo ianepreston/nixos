@@ -208,7 +208,8 @@ wait, so an exit file from an earlier run can never stand in for this one:
 ```sh
 log=/tmp/sf-b<batch>/<issue>-check-<unix time>.log
 if [ -e "$log.exit" ]; then echo "refusing: $log.exit exists" >&2
-else timeout 3600 task check >"$log" 2>&1; echo "exit=$?" >"$log.exit"; fi
+else timeout 3600 task check >"$log" 2>&1; rc=$?
+  (set -C; echo "exit=$rc" >"$log.exit") || echo "refusing: $log.exit appeared" >&2; fi
 ```
 
 Stay in the turn while it runs, as the Build claim's **Form** requires. Wait
@@ -216,7 +217,8 @@ on the exit file with bounded `sys_os_shell` calls, each under the tool
 timeout (`timeout 400 sh -c 'until [ -s "$1" ]; do sleep 10; done' _
 "$log.exit"`), and give the Build claim's **Status** update between waits.
 The exit file's value is the command's real exit status; record it before
-releasing `build`. A missing exit file means the command has not exited, so
+releasing `build`. A `refusing:` line in the terminal means the exit file is
+not this run's, so the run counts as failed. A missing exit file means the command has not exited, so
 `build` stays held. Commands that finish well inside the tool timeout stay
 in `sys_os_shell`.
 
