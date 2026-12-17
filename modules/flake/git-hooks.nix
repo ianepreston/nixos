@@ -118,6 +118,17 @@
           pass_filenames = false;
         };
 
+        # Task's built-in shell differs from bash, including silent failures.
+        # Scan all Taskfiles so the guard also covers newly included recipes.
+        task-shell-lint = {
+          enable = true;
+          name = "task-shell-lint";
+          package = ciGuardPython;
+          entry = "${ciGuardPython}/bin/python3 scripts/task-shell-lint.py";
+          always_run = true;
+          pass_filenames = false;
+        };
+
         # Whole-workflow check: deletions and renames must fail too, even when
         # no remaining YAML file matches a commit's changed-file list.
         ci-eval-hosts = {

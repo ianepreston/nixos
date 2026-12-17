@@ -60,8 +60,8 @@ tasks:
         # back a warm session that skips authentication entirely. Same for
         # laconia's RemoteCommand/RequestTTY.
         #
-        # Task runs recipes under mvdan/sh, not bash — keep this POSIX
-        # (no ${@:n} slicing, no ${var/#pat/rep}, no arrays).
+        # Task's mvdan/sh silently ignores anchored ${var/#pat/rep}
+        # replacement; scripts/task-shell-lint.py guards dialect differences.
         probe() {
           _hn=""; _port=""; _user=""
           eval "$(ssh -G "$1" 2>/dev/null | awk '
