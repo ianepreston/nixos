@@ -40,7 +40,9 @@ Cheap checks stay outside it: a single script's tests, `shellcheck`, `ruff`,
   ends its turn while it runs. On a Mac, an `x86_64-linux` check uses the
   remote-builder form in [Ready to merge](ready-to-merge.md), condition 4,
   never a parallel local build. A timeout (exit 124) is a failed run: report it
-  with the log, do not rerun it unasked.
+  with the log, do not rerun it unasked. In Omnigent, a supervisor command
+  longer than the shell tool's timeout follows [Long supervisor
+  commands](omnigent.md#long-supervisor-commands).
 - **Status.** Every status to the user while a covered command runs (when it
   starts, at each update while waiting, and whenever the user asks whether it
   is stuck) names the command, the elapsed time against the expected
