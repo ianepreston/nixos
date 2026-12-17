@@ -58,6 +58,12 @@ tasks:
   # scripts/llm-eval-connect.sh: loopback on the host itself, otherwise a
   # port forward on the existing ssh master (fails fast without one).
   #
+  # Every task below that takes HOST defaults to terra, which serves
+  # through Basalt; amos1 serves through llama.cpp. Targets and operator
+  # facts come from the host's myInference.published through
+  # scripts/llm-host-attr.sh, never from an engine's own options, and
+  # `scripts/llm-host-attr.sh <host> engine` prints which engine it runs.
+  #
   # Tier 0, `gate`: synthetic pass/fail probes of MODEL against ALIAS's
   # target in myInference.published.evalTargets (tool-call round trip, input
   # modalities, the alias's full context, resident VRAM vs the host's

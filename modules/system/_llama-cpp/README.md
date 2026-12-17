@@ -144,7 +144,8 @@ Tier 2 (#613) uses the same checkout differently. Its `coding/` tasks are
 changes this repo has already merged: a seed commit, an issue-style prompt and
 a hidden grader. A harness the fleet ships attempts each task against the
 router by alias (`scripts/llm-agent-eval.py`), so a challenger needs only a
-`myLlamaCpp.models` entry and one `task llm:agent-eval` invocation. It
+`myLlamaCpp.models` entry (`myBasalt.models` on a Basalt host) and one
+`task llm:agent-eval` invocation. It
 measures whether a model can do this repo's own work through an agent loop,
 which tier 1 replay can't. The harness is pi by default; `AGENT=opencode`
 (#1189) runs the same tasks through opencode, so two runs side by side answer

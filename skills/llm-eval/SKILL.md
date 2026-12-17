@@ -18,8 +18,12 @@ Before starting, read:
 
 - `skills/_shared/host-access.md`: bounded SSH preflight, operator handoff,
   and the deploy recipe. `AGENTS.md` **Authorization** says what needs approval.
-- The *Evaluation* section of `modules/system/_llama-cpp/README.md` (the
-  contract and fixtures design) and the runbook's
+- The engine README for the host's engine (section 1 says how to tell
+  which): the *Evaluation* section of `modules/system/_llama-cpp/README.md`
+  (the contract and fixtures design, which both engines share) and, for a
+  Basalt host, *The published contract* in `modules/system/_basalt/README.md`
+  (how Basalt maps its sizing into that contract). The contract itself is
+  `modules/system/_inference/README.md`. Then read the runbook's
   [Evaluating a model](../../docs/runbooks/local-llm.md#evaluating-a-model)
   section (the task reference).
 - The private fixtures checkout's `README.md` (see its location below):
@@ -77,7 +81,8 @@ gh issue view <N> --comments
 
 Pull out:
 
-- the exact router name (`<repo>:<tag>`)
+- the exact router name (`<repo>:<tag>`, the GGUF the radar found). On a
+  Basalt host the peer serves that model's Basalt pack instead (section 2).
 - host and alias
 - the radar disposition. `manual-review` means its fit is unproven, not
   that it was approved.
@@ -96,7 +101,20 @@ scripts/llm-host-attr.sh <host> evalTargets --json
 ```
 
 The helper reads whichever engine the host enables (Basalt or llama-cpp), so
-the same command works on every LLM host.
+the same command works on every LLM host. On a Basalt host the export also
+carries `engine = "basalt"`; the `targets` shape is the same on both.
+
+Then read which engine serves the host. Serving the candidate (section 2)
+and the stop condition depend on it:
+
+```sh
+scripts/llm-host-attr.sh <host> engine   # prints basalt or llama-cpp
+```
+
+The `task llm:*` commands default to `HOST=terra`, which runs Basalt
+(`llm-host-attr.sh terra engine` prints `basalt`); amos1 runs llama.cpp.
+Pass `HOST=` explicitly on every command so the host, and with it the
+engine, is never implicit.
 
 ## 2. Preflight and serve
 
@@ -124,11 +142,55 @@ measurements. Report the unmet prerequisite and the commands still needed
 for the affected stages. Skipped or deferred stages supply no evidence for
 a verdict.
 
-**Serve the candidate as a temporary peer**, as this section describes. Work on a branch in a throwaway worktree
-(the `resolve-issue` worktree rules apply). Add a `models."<repo>:<tag>"`
-entry with its own alias, `<alias>-next`, and the context, KV types and
-offload the *target* needs, not the candidate's maximum. Leave the
-incumbent's alias where it is.
+**Serve the candidate as a temporary peer.** Work on a branch in a
+throwaway worktree (the `resolve-issue` worktree rules apply). Add one
+entry to the host engine's model list with its own alias, `<alias>-next`,
+sized for what the *target* needs, not the candidate's maximum. Leave the
+incumbent's alias where it is. The entry's shape depends on the engine
+`llm-host-attr.sh <host> engine` printed:
+
+- **llama-cpp** (amos1): a `myLlamaCpp.models."<repo>:<tag>"` entry in
+  `modules/hosts/<host>.nix` with the context, KV types and offload the
+  target needs:
+
+  ```nix
+  myLlamaCpp.models."<repo>:<tag>" = {
+    aliases = [ "<alias>-next" ];
+    ctxSize = <target contextTokens>;
+    cacheTypeK = "<KV type>";
+    cacheTypeV = "<KV type>";
+    # nCpuMoeLayers = <n>;  # MoE offload, when the weights don't fit
+  };
+  ```
+
+- **basalt** (terra): Basalt serves packs, not GGUFs. A
+  `myBasalt.models.<pack>` entry, keyed by the pack's file name without
+  `.basalt`, needs a published pack for the candidate in a Hugging Face
+  repository, pinned by `revision` (full commit), `sha256` (the LFS object
+  id) and `size`; `https://huggingface.co/api/models/<repo>?blobs=true`
+  lists both of the latter. `architecture` must be one the pinned Basalt
+  supports (the option's enum in `modules/system/_basalt/nixos.nix`); the
+  package compiles exactly the architectures the host's entries name, so a
+  peer whose architecture no other entry uses rebuilds Basalt locally
+  (CUDA, long). Set `maxContext` to the target's context and a `kv` format
+  the model accepts; `vision = true` for an image target:
+
+  ```nix
+  myBasalt.models.<pack> = {
+    architecture = "<id>";
+    hfRepo = "<org>/<repo>";
+    revision = "<40-hex commit>";
+    sha256 = "<LFS oid>";
+    size = <bytes>;
+    aliases = [ "<alias>-next" ];
+    maxContext = <target contextTokens>;
+    kv = "<fp16|int8|fp8>";
+  };
+  ```
+
+  A wrong `sha256` or `size` fails `basalt-packs.service`, which
+  `basalt.service` requires, so the whole server stays down, incumbent
+  included, until the pin is fixed or reverted.
 
 **Deploying it needs the user's grant for that host.** terra is a
 workstation and amos1 is prod (host-access), so under `AGENTS.md`
@@ -139,9 +201,12 @@ evaluation): reuse it rather than asking per switch, and ask again only for
 another host or an action it does not cover. Mention two side effects when
 you ask:
 
-- **Production traffic.** `--models-max 1` means loading the candidate
-  unloads whatever the apps are using. On amos1 that is the production
-  `text`/`vision` model, so the apps take a reload on their next request.
+- **Production traffic.** Both engines hold one model at a time
+  (llama.cpp's `--models-max 1`; Basalt restarts its engine to swap), so
+  loading the candidate unloads whatever the apps are using. On amos1 that
+  is the production `text`/`vision` model; on terra it is the `text`/`code`
+  or `vision` model the apps and agents call. The apps take a reload on
+  their next request.
 - **The overnight revert.** Both hosts run `system.autoUpgrade` from
   `main` at 04:40. A peer deployed from a branch is reverted overnight, so
   finish the eval the same day or plan to redeploy. This is also the safety
@@ -157,9 +222,26 @@ assertions. Then:
 task llm:models:fetch HOST=<host>
 ```
 
-A tag that doesn't load at the deployed llama.cpp build stops the evaluation
-here. The fix is a scoped llama-cpp bump in its own PR
-(`docs/agents/fetch-hashes.md`). Record it on the issue and stop.
+On llama-cpp this sends each configured model a one-token request, which
+downloads and loads it. On Basalt it re-runs `basalt-packs.service`, which
+downloads and verifies the packs but loads nothing; the first gate request
+in section 3 is the load.
+
+**Stop** when the candidate can't be served at the engine's pinned
+version. Record the reason on the issue and stop; the fix is its own PR:
+
+- **llama-cpp:** a tag that doesn't load at the deployed llama.cpp build.
+  The fix is a scoped llama-cpp bump (`docs/agents/fetch-hashes.md`).
+- **basalt:** no Basalt pack is published for the candidate, or its
+  architecture isn't in the pinned Basalt's `architecture` enum. Both
+  surface while writing the peer entry, so stop there, before deploying.
+  The first needs upstream to publish a pack; the second needs a scoped
+  Basalt bump (the pinned `fetchFromGitHub` in
+  `modules/system/_basalt/package.nix`, `docs/agents/fetch-hashes.md`)
+  that supports the architecture, with its id added to the enum. A pack
+  whose download fails verification is a pin to correct, not a stop. A
+  pack that fails to load at the first gate request stops the evaluation
+  on the same terms as llama.cpp's.
 
 ## 3. Tier 0: gates
 
@@ -176,18 +258,21 @@ Both print a markdown table and exit non-zero on any failed gate.
 - **Pass:** the challenger passes every gate. If the incumbent also fails a
   gate, report that as a separate finding and keep going.
 - **Fail on `context` or `vram`:** this can be the serving config rather
-  than the model. Tuning `nCpuMoeLayers` (or a smaller KV type the target
-  allows) and re-gating is legitimate, but record every attempt for the
-  verdict. Don't lower `ctxSize` below the target to make it fit: the gate
-  measures against the target on purpose.
+  than the model. Retuning and re-gating is legitimate, but record every
+  attempt for the verdict. On llama-cpp the levers are `nCpuMoeLayers` and a
+  smaller KV type the target allows. On Basalt the engine places experts
+  itself, so the lever is a smaller `kv` format the model accepts. Don't
+  lower the context (`ctxSize`, `maxContext`) below the target to make it
+  fit: the gate measures against the target on purpose.
 - **Any other failure** (tool-call, round trip, modalities, image) is a
   verdict, not something to tune. Go to section 7.
 
 ## 4. Tier 1: replay
 
 Run both models in one session, back to back, with the same fixtures commit.
-Don't reuse an older incumbent run: the llama.cpp build, fixtures and scorer
-all move.
+Don't reuse an older incumbent run: the engine version (the llama.cpp
+build, or the pinned Basalt revision and pack), fixtures and scorer all
+move.
 
 ```sh
 task llm:eval HOST=<host> MODEL=<alias>-next ALIAS=<alias> TRIALS=3 FIXTURES="$fixtures_path"
@@ -237,7 +322,7 @@ decides pass or fail. The verdict always uses pi, the default `AGENT`, so
 verdicts stay comparable over time; tier 2 can also drive opencode
 (`AGENT=opencode`, #1189), but run that only when the operator asks for both
 harnesses, as a separate run reported beside the pi one. Run both models as one matrix, so they share the
-fixtures commit, llama.cpp build and pi version, and the interleaved order
+fixtures commit, engine version and pi version, and the interleaved order
 spreads host conditions evenly:
 
 ```sh
@@ -329,7 +414,7 @@ decides.** Wait for their answer before posting or changing anything.
 | **adopt** | Passes every gate, and its tier-1 total beats the incumbent's by more than trial noise without losing tier 2 (where the alias has coding tasks), or the reverse. Or it ties on score but is clearly faster or frees VRAM the host needs. |
 | **peer** | Passes the gates, and is better on some features or tasks and worse on others, or tied with a different trade-off worth keeping on hand. Keep it under its own alias. |
 | **reject** | Fails a gate not caused by serving config, or scores below the incumbent. |
-| **defer** | Blocked: needs a llama.cpp bump, or has no tier-1 cases or coding tasks for this alias and the gates alone can't decide. |
+| **defer** | Blocked: needs an engine change (a llama.cpp bump; for Basalt, a published pack or a Basalt bump for its architecture), or has no tier-1 cases or coding tasks for this alias and the gates alone can't decide. |
 
 Treat a tier-1 difference inside the ±3-checks-per-case spread as a tie. For
 tier 2, treat a difference of one task as a tie at `TRIALS=1`: there is no
@@ -346,8 +431,8 @@ facts the stages produced:
 ```markdown
 ## Evaluation: <host> `<alias>` — <verdict>
 
-- Challenger `<alias>-next` = `<repo>:<tag>`; incumbent = `<resolved id>`
-- llama.cpp <build>; fixtures `<commit>`; <date>
+- Challenger `<alias>-next` = `<repo>:<tag>` (Basalt: `<pack>`); incumbent = `<resolved id>`
+- <engine version>; fixtures `<commit>`; <date>
 
 ### Tier 0
 <both gate tables, as printed>
@@ -364,6 +449,11 @@ facts the stages produced:
 ### Verdict
 <two to five sentences: the deciding numbers and the trade-off>
 ```
+
+`<engine version>` names what served both models: `llama.cpp <build>` on a
+llama-cpp host, or `Basalt <version> (<commit>)` from
+`modules/system/_basalt/package.nix` plus the challenger pack's
+`<hfRepo>@<revision>` on a Basalt host.
 
 Then run `task llm:eval:audit FILE=<draft> FIXTURES="$fixtures_path"`. It has
 to pass before you post.

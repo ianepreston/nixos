@@ -20,7 +20,7 @@
 #
 # The 3.x package hard-wires the AI subsystem's deps (llama-index,
 # sentence-transformers, CPU torch) with no opt-out (~5 GB closure). Both
-# halves are used: chat/classification against terra's llama-server, and
+# halves are used: chat/classification against terra's Basalt server, and
 # in-process embeddings; see the AI block in `settings`. The embedding vector
 # store (`<dataDir>/llm_index`, SQLite + sqlite-vec) and model cache
 # (`<dataDir>/hf_cache`) live in the preserved stateDir; backups exclude the
@@ -115,9 +115,11 @@
         # from extraEnvLines below), which already carries them.
         secrets."paperless-ngx/secret_key".sopsFile = hostSpec.sopsFile;
 
-        # llama-server's fleet-wide bearer token (llm.yaml, see
-        # modules/system/llama-cpp.nix). Also declared identically by
-        # modules/apps/llm-caddy-auth.nix; the module system merges them.
+        # The fleet-wide LLM bearer token (llm.yaml), which amos1's
+        # llama-server and terra's Basalt both enforce
+        # (modules/system/_llama-cpp, modules/system/_basalt). Also
+        # declared identically by modules/apps/llm-caddy-auth.nix; the
+        # module system merges them.
         secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
 
         # `paperless-manage` runs `runuser --user=paperless` and then

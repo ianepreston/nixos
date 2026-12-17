@@ -7,15 +7,14 @@
 # preservation entry for the model cache.
 #
 # Sibling of modules/apps/llm-terra.nix, which is the same idea pointed at
-# terra instead of localhost. A server can carry both; amos1 does, so
-# `llm.<serverDomain>` is the always-on instance and
-# `llm-terra.<serverDomain>` is terra's larger set of models when that
-# desktop happens to be powered on — including the two coding models
-# (#518) that have no equivalent on an 8 GB card.
+# terra's Basalt server instead of localhost. A server can carry both;
+# amos1 does, so `llm.<serverDomain>` is the always-on instance and
+# `llm-terra.<serverDomain>` is terra's larger models when that desktop
+# happens to be powered on — including the `code` alias (#518), which has
+# no equivalent on an 8 GB card.
 #
 # The upstream port is read from `myLlamaCpp.port` rather than repeated,
-# because it genuinely varies per host — terra takes the 8080 default and
-# amos1 overrides it.
+# because a host can override the 8080 default; amos1 does.
 #
 # ## Model cache under impermanence
 #
