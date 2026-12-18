@@ -5,7 +5,7 @@
 # classified by its own guard:
 #   - tests-server: the server configuration that imports every shared
 #     surface, plus the modules the server profiles omit (llama-cpp, basalt,
-#     llm-metrics, bambuddy) and the declaration-only `github-runner-options`
+#     llm-gateway with its llm-metrics, bambuddy) and the declaration-only `github-runner-options`
 #     (the runner module itself is live on import, so only its options are
 #     added), re-evaluated with a placeholder hostSpec and a
 #     stub `nix-secrets` input, so no private value can reach a default and
@@ -54,7 +54,7 @@ let
     modules = [
       inputs.self.modules.nixos.llama-cpp
       inputs.self.modules.nixos.basalt
-      inputs.self.modules.nixos.llm-metrics
+      inputs.self.modules.nixos.llm-gateway
       inputs.self.modules.nixos.bambuddy
       # Declarations only: `github-runner` configures a live runner on
       # import, so the fixture takes just its options module.
@@ -152,9 +152,10 @@ let
         "myInference"
         "myLlamaCpp"
         "myBasalt"
+        "myLlmGateway"
         "myLlmMetrics"
       ];
-      intro = "The engine-neutral contract a host's inference adapter publishes (`myInference.published`), the llama.cpp router or Basalt server behind it, and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
+      intro = "The engine-neutral contract a host's inference adapter publishes (`myInference.published`), the llama.cpp router or Basalt server behind it, the HTTPS front doors a server generates for the backends it fronts (`myLlmGateway`), and the metrics endpoints it publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).";
     }
     {
       title = "CI runners";

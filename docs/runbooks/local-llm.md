@@ -405,8 +405,8 @@ slot, so asking for a different model unloads it rather than waiting for wake.
 
 Servers run impermanence, so llama-server's downloaded GGUFs would be wiped on
 every reboot without a preservation entry — several GB of re-download per boot.
-`modules/apps/llm.nix` preserves `/var/lib/private/llama-cpp` through
-`myAppState` with `backup = false`: the declaration renders the preservation
+The llama.cpp adapter (`modules/system/_llama-cpp/nixos.nix`) preserves
+`/var/lib/private/llama-cpp` through `myAppState` with `backup = false`: the declaration renders the preservation
 entry but contributes no restic path, because a GGUF has no business in a
 nightly snapshot. It is re-downloadable bytes, not state anyone authored. Same
 reasoning as sabnzbd's incomplete dir — preserve-only, declared in the module
@@ -425,32 +425,51 @@ existing `StateDirectory` to the on-disk sentinel (`nobody:nogroup 0755`) before
 ## Fronting a workstation from a server
 
 terra imports the `workstation` profile: no caddy, no authentik, no tailscale.
-Rather than replicate that stack onto a desktop, the servers proxy to it —
-`modules/apps/llm-terra.nix` is a route-only module (no service, no state, hence
-no `recovery:` dispatcher) that registers a `myAuthentik.forwardAuthApps` entry
-pointing at `terra.ipreston.net`. Both hpp-1 and amos1 import it, so the same
-backend answers on `llm-terra.dnix.ipreston.net` and
-`llm-terra.amos.ipreston.net`; TLS terminates on each server's existing wildcard
-cert.
+Rather than replicate that stack onto a desktop, the servers proxy to it.
+Every LLM front door comes from the gateway, `modules/apps/llm-gateway.nix`: a
+server lists the inference hosts it fronts in `myLlmGateway.backends`, and for
+each the gateway generates the `myAuthentik.forwardAuthApps` route, its bearer
+handling, the `myLlmMetrics.endpoints` entry and the homepage tile from the
+host's `flake.lib.inferenceFleet` entry. Never hand-write a `forwardAuthApps`
+entry for an inference backend; add the host to `backends`.
 
-Two things that follow from that shape:
+| | backend on this server | another host |
+| --- | --- | --- |
+| Route | `llm.<serverDomain>` | `llm-<host>.<serverDomain>` |
+| Upstream | `localhost:<operator.port>` | `<lanAddress>:<operator.port>` |
+| Metrics endpoint (`llama_server` label) | `local` | `<host>` |
 
-- **`upstreamHost`.** `myAuthentik.forwardAuthApps` gained an `upstreamHost`
-  option (default `localhost`) for exactly this. Only point it at a backend that
-  has its own auth on whatever paths you bypass — the hop is plaintext HTTP over
-  the LAN.
+amos1 sets `[ "amos1" "terra" ]` and hpp-1 `[ "terra" ]`, so terra answers on
+both `llm-terra.dnix.ipreston.net` and `llm-terra.amos.ipreston.net`; TLS
+terminates on each server's existing wildcard cert. Each backend keeps its own
+route: hosts serve the same alias names with different models and context, so
+the gateway never merges them. Consumers read `myLlmGateway.routes.<host>`
+(route name, `/v1` URL, aliases with their context) and
+`myLlmGateway.credential` (the key's env var name, sops file and key) instead
+of retyping either.
+
+What follows from proxying to another host:
+
+- **Plaintext LAN hop.** The upstream is the backend's `lanAddress` over plain
+  HTTP, so the backend must have its own auth on every bypassed path; both
+  engines do.
 - **The address has to be pinned.** `terra.ipreston.net` is registered by the
   router from terra's DHCP lease, so terra needs a DHCP reservation (one is in
   place) or the route drifts. terra is also a desktop that gets powered off; the
   route 502s while it's down, which is expected rather than a fault.
-- **The backend's key rules are Basalt's.** terra's server is Basalt, which
-  takes exactly one API key, so the `llm-terra` route checks the coding
+- **The backend's key rules come from its engine.** The published contract's
+  `acceptsMultipleKeys` decides them. llama-server takes a key list including
+  the coding sandbox's, so its route only requires an `Authorization` header.
+  Basalt takes exactly one API key, so the `llm-terra` route checks the coding
   sandbox's key itself and forwards the primary one
   ([terra: Basalt](#terra-basalt)). Basalt keys `/v1/models` as llama-server
   does, and its `/` is a stats page rather than a chat UI, so the bypass
   below applies to it unchanged.
 
 ## Why the `/v1/*` bypass is conditional
+
+The gateway generates this shape for every route; the full rationale sits in
+the header of `modules/apps/llm-gateway.nix`.
 
 OpenAI-compatible clients send a bearer token and can't follow an authentik
 login redirect, so the API paths bypass forward-auth and are gated by the

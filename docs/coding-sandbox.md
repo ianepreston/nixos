@@ -491,7 +491,7 @@ new value; no VM needs recreating.
 llama-server accepts it beside the fleet's primary key
 (`modules/system/_llama-cpp/nixos.nix`). terra's Basalt takes one key, so the
 servers' `llm-terra` Caddy route checks this one and forwards the primary key
-(`modules/apps/llm-terra.nix`). It lives in `llm.yaml` because the serving
+(`modules/apps/llm-gateway.nix`). It lives in `llm.yaml` because the serving
 hosts must read it, and `coding-sandbox.yaml` deliberately excludes servers.
 Rotating it touches only amos1's llama-server and the servers' Caddy; the
 fleet's own clients keep the primary key.

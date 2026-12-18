@@ -161,8 +161,9 @@ _: {
       };
 
       # Clients reach every fleet host through amos1's Caddy, terra included
-      # (see the header): `llm` is amos1's own server (modules/apps/llm.nix),
-      # `llm-<host>` the route to another host (modules/apps/llm-terra.nix).
+      # (see the header): `llm` is amos1's own server, `llm-<host>` the
+      # route to another host, as modules/apps/llm-gateway.nix names them
+      # (`myLlmGateway.routes`).
       gateway = {
         host = "amos1";
         domain = "amos.ipreston.net";
@@ -258,7 +259,7 @@ _: {
 
       # llm.yaml because that is where `myLlamaCpp` and `myBasalt` read the
       # same key from — one token covers both hosts' servers and caddy's
-      # upstream injection (see modules/apps/llm-caddy-auth.nix). Decrypted
+      # upstream injection (see modules/apps/llm-gateway.nix). Decrypted
       # with the host-derived age identity that modules/system/sops.nix
       # writes to ~/.config/sops/age/host.txt, so the host must be a
       # llm.yaml recipient.

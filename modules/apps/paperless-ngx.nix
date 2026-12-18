@@ -69,7 +69,7 @@
       # (modules/apps/authentik.nix), so PAPERLESS_AI_LLM_API_KEY must be the
       # `llama-cpp/api_key` amos1's llama-server enforces. `myServiceEndpoints`
       # is host-local, so the URL is built from amos1's hostSpec plus
-      # llm.nix's `llm.` route name.
+      # the `llm.` route name llm-gateway.nix gives a host's own backend.
       #
       # The package is `config.services.paperless.package`, not
       # `paperlessPackage`: the upstream module's `apply` re-overrides
@@ -124,7 +124,7 @@
         # The fleet-wide LLM bearer token (llm.yaml), which amos1's
         # llama-server and terra's Basalt both enforce
         # (modules/system/_llama-cpp, modules/system/_basalt). Also
-        # declared identically by modules/apps/llm-caddy-auth.nix; the
+        # declared identically by modules/apps/llm-gateway.nix; the
         # module system merges them.
         secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
 

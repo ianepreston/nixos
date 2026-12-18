@@ -2,10 +2,9 @@
 #
 # Answers "which model aliases actually earn their keep": per-model
 # load state, prompt/generation tokens, throughput and observed context
-# high-water, for every llama-server this host can reach. Shared by both
-# llama-server routes the way modules/apps/llm-caddy-auth.nix is —
-# modules/apps/llm.nix contributes this host's own router,
-# modules/apps/llm-terra.nix contributes terra's, and amos1 carries both.
+# high-water, for every inference backend this host can reach.
+# modules/apps/llm-gateway.nix imports it and contributes one endpoint per
+# backend it fronts.
 #
 # ## Why this is a textfile collector and not a scrape target
 #
@@ -100,161 +99,150 @@
 # file, so for it the numbers are cumulative and complete.
 { inputs, ... }:
 {
-  # `key` dedupes this when both llm.nix and llm-terra.nix import it on
-  # the same host (amos1 does). Without it the module system treats each
-  # import as distinct and the option declaration below collides with
-  # itself. Same reasoning as llm-caddy-auth.nix.
-  flake.modules.nixos.llm-metrics = {
-    key = "llm-metrics";
-    imports = [
-      (
-        {
-          config,
-          lib,
-          pkgs,
-          ...
-        }:
-        let
-          cfg = config.myLlmMetrics;
+  flake.modules.nixos.llm-metrics =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      cfg = config.myLlmMetrics;
 
-          # Shared node_exporter textfile-collector drop dir; see
-          # modules/system/observability-options.nix.
-          textfileDir = config.myObservability.nodeExporterTextfileDirectory;
+      # Shared node_exporter textfile-collector drop dir; see
+      # modules/system/observability-options.nix.
+      textfileDir = config.myObservability.nodeExporterTextfileDirectory;
 
-          endpointsFile = pkgs.writeText "llama-endpoints.json" (
-            builtins.toJSON (
-              lib.mapAttrs (_: e: {
-                url = "http://${e.host}:${toString e.port}";
-                inherit (e) engine;
-              }) cfg.endpoints
-            )
-          );
+      endpointsFile = pkgs.writeText "llama-endpoints.json" (
+        builtins.toJSON (
+          lib.mapAttrs (_: e: {
+            url = "http://${e.host}:${toString e.port}";
+            inherit (e) engine;
+          }) cfg.endpoints
+        )
+      );
 
-          # doCheck = false: skip writePython3's built-in flake8 pass. ruff
-          # (ruff check + ruff format --check in modules/flake/git-hooks.nix)
-          # is the single Python authority for tracked sources like this one.
-          # flake8 here also actively conflicts — its --ignore clobbers flake8's
-          # defaults, re-enabling W503, which ruff-format deliberately produces.
-          exporter = pkgs.writers.writePython3 "llama-metrics" {
-            doCheck = false;
-          } (builtins.readFile ./_llm-metrics/collector.py);
-        in
-        {
-          options.myLlmMetrics.endpoints = lib.mkOption {
-            type = lib.types.attrsOf (
-              lib.types.submodule {
-                options = {
-                  host = lib.mkOption {
-                    type = lib.types.str;
-                    description = "Host the llama-server router listens on, as this host reaches it.";
-                  };
-                  port = lib.mkOption {
-                    type = lib.types.port;
-                    description = "Port the llama-server router listens on.";
-                  };
-                  engine = lib.mkOption {
-                    type = lib.types.enum [
-                      "llama-cpp"
-                      "basalt"
-                    ];
-                    default = "llama-cpp";
-                    description = ''
-                      Which server answers there. Basalt serves every
-                      model's counters from its router process, whatever
-                      the model's state. Reading them neither loads a model
-                      nor resets its idle clock, so the collector reads
-                      them without back-off. Its `basalt_*` series are
-                      renamed onto the same `llama_*` names.
-                    '';
-                  };
+      # doCheck = false: skip writePython3's built-in flake8 pass. ruff
+      # (ruff check + ruff format --check in modules/flake/git-hooks.nix)
+      # is the single Python authority for tracked sources like this one.
+      # flake8 here also actively conflicts — its --ignore clobbers flake8's
+      # defaults, re-enabling W503, which ruff-format deliberately produces.
+      exporter = pkgs.writers.writePython3 "llama-metrics" {
+        doCheck = false;
+      } (builtins.readFile ./_llm-metrics/collector.py);
+    in
+    {
+      options.myLlmMetrics.endpoints = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              host = lib.mkOption {
+                type = lib.types.str;
+                description = "Host the llama-server router listens on, as this host reaches it.";
+              };
+              port = lib.mkOption {
+                type = lib.types.port;
+                description = "Port the llama-server router listens on.";
+              };
+              engine = lib.mkOption {
+                type = lib.types.enum [
+                  "llama-cpp"
+                  "basalt"
+                ];
+                default = "llama-cpp";
+                description = ''
+                  Which server answers there. Basalt serves every
+                  model's counters from its router process, whatever
+                  the model's state. Reading them neither loads a model
+                  nor resets its idle clock, so the collector reads
+                  them without back-off. Its `basalt_*` series are
+                  renamed onto the same `llama_*` names.
+                '';
+              };
+            };
+          }
+        );
+        default = { };
+        description = ''
+          llama-server routers this host should publish metrics for,
+          keyed by the name that lands in the `llama_server` label.
+          Contributed by modules/apps/llm-gateway.nix, one per
+          `myLlmGateway.backends` host.
+
+          Reachability is the only requirement: nothing here has to
+          run locally, and an endpoint that is down publishes
+          `llama_server_up 0` rather than failing the run.
+        '';
+      };
+
+      config = lib.mkIf (cfg.endpoints != { }) {
+        myObservability.metricRuleGroups.llm.groups = [
+          {
+            name = "llm";
+            rules = [
+              {
+                # A sleeping model and a powered-off terra are normal;
+                # this checks the textfile publisher itself instead.
+                alert = "LlamaMetricsStale";
+                expr = ''time() - node_textfile_mtime_seconds{file="${textfileDir}/llama.prom"} > 900'';
+                for = "10m";
+                labels.severity = "warning";
+                annotations = {
+                  summary = "llama-server metrics are stale on {{ $labels.instance }}";
+                  description = "llama.prom has not been rewritten for {{ $value | humanizeDuration }} on {{ $labels.instance }}, so the LLM dashboard is showing frozen per-model usage. Check llama-metrics.service and its timer.";
                 };
               }
-            );
-            default = { };
-            description = ''
-              llama-server routers this host should publish metrics for,
-              keyed by the name that lands in the `llama_server` label.
-              Contributed by the route modules that already know an
-              endpoint exists — `llm.nix` for this host's own router,
-              the route module for a remote router.
-
-              Reachability is the only requirement: nothing here has to
-              run locally, and an endpoint that is down publishes
-              `llama_server_up 0` rather than failing the run.
-            '';
-          };
-
-          config = lib.mkIf (cfg.endpoints != { }) {
-            myObservability.metricRuleGroups.llm.groups = [
-              {
-                name = "llm";
-                rules = [
-                  {
-                    # A sleeping model and a powered-off terra are normal;
-                    # this checks the textfile publisher itself instead.
-                    alert = "LlamaMetricsStale";
-                    expr = ''time() - node_textfile_mtime_seconds{file="${textfileDir}/llama.prom"} > 900'';
-                    for = "10m";
-                    labels.severity = "warning";
-                    annotations = {
-                      summary = "llama-server metrics are stale on {{ $labels.instance }}";
-                      description = "llama.prom has not been rewritten for {{ $value | humanizeDuration }} on {{ $labels.instance }}, so the LLM dashboard is showing frozen per-model usage. Check llama-metrics.service and its timer.";
-                    };
-                  }
-                ];
-              }
             ];
+          }
+        ];
 
-            # Same key the routers enforce, from llm.yaml — see
-            # modules/system/llama-cpp.nix for why one key covers the
-            # fleet. Read directly by the oneshot (which runs as root)
-            # rather than through a template: there is no env file to
-            # render and no unit to restart on rotation, since the next
-            # timer firing picks up the new value on its own.
-            sops.secrets."llama-cpp/api_key" = {
-              sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
-            };
+        # Same key the routers enforce, from llm.yaml — see
+        # modules/system/llama-cpp.nix for why one key covers the
+        # fleet. Read directly by the oneshot (which runs as root)
+        # rather than through a template: there is no env file to
+        # render and no unit to restart on rotation, since the next
+        # timer firing picks up the new value on its own.
+        sops.secrets."llama-cpp/api_key" = {
+          sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+        };
 
-            # The collector's per-model memory (see the header). Not
-            # preserved; see myAppStateAudit in modules/system/app-state.nix.
-            myAppStateAudit.exemptions.llama-metrics = {
-              unit = "llama-metrics.service";
-              directories = [ "/var/lib/llama-metrics" ];
-              disposition = "pending";
-              reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
-            };
+        # The collector's per-model memory (see the header). Not
+        # preserved; see myAppStateAudit in modules/system/app-state.nix.
+        myAppStateAudit.exemptions.llama-metrics = {
+          unit = "llama-metrics.service";
+          directories = [ "/var/lib/llama-metrics" ];
+          disposition = "pending";
+          reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+        };
 
-            systemd.services.llama-metrics = {
-              description = "publish llama-server per-model usage to node_exporter textfile collector";
-              serviceConfig = {
-                Type = "oneshot";
-                User = "root";
-                ExecStart = exporter;
-                StateDirectory = "llama-metrics";
-                Environment = [
-                  "TEXTFILE_OUT=${textfileDir}/llama.prom"
-                  "ENDPOINTS_FILE=${endpointsFile}"
-                  "API_KEY_FILE=${config.sops.secrets."llama-cpp/api_key".path}"
-                ];
-              };
-            };
-
-            systemd.timers.llama-metrics = {
-              description = "Periodic llama-server per-model usage refresh";
-              wantedBy = [ "timers.target" ];
-              timerConfig = {
-                OnBootSec = "2m";
-                # Fast enough to catch a load/unload transition and to
-                # sample a model's counters before an eviction takes them,
-                # slow enough that a powered-off terra costs nothing.
-                OnUnitActiveSec = "1m";
-                AccuracySec = "10s";
-                Unit = "llama-metrics.service";
-              };
-            };
+        systemd.services.llama-metrics = {
+          description = "publish llama-server per-model usage to node_exporter textfile collector";
+          serviceConfig = {
+            Type = "oneshot";
+            User = "root";
+            ExecStart = exporter;
+            StateDirectory = "llama-metrics";
+            Environment = [
+              "TEXTFILE_OUT=${textfileDir}/llama.prom"
+              "ENDPOINTS_FILE=${endpointsFile}"
+              "API_KEY_FILE=${config.sops.secrets."llama-cpp/api_key".path}"
+            ];
           };
-        }
-      )
-    ];
-  };
+        };
+
+        systemd.timers.llama-metrics = {
+          description = "Periodic llama-server per-model usage refresh";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "2m";
+            # Fast enough to catch a load/unload transition and to
+            # sample a model's counters before an eviction takes them,
+            # slow enough that a powered-off terra costs nothing.
+            OnUnitActiveSec = "1m";
+            AccuracySec = "10s";
+            Unit = "llama-metrics.service";
+          };
+        };
+      };
+    };
 }

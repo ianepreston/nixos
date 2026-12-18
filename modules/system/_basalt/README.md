@@ -8,7 +8,12 @@ section. This file covers the wiring in `nixos.nix` that looks odd without
 that context.
 
 Like `myLlamaCpp`, it is daemon-only: the HTTPS/authentik front door is the
-`llm-terra` route on the servers (`modules/apps/llm-terra.nix`).
+`llm-terra` route the servers' LLM gateway generates
+(`modules/apps/llm-gateway.nix`). The adapter publishes
+`acceptsMultipleKeys = false`, which is what makes that route check the
+coding sandbox's key itself. It also owns its `myAppState` entry
+(`/var/lib/basalt`, preserve-only), inert on a host without the server
+profile's `myAppState`.
 
 ## The package
 

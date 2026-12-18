@@ -73,9 +73,9 @@
 
         # Local LLM inference on the RTX 5080. terra has no caddy/authentik
         # of its own (workstation profile), so HTTPS + SSO come from a
-        # `myAuthentik.forwardAuthApps.llm-terra` route on the servers that
-        # proxies here over the LAN — see modules/apps/llm-terra.nix. Both
-        # hpp-1 (dev) and amos1 (prod) carry it. Those routes resolve
+        # `llm-terra` route the servers' LLM gateway generates and proxies
+        # here over the LAN — see modules/apps/llm-gateway.nix. Both hpp-1
+        # (dev) and amos1 (prod) list terra in `myLlmGateway.backends`. Those routes resolve
         # `terra.ipreston.net`, which is a DHCP-registered name: terra needs
         # a DHCP reservation on the router or the address (and the route
         # with it) drifts on lease renewal.

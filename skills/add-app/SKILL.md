@@ -88,6 +88,12 @@ over the module as well. Checklist:
       URL or unit name. The contract is host-local; a cross-host fact needs a
       fleet-level one
       ([architecture.md](../../docs/agents/architecture.md) rule 4)
+- [ ] Local LLM access through the gateway: read the backend's
+      `myLlmGateway.routes.<host>` (route `url`, its `aliases` and their
+      context) and `myLlmGateway.credential` (the key's sops file and key),
+      never a typed `llm*.<serverDomain>` URL. LLM front doors come from
+      `myLlmGateway.backends`, never a hand-written `forwardAuthApps` entry
+      ([local LLM runbook](../../docs/runbooks/local-llm.md#fronting-a-workstation-from-a-server))
 - [ ] `myPostgresApp.<app>` ([field reference](../../docs/reference/options.md#mypostgresapp)):
       `auth = "password"` for TCP (the app's env template reads the password
       as `config.sops.placeholder.${pg.secretName}`), or `auth = "peer"` for

@@ -116,7 +116,28 @@ let
     };
 in
 {
-  imports = [ ../_inference/published.nix ];
+  imports = [
+    ../_inference/published.nix
+    # Packs re-download from their pinned revisions like llama.cpp's GGUFs,
+    # so the state is preserve-only: kept across an impermanent reboot,
+    # never in restic. `myAppState` is declared only where the server
+    # profile imports modules/system/app-state.nix, hence the guard.
+    (
+      { options, ... }:
+      {
+        config = lib.optionalAttrs (options ? myAppState) {
+          myAppState.basalt = lib.mkIf cfg.enable {
+            inherit stateDir;
+            user = "basalt";
+            group = "basalt";
+            # The tmpfiles rule below, which preservation must agree with.
+            mode = "0750";
+            backup = false;
+          };
+        };
+      }
+    )
+  ];
 
   options.myBasalt = {
     enable = lib.mkEnableOption "Basalt, a multi-model inference server for Blackwell GPUs";
@@ -259,6 +280,8 @@ in
   config = lib.mkIf cfg.enable {
     myInference.adapters = lib.singleton {
       engine = "basalt";
+      # `--api-key-file` reads one key.
+      acceptsMultipleKeys = false;
       cudaCapabilities = [ cfg.cudaCapability ];
       evalTargets = evaluationExport;
       operator = {
@@ -314,7 +337,7 @@ in
     # The fleet key from llm.yaml, as myLlamaCpp reads it. Basalt takes
     # exactly one key (`--api-key-file`, its first line), so the coding
     # sandbox's second key is checked by the servers' Caddy routes instead
-    # and never reaches this host (modules/apps/llm-terra.nix).
+    # and never reaches this host (modules/apps/llm-gateway.nix).
     sops = {
       secrets."llama-cpp/api_key" = {
         sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";

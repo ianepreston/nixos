@@ -30,7 +30,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Routing and dashboard](#routing-and-dashboard): `myCaddy`, `myHomepage`
 - [Observability](#observability): `myObservability`
 - [Coding-sandbox SSH observation](#coding-sandbox-ssh-observation): `mySandboxObserve`
-- [Local LLM inference](#local-llm-inference): `myInference`, `myLlamaCpp`, `myBasalt`, `myLlmMetrics`
+- [Local LLM inference](#local-llm-inference): `myInference`, `myLlamaCpp`, `myBasalt`, `myLlmGateway`, `myLlmMetrics`
 - [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
@@ -2421,7 +2421,7 @@ account, certificate principal and published units.
 
 ## Local LLM inference
 
-The engine-neutral contract a host's inference adapter publishes (`myInference.published`), the llama.cpp router or Basalt server behind it, and the metrics endpoints a host publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).
+The engine-neutral contract a host's inference adapter publishes (`myInference.published`), the llama.cpp router or Basalt server behind it, the HTTPS front doors a server generates for the backends it fronts (`myLlmGateway`), and the metrics endpoints it publishes for them; procedures are in the [local LLM runbook](../runbooks/local-llm.md).
 
 ### `myBasalt.allowedClients`
 
@@ -2644,6 +2644,18 @@ TCP port the server listens on.
 - **Default:** `8080`
 - **Declared in:** [`modules/system/basalt.nix`](../../modules/system/basalt.nix)
 
+### `myInference.adapters.*.acceptsMultipleKeys`
+
+Whether the server itself accepts every client key in `llm.yaml`:
+the fleet's primary `llama-cpp/api_key` and the coding sandbox's
+`llama-cpp/sandbox_api_key`, each separately revocable. When false
+it accepts only the primary key, so a front door that also serves
+the sandbox checks both keys itself and forwards the primary one.
+
+- **Type:** `boolean`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
 ### `myInference.adapters.*.cudaCapabilities`
 
 CUDA compute capabilities the adapter compiles for on this host;
@@ -2769,6 +2781,18 @@ never an engine's own options.
 - **Type:** `null or (submodule)`
 - **Default:** the enabled adapter's contract; `null` when none is enabled
 - **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
+
+### `myInference.published.acceptsMultipleKeys`
+
+Whether the server itself accepts every client key in `llm.yaml`:
+the fleet's primary `llama-cpp/api_key` and the coding sandbox's
+`llama-cpp/sandbox_api_key`, each separately revocable. When false
+it accepts only the primary key, so a front door that also serves
+the sandbox checks both keys itself and forwards the primary one.
+
+- **Type:** `boolean`
+- **Default:** none (required)
 - **Declared in:** [`modules/system/_inference/published.nix`](../../modules/system/_inference/published.nix)
 
 ### `myInference.published.cudaCapabilities`
@@ -3237,13 +3261,127 @@ waiting for it to wake.
 - **Example:** `600`
 - **Declared in:** [`modules/system/_llama-cpp/common.nix`](../../modules/system/_llama-cpp/common.nix)
 
+### `myLlmGateway.backends`
+
+Inference hosts this server fronts, by `flake.lib.inferenceFleet`
+name. Each gets one route: `llm` when it is this host, otherwise
+`llm-<host>` proxied to its `lanAddress`.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "server"
+    "workstation"
+  ]
+  ```
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.credential`
+
+The client credential every route accepts, by reference: the
+environment variable name clients conventionally read it from
+and the sops file and key holding it. Never the value. A
+consumer declares `sops.secrets.<key>` with this `sopsFile`.
+
+- **Type:** `submodule`
+- **Default:**
+
+  ```nix
+  {
+    envVar = "LLAMA_API_KEY";
+    sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+    key = "llama-cpp/api_key";
+  }
+  ```
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.credential.envVar`
+
+Environment variable name for the key.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.credential.key`
+
+Key within `sopsFile`.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.credential.sopsFile`
+
+Encrypted sops file holding the key.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.routes`
+
+The front door generated for each backend, keyed by backend
+host: its forward-auth app `name`, the OpenAI API base `url`,
+and the backend's evaluated `aliases` with their
+`contextTokens` and `modalities`. Each backend's aliases are its
+own; two hosts may serve one alias name with different models.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** one entry per `backends` host
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.routes.<name>.aliases`
+
+The backend's aliases, from its published `evalTargets.targets`.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.routes.<name>.aliases.<name>.contextTokens`
+
+Context the backend serves for this alias.
+
+- **Type:** `positive integer, meaning >0`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.routes.<name>.aliases.<name>.modalities`
+
+Input modalities the alias accepts.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.routes.<name>.name`
+
+The `myAuthentik.forwardAuthApps` entry and host label of the route.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
+### `myLlmGateway.routes.<name>.url`
+
+OpenAI API base URL, `https://<name>.<serverDomain>/v1`.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
 ### `myLlmMetrics.endpoints`
 
 llama-server routers this host should publish metrics for,
 keyed by the name that lands in the `llama_server` label.
-Contributed by the route modules that already know an
-endpoint exists — `llm.nix` for this host's own router,
-the route module for a remote router.
+Contributed by modules/apps/llm-gateway.nix, one per
+`myLlmGateway.backends` host.
 
 Reachability is the only requirement: nothing here has to
 run locally, and an endpoint that is down publishes
