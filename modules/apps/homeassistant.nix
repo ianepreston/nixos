@@ -184,7 +184,12 @@
         kind = "postgres";
         order = 70;
         units = [ "home-assistant.service" ];
-        paths = [ "/var/lib/hass" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "homeassistant";
+          }
+        ];
         database = "hass";
         health.url = "http://127.0.0.1:8123/manifest.json";
       };

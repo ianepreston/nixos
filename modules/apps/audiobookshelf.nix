@@ -19,7 +19,12 @@ _: {
         kind = "sqlite";
         order = 20;
         units = [ "audiobookshelf.service" ];
-        paths = [ "/var/lib/audiobookshelf" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "audiobookshelf";
+          }
+        ];
         health.url = "http://127.0.0.1:13378/healthcheck";
       };
 

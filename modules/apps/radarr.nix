@@ -34,7 +34,12 @@ in
         kind = "sqlite";
         order = 220;
         units = [ "radarr.service" ];
-        paths = [ "/var/lib/radarr" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "radarr";
+          }
+        ];
       };
 
       myAuthentik.forwardAuthApps.radarr = {

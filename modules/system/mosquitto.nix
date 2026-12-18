@@ -125,7 +125,12 @@ _: {
           kind = "volume";
           order = 150;
           units = [ "mosquitto.service" ];
-          paths = [ "/var/lib/mosquitto" ];
+          stateRefs = [
+            {
+              kind = "native";
+              name = "mosquitto";
+            }
+          ];
         };
       };
     };

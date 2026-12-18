@@ -99,7 +99,12 @@
         kind = "sqlite";
         order = 260;
         units = [ "podman-shelfmark.service" ];
-        paths = [ "/var/lib/containers/shelfmark" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "shelfmark";
+          }
+        ];
         health.url = "http://127.0.0.1:8085/api/health";
       };
 

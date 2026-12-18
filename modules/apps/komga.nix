@@ -29,7 +29,12 @@ _: {
         kind = "sqlite";
         order = 100;
         units = [ "komga.service" ];
-        paths = [ "/var/lib/komga" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "komga";
+          }
+        ];
       };
 
       myAuthentik.oidcApps.komga = {

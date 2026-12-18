@@ -70,6 +70,17 @@ _: {
         '';
     in
     {
+      options.mySqliteQuiesce.stagingRoot = lib.mkOption {
+        type = lib.types.str;
+        default = stagingRoot;
+        readOnly = true;
+        description = ''
+          Root under which each app's staged copies land, published for
+          consumers (the restic path here, the recovery manifest) so none
+          restates it.
+        '';
+      };
+
       options.mySqliteQuiesce.apps = lib.mkOption {
         default = { };
         description = ''
@@ -81,32 +92,59 @@ _: {
           the nightly restic snapshot.
         '';
         type = lib.types.attrsOf (
-          lib.types.submodule {
-            options.databases = lib.mkOption {
-              type = lib.types.listOf lib.types.str;
-              description = ''
-                Absolute paths to SQLite files. The basename ends up
-                in /var/backup/sqlite/<name>/<basename>, so basenames
-                must be distinct within an app: no two entries may share
-                a staged file. A collision between names known at
-                evaluation fails evaluation. Staged names may only use
-                letters, digits and `._+@%,:=~-`, because sqlite's
-                `.backup` takes them unquoted; a literal path with any
-                other basename fails evaluation.
-                An entry may be a glob for a path the app picks at
-                runtime (wealthfolio's per-profile directory); it must
-                match exactly one file, and the quiesce unit fails
-                otherwise. Recovery resolves the same glob on restore.
-                When a glob's last component is anything but a plain
-                safe name (a pattern, a shell escape such as
-                `plain\.db`), its staged name is checked once resolved:
-                the unit fails before writing any staged copy if two
-                entries would share one or a resolved name has any
-                other character. A hidden file only matches a pattern
-                that spells out its leading dot (`.*.db`).
-              '';
-            };
-          }
+          lib.types.submodule (
+            { name, config, ... }:
+            {
+              options = {
+                databases = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  description = ''
+                    Absolute paths to SQLite files. The basename ends up
+                    in /var/backup/sqlite/<name>/<basename>, so basenames
+                    must be distinct within an app: no two entries may share
+                    a staged file. A collision between names known at
+                    evaluation fails evaluation. Staged names may only use
+                    letters, digits and `._+@%,:=~-`, because sqlite's
+                    `.backup` takes them unquoted; a literal path with any
+                    other basename fails evaluation.
+                    An entry may be a glob for a path the app picks at
+                    runtime (wealthfolio's per-profile directory); it must
+                    match exactly one file, and the quiesce unit fails
+                    otherwise. Recovery resolves the same glob on restore.
+                    When a glob's last component is anything but a plain
+                    safe name (a pattern, a shell escape such as
+                    `plain\.db`), its staged name is checked once resolved:
+                    the unit fails before writing any staged copy if two
+                    entries would share one or a resolved name has any
+                    other character. A hidden file only matches a pattern
+                    that spells out its leading dot (`.*.db`).
+                  '';
+                };
+                stagingDir = lib.mkOption {
+                  type = lib.types.str;
+                  default = "${stagingRoot}/${name}";
+                  defaultText = lib.literalExpression ''"${stagingRoot}/<name>"'';
+                  readOnly = true;
+                  description = "Directory this app's staged copies are written to.";
+                };
+                staged = lib.mkOption {
+                  type = lib.types.listOf (lib.types.attrsOf lib.types.str);
+                  default = map (live: {
+                    inherit live;
+                    staged = "${config.stagingDir}/${baseNameOf live}";
+                  }) config.databases;
+                  defaultText = lib.literalMD "one `{ live, staged }` pair per `databases` entry";
+                  readOnly = true;
+                  description = ''
+                    Each database and the staged copy it is written to, in
+                    `databases` order. A glob's `live` is the glob itself and its
+                    `staged` name is the glob's last component; recovery resolves
+                    the glob on restore.
+                  '';
+                };
+              };
+            }
+          )
         );
       };
 
@@ -116,7 +154,7 @@ _: {
         systemd.tmpfiles.rules = [
           "d ${stagingRoot} 0700 root root -"
         ]
-        ++ lib.mapAttrsToList (name: _: "d ${stagingRoot}/${name} 0700 root root -") apps;
+        ++ lib.mapAttrsToList (_: app: "d ${app.stagingDir} 0700 root root -") apps;
 
         services.restic.backups.server.paths = [ stagingRoot ];
 
@@ -134,7 +172,7 @@ _: {
             script = ''
               set -euo pipefail
               shopt -s nullglob
-              dstdir=${lib.escapeShellArg "${stagingRoot}/${name}"}
+              dstdir=${lib.escapeShellArg app.stagingDir}
             ''
             + (
               if needsRuntimeCheck app then
@@ -185,7 +223,7 @@ _: {
               assertion = false;
               message = "mySqliteQuiesce.apps.${lib.strings.escapeNixIdentifier name}.databases: ${
                 lib.concatMapStringsSep ", " (db: "`${db}`") dbs
-              } all stage to ${stagingRoot}/${name}/${base}; each database needs a distinct basename.";
+              } all stage to ${app.stagingDir}/${base}; each database needs a distinct basename.";
             }) (staticCollisions app)
           ) apps
         );

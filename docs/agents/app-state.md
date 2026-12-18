@@ -6,6 +6,30 @@
 restic path (unless `backup = false`), and the `expectedPreservedDirs` guard in
 `modules/profiles/server-apps.nix`. There is no profile edit to make.
 
+`backup` is also the one owner of what restic leaves out of the state
+directory and of how recovery restores around it. `backup = false` is
+shorthand for `backup.enable = false`. Since recovery restores with restic's
+`--delete`, an exclusion must say what happens to the excluded live data;
+evaluation fails otherwise:
+
+```nix
+myAppState.jellyfin = {
+  stateDir = "/var/lib/jellyfin";
+  backup = {
+    exclude = [ "metadata" ]; # rendered into restic's exclude list
+    restoreSubset = [ "data" "config" "plugins" "root" ]; # restore around it
+  };
+};
+myAppState.paperless-ngx.backup = {
+  exclude = [ "llm_index" ];
+  restoreDeletesExcluded = true; # a whole restore removes it; the app rebuilds it
+};
+```
+
+Don't add `services.restic.backups.server.exclude` for one app's state: a
+literal exclude under a restored path fails the recovery assertions.
+Cross-app container globs stay in `modules/system/server-backups.nix`.
+
 ## Two state checks, and what each catches
 
 Both run only where preservation is enabled (the server hosts).
@@ -93,14 +117,67 @@ and `recovery:all` runs enabled entries sorted by their `order`. Don't add a
 Taskfile registry entry or an aggregate list. An app that is preserved and
 backed up but has no `myRecovery.apps` entry is restorable only by hand.
 
-| Shape                                              | `kind`       | Metadata to declare                                                                                                                                                     |
-| -------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Container, no postgres                             | `"volume"`   | `units = [ "podman-<app>.service" ]; paths = [ ... ];`                                                                                                                  |
-| Container + `myPostgresApp.<app>`                  | `"postgres"` | Container unit, database name (respecting any override), paths outside `/var/backup/postgresql`                                                                         |
-| Native + `myPostgresApp.<app>`                     | `"postgres"` | Every consumer service, database role/name, any on-disk state path                                                                                                      |
-| Native + `mySqliteQuiesce.apps.<app>`              | `"sqlite"`   | Unit and state path. `/var/backup/sqlite/<app>` and the staged-to-live swaps derive from `mySqliteQuiesce.apps.<app>.databases`; `sqliteOwner = "@env@"` is the default |
-| Native, no postgres or quiesce                     | `"volume"`   | Unit and state path                                                                                                                                                     |
-| Timer-driven oneshot container (e.g. spierscraper) | `"volume"`   | Empty `units` and its state path                                                                                                                                        |
+Restore paths derive from the state owner. `stateRefs` has no default, so
+every entry names what it restores:
+
+- `{ kind = "native"; name = "<app>"; }` restores `myAppState.<app>.stateDir`,
+  or only its `backup.restoreSubset`.
+- `{ kind = "container"; name = "<app>"; }` restores the minimal roots of
+  `myContainerApp.<app>.stateDirs` (children of a listed parent are dropped).
+- `stateRefs = [ ];` for a database-only app (miniflux) with no on-disk state.
+
+`paths` is only for extra data no state declaration owns. Evaluation fails,
+naming the fix, on a reference that resolves to nothing or to state that is
+not backed up, on one state claimed by two entries, on an explicit path that
+duplicates or overlaps a derived one or another owner's state, and on the
+SQLite staging root in `paths`.
+
+Every entry must also satisfy the restore invariant written above
+`appProblems` in `modules/system/recovery.nix`, checked against everything
+the template passes to `restic restore --delete` (derived paths, subset,
+`paths`, SQLite staging, the postgres dump directory) and every restic
+exclusion line (each list element split into the lines restic's exclude
+file holds):
+
+- every exclusion line, restore path and policy subpath is printable ASCII
+  (bytes 0x20-0x7E, checked against an explicit allowlist): restic trims
+  with Go's `strings.TrimSpace`, which also strips Unicode spaces such as
+  U+00A0, so no non-ASCII byte is accepted anywhere;
+- every exclusion line is one restic uses verbatim: no `$` (environment
+  expansion), `.` or `..` components, `//`, trailing `/`, surrounding
+  whitespace, control characters or `#` comments, since recovery does not
+  emulate restic's trimming, expansion and path cleaning;
+- each restore path is a literal path (no restic pattern syntax `*?[\$`,
+  whitespace, `.` or `..`) inside a restic backup path; policy subpaths are
+  held to the same rule;
+- a `volume` entry restores at least one path, since no `--include` means
+  the whole snapshot;
+- no exclusion may match a restore path or an ancestor of one;
+- an exclusion that may match below a restore path needs its owner's
+  acknowledgement: the referenced state's `restoreDeletesExcluded`, or
+  `myRecovery.deletableExcludes` (the shared container cache globs in
+  `server-backups.nix`).
+
+Pattern exclusions are matched conservatively: any pattern syntax in a
+component matches every name. `nix eval` of `myRecovery.manifest` fails on
+the same assertions, and on any backup-policy assertion of a state it
+references, since it skips system assertions.
+
+| Shape                                              | `kind`       | Metadata to declare                                                                                                                                                                |
+| -------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container, no postgres                             | `"volume"`   | `units = [ "podman-<app>.service" ]`; container `stateRefs`                                                                                                                        |
+| Container + `myPostgresApp.<app>`                  | `"postgres"` | Container unit, database name (respecting any override), container `stateRefs`                                                                                                     |
+| Native + `myPostgresApp.<app>`                     | `"postgres"` | Every consumer service, database role/name, native `stateRefs` (or `[ ]` when database-only)                                                                                       |
+| Native + `mySqliteQuiesce.apps.<app>`              | `"sqlite"`   | Unit and native `stateRefs`. The staging directory and staged-to-live swaps come from `mySqliteQuiesce.apps.<app>.stagingDir` / `.staged`; `sqliteOwner = "@env@"` is the default |
+| Native, no postgres or quiesce                     | `"volume"`   | Unit and native `stateRefs`                                                                                                                                                        |
+| Timer-driven oneshot container (e.g. spierscraper) | `"volume"`   | Empty `units` and container `stateRefs`                                                                                                                                            |
+
+`checks.<system>.recovery-contract` (`modules/flake/checks-recovery.nix`,
+cases in `modules/flake/_recovery-contract/cases.nix`) covers the derivation,
+every rejection above (each surface with wildcard, ancestor and staging
+variants), and a `--delete` model showing jellyfin's excluded
+artwork survives a subset restore while paperless' index is removed only
+because its policy says so.
 
 For apps with an HTTP endpoint, set `health.url` so the dispatcher fails a
 botched restore. Override the default 200 / 30 retries / 2 s only when needed

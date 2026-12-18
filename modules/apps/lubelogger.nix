@@ -73,7 +73,12 @@ _: {
         kind = "postgres";
         order = 115;
         units = [ "lubelogger.service" ];
-        paths = [ stateDir ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "lubelogger";
+          }
+        ];
         database = "lubelogger";
         # Anonymous, and reports `fail` (HTTP 500) when the database
         # check fails, so a restore that left postgres unreachable fails

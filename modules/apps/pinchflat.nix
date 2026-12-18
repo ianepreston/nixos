@@ -31,7 +31,12 @@ _: {
         kind = "sqlite";
         order = 190;
         units = [ "pinchflat.service" ];
-        paths = [ "/var/lib/pinchflat" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "pinchflat";
+          }
+        ];
       };
 
       sops.secrets."pinchflat/secret_key_base" = {

@@ -108,7 +108,12 @@ in
         kind = "volume";
         order = 240;
         units = [ "sabnzbd.service" ];
-        paths = [ "/var/lib/sabnzbd" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "sabnzbd";
+          }
+        ];
       };
 
       myObservability.metricRuleGroups.sabnzbd.groups = [

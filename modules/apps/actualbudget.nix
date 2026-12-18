@@ -22,7 +22,12 @@ _: {
         kind = "volume";
         order = 10;
         units = [ "podman-actualbudget.service" ];
-        paths = [ "/var/lib/containers/actualbudget" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "actualbudget";
+          }
+        ];
       };
 
       myAuthentik.oidcApps.actualbudget = {

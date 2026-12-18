@@ -14,7 +14,12 @@ _: {
         kind = "sqlite";
         order = 30;
         units = [ "bazarr.service" ];
-        paths = [ "/var/lib/bazarr" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "bazarr";
+          }
+        ];
         health.url = "http://127.0.0.1:6767/";
       };
 

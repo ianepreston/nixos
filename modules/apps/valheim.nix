@@ -536,7 +536,12 @@ _: {
               kind = "volume";
               order = 300;
               units = [ "podman-valheim.service" ];
-              paths = [ "/var/lib/containers/valheim" ];
+              stateRefs = [
+                {
+                  kind = "container";
+                  name = "valheim";
+                }
+              ];
             };
 
             sops = {

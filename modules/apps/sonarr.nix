@@ -34,7 +34,12 @@ in
         kind = "sqlite";
         order = 270;
         units = [ "sonarr.service" ];
-        paths = [ "/var/lib/sonarr" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "sonarr";
+          }
+        ];
       };
 
       myAuthentik.forwardAuthApps.sonarr = {
