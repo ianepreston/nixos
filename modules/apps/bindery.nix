@@ -184,8 +184,8 @@ _: {
           BINDERY_OIDC_ADMIN_GROUP = "Infrastructure";
           # BINDERY_ENFORCE_TENANCY deliberately left off (its default): every
           # authenticated user shares one catalogue and one set of monitored
-          # authors, because everything lands in the same bookorbit and
-          # audiobookshelf libraries anyway. Admin-only config gating applies
+          # authors, because everything lands in the one shared bookorbit
+          # library anyway. Admin-only config gating applies
           # regardless of this flag.
 
           # NOTE: BINDERY_LOCAL_AUTH_ENABLED is deliberately left at its `true`

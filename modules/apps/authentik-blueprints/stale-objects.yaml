@@ -29,6 +29,8 @@
 # `state: absent` is idempotent — once an object is gone the identifier
 # matches nothing — so entries can stay indefinitely.
 #
+#   audiobookshelf    retired audiobook and podcast server; its leftover
+#                     is an oauth2provider
 #   kapowarr          retired dev-only comics manager
 #   maintainerr       retired *arr-adjacent media-request janitor
 #   metube            retired yt-dlp frontend
@@ -115,6 +117,17 @@ entries:
     state: absent
     identifiers:
       name: shelfarr
+
+  # audiobookshelf's leftover is a plain OAuth2Provider (an oidcApps
+  # provider), like shelfarr's.
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: audiobookshelf
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: audiobookshelf
 
   - model: authentik_core.application
     state: absent
