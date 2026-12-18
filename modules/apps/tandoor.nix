@@ -80,7 +80,7 @@
 # route needs no edit here. The filter is
 # `upstreamBearerEnvVar == "LLAMA_API_KEY"`, which is precisely what
 # makes a forward-auth route a llama-server one — see
-# modules/apps/llm-caddy-auth.nix. A host with no such route (tests-server)
+# modules/apps/llm-gateway.nix. A host with no such route (tests-server)
 # gets an empty string, which is upstream's default: AI stays off.
 #
 # Membership is an **exact string match** against whatever was typed into

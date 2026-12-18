@@ -43,6 +43,8 @@ in
   config = lib.mkIf cfg.enable {
     myInference.adapters = lib.singleton {
       engine = "llama-cpp";
+      # The env file's LLAMA_API_KEY lists both keys (nixos.nix).
+      acceptsMultipleKeys = true;
       inherit (cfg) cudaCapabilities;
       evalTargets = evaluationExport;
       operator = {

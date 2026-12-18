@@ -18,9 +18,9 @@
       intel-quicksync
       server
       server-apps
-      # Route-only: fronts terra's Basalt server with TLS + authentik.
-      # No inference runs here (see modules/apps/llm-terra.nix).
-      llm-terra
+      # Route-only: fronts terra's Basalt server with TLS + authentik
+      # (`myLlmGateway.backends` below). No inference runs here.
+      llm-gateway
       # Imported here rather than via a profile so a future move to a
       # dedicated runner box is a one-line change. See #180.
       github-runner
@@ -46,6 +46,9 @@
         # measured memory headroom; see the resource guard in
         # ../system/github-runner.nix before raising it.
         myGithubRunner.instances = 3;
+
+        # `llm-terra`, terra's front door (modules/apps/llm-gateway.nix).
+        myLlmGateway.backends = [ "terra" ];
 
         # NetworkManager keeps its DHCP leases and the secret_key behind
         # stable-privacy IPv6 addresses in /var/lib/NetworkManager, which is

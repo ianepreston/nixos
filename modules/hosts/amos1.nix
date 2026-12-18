@@ -19,12 +19,11 @@
       nvidia-exporter
       server
       server-apps
-      # Fronts terra's Basalt server with TLS + authentik; no inference of
-      # its own (see modules/apps/llm-terra.nix).
-      llm-terra
-      # amos1's *own* llama-server: the daemon plus its route.
+      # TLS + authentik front doors for amos1's own llama-server and
+      # terra's Basalt server (`myLlmGateway.backends` below).
+      llm-gateway
+      # amos1's *own* llama-server daemon.
       llama-cpp
-      llm
       # Substitute CI-built paths from hpp-1's store (#936).
       nix-cache-client
     ])
@@ -98,6 +97,13 @@
                     };
               }
             )
+          ];
+
+          # One front door per backend: `llm` for this host's own server,
+          # `llm-terra` for terra's (modules/apps/llm-gateway.nix).
+          myLlmGateway.backends = [
+            "amos1"
+            "terra"
           ];
 
           # Always-on RTX 3070 inference; the fleet's only model while terra is off.

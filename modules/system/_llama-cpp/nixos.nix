@@ -40,6 +40,30 @@ in
   imports = [
     ./common.nix
     ./operator.nix
+    # The GGUF cache under impermanence (docs/runbooks/local-llm.md): a
+    # few GB that Hugging Face hands back on demand, so preserved but kept
+    # out of restic, and with nothing in restic there is no `recovery:`
+    # dispatcher. `myAppState` is declared only where the server profile
+    # imports modules/system/app-state.nix, hence the guard.
+    #
+    # DynamicUser + StateDirectory, so the real storage is the private
+    # path. systemd chowns an existing StateDirectory to the on-disk
+    # sentinel (nobody:nogroup 0755) before ExecStart, but only then: a
+    # tmpfiles re-setup on a later switch re-applies whatever owner
+    # preservation declares, under the running unit. `dynamicUser` declares
+    # the sentinel so the two agree (#949).
+    (
+      { options, ... }:
+      {
+        config = lib.optionalAttrs (options ? myAppState) {
+          myAppState.llama-cpp = lib.mkIf cfg.enable {
+            stateDir = "/var/lib/private/llama-cpp";
+            dynamicUser = true;
+            backup = false;
+          };
+        };
+      }
+    )
   ];
   options.myLlamaCpp = {
     allowedClients = inference.allowedClientsOption ''
@@ -118,7 +142,7 @@ in
     # llm.yaml rather than the per-host file because the servers
     # fronting this need the same key: caddy injects it upstream on
     # behalf of an authentik-authenticated browser (see
-    # modules/apps/llm-terra.nix). llm.yaml lists exactly the hosts that
+    # modules/apps/llm-gateway.nix). llm.yaml lists exactly the hosts that
     # read either llama key (#505).
     #
     # The coding sandbox's session secret `llm` (#998) is a second,
@@ -127,7 +151,7 @@ in
     # list in LLAMA_API_KEY, and router children inherit the whole list.
     # The primary key stays first: every script that reads this file
     # for its own bearer token takes the first entry. Caddy's injected
-    # token comes from its own template (llm-caddy-auth.nix) and stays
+    # token comes from its own template (llm-gateway.nix) and stays
     # the primary key alone.
     sops = {
       secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";

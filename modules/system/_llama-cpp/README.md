@@ -6,10 +6,12 @@ the host's GPU, a sops-fed API key, and a source-scoped firewall hole
 for hosts that serve other machines on the LAN.
 
 Deliberately daemon-only. The HTTPS/authentik front door is *not* part
-of this module: on a server the route is a `myAuthentik.forwardAuthApps`
-entry next to the rest of the app fleet. terra runs Basalt instead
-(`modules/system/basalt.nix`, #1232), fronted by a route on the servers
-(`modules/apps/llm-terra.nix`).
+of this module: a server's LLM gateway (`modules/apps/llm-gateway.nix`)
+generates it from the published contract for every backend it fronts,
+this host's own included. terra runs Basalt instead
+(`modules/system/basalt.nix`, #1232), fronted the same way. The module
+does own the model cache's `myAppState` entry (preserve-only, guarded so a
+host without the server profile's `myAppState` still evaluates).
 
 The module is the llama.cpp adapter of the
 [inference contract](../_inference/README.md): consumers read

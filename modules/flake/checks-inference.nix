@@ -172,6 +172,7 @@ let
         };
         config.myInference.adapters = lib.singleton {
           engine = "llama-cpp";
+          acceptsMultipleKeys = true;
           cudaCapabilities = [ ];
           evalTargets = { };
           operator = {

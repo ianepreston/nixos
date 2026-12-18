@@ -47,6 +47,16 @@ in
         ];
         description = "The engine serving this host's API, for the operator tasks that differ per engine (how weights are fetched, listed and pruned).";
       };
+      acceptsMultipleKeys = lib.mkOption {
+        type = lib.types.bool;
+        description = ''
+          Whether the server itself accepts every client key in `llm.yaml`:
+          the fleet's primary `llama-cpp/api_key` and the coding sandbox's
+          `llama-cpp/sandbox_api_key`, each separately revocable. When false
+          it accepts only the primary key, so a front door that also serves
+          the sandbox checks both keys itself and forwards the primary one.
+        '';
+      };
       cudaCapabilities = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         description = ''
