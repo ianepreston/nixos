@@ -128,12 +128,14 @@ _: {
       # `services.restic.backups.server.exclude`: policy excludes, the shared
       # container globs, anything hand-written, each element split into the
       # lines restic reads):
-      #   0. every line of E is one restic uses verbatim (`lineProblem`: no
-      #      `$`, `.`/`..`, `//`, trailing `/`, surrounding whitespace, control
-      #      character or comment), so the matcher sees what restic matches;
+      #   0. every line of E is one restic uses verbatim (`lineProblem`:
+      #      printable ASCII bytes only, and no `$`, `.`/`..`, `//`, trailing
+      #      `/`, surrounding space or comment), so the matcher sees what
+      #      restic matches;
       #      checked once for the host in `recoveryAssertions`;
-      #   1. every path in R is an absolute literal path (no restic pattern
-      #      syntax, whitespace, `.` or `..`) inside a restic backup path, so
+      #   1. every path in R is an absolute literal path (printable ASCII
+      #      only; no restic pattern syntax, whitespace, `.` or `..`) inside a
+      #      restic backup path, so
       #      its `--include` selects exactly that data and the snapshot has it;
       #   2. a volume entry's R is non-empty: with no `--include` the
       #      template restores, and `--delete`s, the whole snapshot;
@@ -199,7 +201,7 @@ _: {
         # Invariant 1.
         ++ map (
           r:
-          "${at}: restore path `${r}` must be an absolute, normalized literal path (no trailing `/`, `.`, `..`, whitespace or restic pattern syntax such as `*`, `?`, `[`, `\\` or `$`)."
+          "${at}: restore path `${r}` must be an absolute, normalized literal path of printable ASCII (no non-ASCII bytes, trailing `/`, `.`, `..`, whitespace or restic pattern syntax such as `*`, `?`, `[`, `\\` or `$`)."
         ) (lib.filter (r: !resticPaths.isLiteralPath r) restored)
         ++ map (
           r: "${at}: restore path `${r}` is not inside any restic backup path, so no snapshot holds it."
@@ -249,7 +251,7 @@ _: {
         # Invariant 0.
         map (l: {
           assertion = false;
-          message = "myRecovery: restic exclusion line `${l}` ${resticPaths.lineProblem l}; recovery can only check exclusions restic reads verbatim, so write it as one canonical line (no `$`, `.` or `..` components, `//`, trailing `/`, surrounding whitespace, control characters or comments).";
+          message = "myRecovery: restic exclusion line `${l}` ${resticPaths.lineProblem l}; recovery can only check exclusions restic reads verbatim, so write it as one canonical line of printable ASCII (no `$`, `.` or `..` components, `//`, trailing `/`, surrounding whitespace, control or non-ASCII characters, or comments).";
         }) badExcludeLines
         ++ lib.mapAttrsToList (name: app: {
           assertion =

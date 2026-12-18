@@ -139,6 +139,10 @@ the template passes to `restic restore --delete` (derived paths, subset,
 exclusion line (each list element split into the lines restic's exclude
 file holds):
 
+- every exclusion line, restore path and policy subpath is printable ASCII
+  (bytes 0x20-0x7E, checked against an explicit allowlist): restic trims
+  with Go's `strings.TrimSpace`, which also strips Unicode spaces such as
+  U+00A0, so no non-ASCII byte is accepted anywhere;
 - every exclusion line is one restic uses verbatim: no `$` (environment
   expansion), `.` or `..` components, `//`, trailing `/`, surrounding
   whitespace, control characters or `#` comments, since recovery does not

@@ -127,7 +127,7 @@ let
   at = name: "myRecovery.apps.${name}";
   literalMsg =
     name: r:
-    "${at name}: restore path `${r}` must be an absolute, normalized literal path (no trailing `/`, `.`, `..`, whitespace or restic pattern syntax such as `*`, `?`, `[`, `\\` or `$`).";
+    "${at name}: restore path `${r}` must be an absolute, normalized literal path of printable ASCII (no non-ASCII bytes, trailing `/`, `.`, `..`, whitespace or restic pattern syntax such as `*`, `?`, `[`, `\\` or `$`).";
   outsideMsg =
     name: r:
     "${at name}: restore path `${r}` is not inside any restic backup path, so no snapshot holds it.";
@@ -142,11 +142,31 @@ let
     "${at name}: a volume entry must restore at least one path; with no `--include`, `restic restore --delete` restores the whole snapshot. Reference its state in `stateRefs` or list `paths`.";
   lineMsg =
     l: reason:
-    "myRecovery: restic exclusion line `${l}` ${reason}; recovery can only check exclusions restic reads verbatim, so write it as one canonical line (no `$`, `.` or `..` components, `//`, trailing `/`, surrounding whitespace, control characters or comments).";
+    "myRecovery: restic exclusion line `${l}` ${reason}; recovery can only check exclusions restic reads verbatim, so write it as one canonical line of printable ASCII (no `$`, `.` or `..` components, `//`, trailing `/`, surrounding whitespace, control or non-ASCII characters, or comments).";
   dotReason = "has a `.` or `..` component, which restic cleans away";
   dollarReason = "contains `$`, which restic expands from the environment";
   spaceReason = "has leading or trailing whitespace, which restic's exclude-file reader trims";
-  controlReason = "contains a control character (tab, carriage return or similar)";
+  controlReason = "contains a byte outside printable ASCII (a control character, Unicode whitespace or any other non-ASCII character)";
+  # Code points restic's strings.TrimSpace strips or that hide in a path,
+  # built from JSON escapes so the source stays ASCII.
+  u = hex: builtins.fromJSON ''"\u${hex}"'';
+  nonAscii = {
+    nbsp = u "00a0";
+    nel = u "0085";
+    thinSpace = u "2009";
+    ideographicSpace = u "3000";
+    zeroWidthSpace = u "200b";
+    bom = u "feff";
+  };
+  # Each placed where it is hardest to see: trailing, or leading for the BOM.
+  nonAsciiPlacements = with nonAscii; [
+    (x: x + nbsp)
+    (x: x + nel)
+    (x: x + thinSpace)
+    (x: x + ideographicSpace)
+    (x: x + zeroWidthSpace)
+    (x: bom + x)
+  ];
   # server-backups.nix's shared container cache globs.
   containerCacheGlobs = [
     "/var/lib/containers/*/cache"
@@ -884,6 +904,41 @@ in
       };
     };
 
+    # Non-ASCII bytes on every surface: an exclusion line, a restore path
+    # from state, from a container and listed explicitly. restic would trim
+    # the Unicode spaces (Go's strings.TrimSpace), so none may pass.
+    non-ascii-exclusion-lines-fail = {
+      module = {
+        myAppState.app.stateDir = "/srv/app";
+        services.restic.backups.server.exclude = map (f: f "/srv/app/data") nonAsciiPlacements;
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = map (f: lineMsg (f "/srv/app/data") controlReason) nonAsciiPlacements;
+    };
+
+    non-ascii-restore-paths-fail = {
+      module = {
+        myAppState.st.stateDir = "/srv/st" + nonAscii.nbsp;
+        myContainerApp.ct.stateDirs = [ (nonAscii.bom + "/c/ct") ];
+        services.restic.backups.server.paths = [
+          "/c"
+          "/srv"
+        ];
+      }
+      // entry 10 "app" {
+        stateRefs = [
+          (native "st")
+          (container "ct")
+        ];
+        paths = [ ("/srv/x" + nonAscii.zeroWidthSpace) ];
+      };
+      fail = map (literalMsg "app") [
+        ("/srv/st" + nonAscii.nbsp)
+        (nonAscii.bom + "/c/ct")
+        ("/srv/x" + nonAscii.zeroWidthSpace)
+      ];
+    };
+
     backup-policy-ambiguities-fail = {
       module.myAppState = {
         undecided = {
@@ -955,5 +1010,7 @@ in
     "nl\nx"
     "tab\tx"
     "**"
-  ];
+  ]
+  # The reviewer's `data<U+00A0>` and every other non-ASCII placement.
+  ++ map (f: f "data") nonAsciiPlacements;
 }

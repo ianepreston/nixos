@@ -14,28 +14,52 @@
 # Nothing here emulates that pipeline. `excludeLines` splits list elements
 # into the lines restic reads, and `lineProblem` refuses any line whose
 # meaning depends on a step this matcher does not model (trimming,
-# comments, expansion, cleaning, control characters), so `reach` only ever
-# sees lines restic uses verbatim.
+# comments, expansion, cleaning), so `reach` only ever sees lines restic
+# uses verbatim.
+#
+# Every line, policy subpath and restore path must first consist of
+# printable ASCII bytes (0x20-0x7E). restic trims with Go's
+# strings.TrimSpace, which also strips Unicode spaces (U+0085, U+00A0,
+# U+2000-U+200A, U+3000, ...), and Nix regex character classes are
+# byte-based and locale-dependent, so neither side's notion of whitespace
+# can be trusted outside ASCII. The check compares each byte against an
+# explicit allowlist instead of a character class; once it passes, the
+# POSIX classes below only ever see ASCII.
 { lib }:
 let
+  # Printable ASCII, 0x20 (space) to 0x7E, spelled out.
+  printableBytes = lib.stringToCharacters (
+    " !\"#$%&'()*+,-./0123456789:;<=>?@"
+    + lib.concatStrings lib.strings.upperChars
+    + "[\\]^_`"
+    + lib.concatStrings lib.strings.lowerChars
+    + "{|}~"
+  );
   components = p: lib.filter (c: c != "") (lib.splitString "/" p);
   # Any character restic (or the exclude file's line parsing) gives meaning.
   patternChar = c: builtins.match ''.*[][*?\\$[:space:]].*'' c != null;
   plainComponent = c: c != "." && c != ".." && !patternChar c;
 in
 rec {
+  # Every byte of `s` is printable ASCII (space included; callers that
+  # forbid spaces reject them separately).
+  isPrintableAscii = s: lib.all (c: lib.elem c printableBytes) (lib.stringToCharacters s);
+
   # `a` equals `b` or lies under it, on a path-component boundary.
   within = a: b: a == b || lib.hasPrefix "${b}/" a;
 
-  # Absolute, normalized and free of pattern syntax: `/a/b`, never `/a/`,
-  # `/a//b`, `/a/../b`, `/a*` or `/a b`.
-  isLiteralPath = p: builtins.match "(/[^/]+)+" p != null && lib.all plainComponent (components p);
+  # Printable ASCII, absolute, normalized and free of pattern syntax:
+  # `/a/b`, never `/a/`, `/a//b`, `/a/../b`, `/a*`, `/a b` or `/a<U+00A0>`.
+  isLiteralPath =
+    p:
+    isPrintableAscii p && builtins.match "(/[^/]+)+" p != null && lib.all plainComponent (components p);
 
   # The same for a path relative to a state directory. A leading `!` is
   # refused too, so no subpath can read as a negated exclude line.
   isLiteralSubpath =
     p:
-    builtins.match "[^/]+(/[^/]+)*" p != null
+    isPrintableAscii p
+    && builtins.match "[^/]+(/[^/]+)*" p != null
     && !lib.hasPrefix "!" p
     && lib.all plainComponent (components p);
 
@@ -51,8 +75,8 @@ rec {
       body = lib.removePrefix "!" l;
       bodyComponents = lib.splitString "/" body;
     in
-    if builtins.match ".*[[:cntrl:]].*" l != null then
-      "contains a control character (tab, carriage return or similar)"
+    if !isPrintableAscii l then
+      "contains a byte outside printable ASCII (a control character, Unicode whitespace or any other non-ASCII character)"
     else if builtins.match "[[:space:]].*|.*[[:space:]]" l != null then
       "has leading or trailing whitespace, which restic's exclude-file reader trims"
     else if lib.hasPrefix "#" l then
