@@ -274,10 +274,11 @@ in
 
   # True when `text`, with comments and insignificant whitespace removed, is
   # a single `reverse_proxy` to one target with nothing else to say: the case
-  # the typed fields declare instead. The target may be any one token (host,
-  # `host:port`, a scheme-prefixed address, `unix//<socket>`, a `{placeholder}`
-  # or a quoted string), after an optional `*` matcher, with an empty block or
-  # a block holding only `to <target>`. A path or named matcher, a second
+  # the typed fields declare instead. Bare forms: `reverse_proxy <target>`,
+  # optionally after a `*` matcher, and either followed by an empty block or
+  # written as a block holding only `to <target>`. The target is any one
+  # token, whatever it contains, or one quoted string; only a lone `{` or `}`
+  # is block syntax rather than a target. A path or named matcher, a second
   # upstream, or any directive in the block makes it routing the typed fields
   # may not express, and it is accepted.
   isBareProxy =
@@ -290,7 +291,7 @@ in
           builtins.split "[[:space:]]+" (lib.concatStringsSep " " uncommented)
         )
       );
-      target = "([^{}[:space:]][^[:space:]]*|[{][^[:space:]]*[}])";
+      target = ''("[^"]*"|[^{}[:space:]][^[:space:]]*|[{}][^[:space:]]+)'';
     in
     builtins.match "reverse_proxy ([*] )?(${target}( [{] [}])?|[{] to ${target} [}])" normalized
     != null;

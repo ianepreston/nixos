@@ -123,6 +123,30 @@
 
       # `render`: route name -> exact handle body; `fail`: every
       # `myCaddy.apps` assertion message the case must produce.
+      # Single-token targets, placeholders included, and every bare form
+      # they are rejected in.
+      bareTargets = {
+        placeholder-host = "{env.UPSTREAM_HOST}:8080";
+        placeholder-url = "http://{env.H}:{env.P}";
+        ipv6 = "[::1]:8080";
+        placeholder-port = "localhost:{env.PORT}";
+      };
+      bareForms = {
+        plain = t: "reverse_proxy ${t}\n";
+        comment = t: "reverse_proxy ${t} # backend\n";
+        star = t: "reverse_proxy * ${t}\n";
+        to = t: "reverse_proxy {\n  to ${t}\n}\n";
+      };
+      bareSpellings = lib.concatLists (
+        lib.mapAttrsToList (
+          tn: t:
+          lib.mapAttrsToList (fn: f: {
+            name = "${tn}-${fn}";
+            value = f t;
+          }) bareForms
+        ) bareTargets
+      );
+
       cases = {
         render-typed = {
           apps = {
@@ -344,25 +368,33 @@
             # Kept: each says something the typed fields don't, or more.
             twoupstreams.routeConfig = "reverse_proxy localhost:1 localhost:2";
             tworeaders.routeConfig = "reverse_proxy {\n  to localhost:1 localhost:2\n}\n";
+            twoplaceholders.routeConfig = "reverse_proxy {env.A} {env.B}\n";
+            toplaceholders.routeConfig = "reverse_proxy {\n  to {env.A} {env.B}\n}\n";
             pathmatcher.routeConfig = "reverse_proxy /api/* localhost:1";
             namedmatcher.routeConfig = "@api path /api/*\nreverse_proxy @api localhost:1";
             commentedheader.routeConfig = "reverse_proxy localhost:1 { # keep\n  header_up X-A b\n}\n";
             complex.routeConfig = sparkyLike;
             respond.routeConfig = "respond 204";
-          };
-          fail = map bare [
-            "bare"
-            "emptyblock"
-            "hostplaceholder"
-            "httpsscheme"
-            "placeholder"
-            "quoted"
-            "spaced"
-            "starmatcher"
-            "toblock"
-            "trailingcomment"
-            "unixsocket"
-          ];
+          }
+          // lib.listToAttrs (
+            map (b: lib.nameValuePair "bare-${b.name}" { routeConfig = b.value; }) bareSpellings
+          );
+          fail = map bare (
+            [
+              "bare"
+              "emptyblock"
+              "hostplaceholder"
+              "httpsscheme"
+              "placeholder"
+              "quoted"
+              "spaced"
+              "starmatcher"
+              "toblock"
+              "trailingcomment"
+              "unixsocket"
+            ]
+            ++ map (b: "bare-${b.name}") bareSpellings
+          );
         };
 
         # Host ownership is checked whichever alternative a route uses.
@@ -605,6 +637,24 @@
           fail = [ (fwBare "bare-proxy-config") ];
         };
 
+        twoplaceholder-proxy-config = {
+          app = {
+            port = 11;
+            proxyConfig = "header_up X-Upstream {env.A}\n";
+          };
+        };
+      }
+      // lib.mapAttrs' (
+        tn: t:
+        lib.nameValuePair "bare-proxy-config-${tn}" {
+          app = {
+            port = 12;
+            proxyConfig = bareForms.comment t;
+          };
+          fail = [ (fwBare "bare-proxy-config-${tn}") ];
+        }
+      ) bareTargets
+      // {
         bare-proxy-config-placeholder = {
           app = {
             port = 5;
