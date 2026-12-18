@@ -71,9 +71,23 @@
       resticMetrics = pkgs.writers.writePython3 "restic-metrics-server" {
         doCheck = false;
       } (builtins.readFile ./_server-backups/restic-metrics.py);
+
+      # Caches inside an app's own state dir, under the per-app dirs
+      # that `myContainerApp` contributes. Cross-app glob patterns only;
+      # see the `exclude` comment below.
+      containerCacheGlobs = [
+        "/var/lib/containers/*/cache"
+        "/var/lib/containers/*/Cache"
+        "/var/lib/containers/*/tmp"
+      ];
     in
     {
       imports = [ inputs.self.modules.nixos.mySqliteQuiesce ];
+
+      # A whole container-root restore runs restic's `--delete`, which
+      # removes these live caches; they are rebuilt, so recovery accepts
+      # that instead of rejecting every container entry.
+      myRecovery.deletableExcludes = containerCacheGlobs;
 
       # Operator-facing CLI for ad-hoc snapshot/restore work
       # (e.g. cross-host recovery from /mnt/<env>-backups/restic/<host>).
@@ -155,21 +169,14 @@
             "/var/backup/mysql"
           ];
 
-          # Caches inside an app's own state dir, under the per-app dirs
-          # that `myContainerApp` contributes.
-          #
           # Cross-app glob patterns only. An exclude that carves a
           # single app's state dir is `myAppState.<app>.backup.exclude`
           # in that app's module, where the rationale sits beside the
           # declaration that contributes the path and the same policy
           # tells recovery how to restore around it (see jellyfin's
-          # `metadata`, #569). A hand-written literal exclude under a
+          # `metadata`, #569). Any other exclusion that reaches a
           # restored path fails the recovery assertions.
-          exclude = [
-            "/var/lib/containers/*/cache"
-            "/var/lib/containers/*/Cache"
-            "/var/lib/containers/*/tmp"
-          ];
+          exclude = containerCacheGlobs;
 
           # `backup` takes an append lock, which coexists with the
           # metrics job's read lock but not with an exclusive one — and

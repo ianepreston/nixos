@@ -158,8 +158,7 @@
           # Deliberately NOT restored, all non-critical and self-healing:
           # log/ (logs), .jellyfin-data (zero-byte marker jellyfin rewrites
           # on start), and `Subtitle Edit/` (plugin dictionaries the plugin
-          # re-fetches — its space would not survive the space-split PATHS
-          # loop in the template anyway).
+          # re-fetches).
           #
           # On a from-scratch rebuild metadata/ is simply absent: jellyfin
           # comes up with no posters or headshots and repopulates them from

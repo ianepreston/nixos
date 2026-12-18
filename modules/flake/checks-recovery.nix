@@ -87,9 +87,10 @@
             differ name "assertion failures" want got
             ++ (
               if want != [ ] then
-                lib.optional (
-                  lib.any (lib.hasPrefix "myRecovery") want && manifestEvaluates cfg
-                ) "${name}: the manifest evaluated despite failing recovery assertions"
+                lib.optional (cfg.myRecovery.apps != { } && manifestEvaluates cfg != (c.manifestEvaluates or false))
+                  "${name}: the manifest ${
+                    if c.manifestEvaluates or false then "refused to evaluate" else "evaluated despite the failures"
+                  }"
               else
                 lib.concatLists (
                   lib.mapAttrsToList (app: paths: differ name "${app} paths" paths manifest.${app}.paths) (
@@ -113,20 +114,32 @@
                   )
                 )
             );
+          # Each bad subpath, as an exclusion and as a restore subset.
           badSubpath =
             p:
-            let
-              cfg = contract.evaluate pkgs {
-                myAppState.bad = {
-                  stateDir = "/srv/bad";
-                  backup.exclude = [ p ];
-                };
-              };
-            in
-            lib.optional (builtins.tryEval (builtins.deepSeq cfg.myAppState.bad.backup.exclude true)).success "bad-subpath: `${p}` was accepted as a backup subpath";
+            lib.concatMap
+              (
+                field:
+                let
+                  cfg = contract.evaluate pkgs {
+                    myAppState.bad = {
+                      stateDir = "/srv/bad";
+                      backup.${field} = [ p ];
+                    };
+                  };
+                in
+                lib.optional (builtins.tryEval (builtins.deepSeq cfg.myAppState.bad.backup.${field} true)).success
+                  "bad-subpath: `${p}` was accepted in backup.${field}"
+              )
+              [
+                "exclude"
+                "restoreSubset"
+              ];
+          model = name: m: differ "model ${name}" "files removed" m.deletes (contract.deleteModel m.args);
         in
         lib.concatLists (lib.mapAttrsToList check contract.cases)
-        ++ lib.concatMap badSubpath contract.badSubpaths;
+        ++ lib.concatMap badSubpath contract.badSubpaths
+        ++ lib.concatLists (lib.mapAttrsToList model contract.modelCases);
       packages = with pkgs; [
         bash
         coreutils
@@ -148,7 +161,7 @@
             (
               if contractProblems == [ ] then
                 ''
-                  echo "recovery-contract: ${toString (lib.length (lib.attrNames contract.cases))} compositions and ${toString (lib.length contract.badSubpaths)} rejected subpaths passed"
+                  echo "recovery-contract: ${toString (lib.length (lib.attrNames contract.cases))} compositions, ${toString (lib.length contract.badSubpaths)} rejected subpaths and ${toString (lib.length (lib.attrNames contract.modelCases))} --delete model cases passed"
                   touch "$out"
                 ''
               else

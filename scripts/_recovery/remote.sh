@@ -93,9 +93,14 @@ start_units() {
 #
 # --delete removes files at the destination, within the included paths, that
 # are not in the snapshot: a restore is a clean operation, not an overlay
-# (#217).
+# (#217). With no --include it would restore, and delete across, the whole
+# snapshot, so an empty path list is refused (the manifest also rejects it).
 restic_restore() {
   local includes=() p
+  if [ "$#" -eq 0 ]; then
+    echo "[!] refusing to restore with no include paths" >&2
+    exit 1
+  fi
   for p in "$@"; do
     includes+=(--include "$p")
   done

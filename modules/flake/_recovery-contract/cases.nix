@@ -1,19 +1,22 @@
-# Synthetic compositions for the recovery manifest's state references and
-# the `myAppState.<name>.backup` policy (modules/system/recovery.nix,
-# modules/system/app-state.nix, modules/system/sqlite-quiesce.nix).
+# Synthetic compositions for the recovery manifest's state references, its
+# restore invariant and the `myAppState.<name>.backup` policy
+# (modules/system/recovery.nix, modules/system/app-state.nix,
+# modules/system/sqlite-quiesce.nix).
 #
 # The real modules are evaluated with stub options for the rest of NixOS, so
 # the cases run on every system. Each case lists the manifest paths/swaps or
 # restic paths/excludes it must render, or the complete set of recovery and
-# backup-policy assertion messages it must fail with (a failing case's
-# manifest must also refuse to evaluate, since `nix eval` of the manifest
-# skips system assertions).
+# backup-policy assertion messages it must fail with. A failing case with
+# recovery entries must also refuse to evaluate its manifest (`nix eval` of
+# the manifest skips system assertions) unless `manifestEvaluates` says the
+# failure touches no referenced state.
 #
-# `deleteModel` replays `restic restore --delete` for the restored paths over
-# a live tree, with the backup's exclusions missing from the snapshot. The
-# jellyfin- and paperless-shaped cases use it to show the excluded live
-# artwork survives a subset restore and the paperless index is removed only
-# where the policy acknowledges it.
+# `deleteModel` replays the restore template's `restic restore --delete` over
+# a live tree, with everything the exclusions reach missing from the
+# snapshot; an empty include list restores the whole snapshot, as the
+# template would. The jellyfin- and paperless-shaped cases use it to show the
+# excluded live artwork survives a subset restore and the paperless index is
+# removed only where the policy acknowledges it.
 { inputs, lib }:
 let
   stubs =
@@ -95,11 +98,11 @@ let
     inherit name;
   };
 
-  within = a: b: a == b || lib.hasPrefix "${b}/" a;
-  # Live files left after restoring `restored` with `--delete` from a
-  # snapshot of `live` that lacks everything under `excluded`: under a
+  resticPaths = import ../../system/_app-state/restic-paths.nix { inherit lib; };
+  # Live files a restore of `restored` with `--delete` removes, from a
+  # snapshot of `live` that lacks every file an exclusion reaches: under a
   # restored path the snapshot wins (so excluded files go), elsewhere the
-  # live tree is untouched. Returns the live files the restore removes.
+  # live tree is untouched. No `--include` at all restores everything.
   deleteModel =
     {
       live,
@@ -107,12 +110,32 @@ let
       restored,
     }:
     let
-      snapshot = lib.filter (f: !lib.any (within f) excluded) live;
-      after =
-        lib.filter (f: !lib.any (within f) restored) live
-        ++ lib.filter (f: lib.any (within f) restored) snapshot;
+      snapshot = lib.filter (f: !lib.any (e: (resticPaths.reach e f).covers) excluded) live;
+      isRestored = f: restored == [ ] || lib.any (resticPaths.within f) restored;
+      after = lib.filter (f: !isRestored f) live ++ lib.filter isRestored snapshot;
     in
     lib.subtractLists after live;
+
+  at = name: "myRecovery.apps.${name}";
+  literalMsg =
+    name: r:
+    "${at name}: restore path `${r}` must be an absolute, normalized literal path (no trailing `/`, `.`, `..`, whitespace or restic pattern syntax such as `*`, `?`, `[`, `\\` or `$`).";
+  outsideMsg =
+    name: r:
+    "${at name}: restore path `${r}` is not inside any restic backup path, so no snapshot holds it.";
+  coversMsg =
+    name: e: r:
+    "${at name}: restic exclusion `${e}` may match restore path `${r}` or an ancestor, so the snapshot lacks data restic's `--delete` would remove from the live tree.";
+  underMsg =
+    name: e: r:
+    "${at name}: restic exclusion `${e}` may match below restore path `${r}`, so restic's `--delete` would remove that live data on restore. Declare it in the owning `myAppState.<name>.backup` policy, with `restoreSubset` (restore around it) or `restoreDeletesExcluded`.";
+  emptyVolumeMsg =
+    name:
+    "${at name}: a volume entry must restore at least one path; with no `--include`, `restic restore --delete` restores the whole snapshot. Reference its state in `stateRefs` or list `paths`.";
+  exactlyOneMsg =
+    name:
+    "myAppState.${name}.backup: `exclude` needs exactly one of `restoreSubset` (restore around the excluded data) or `restoreDeletesExcluded = true` (a whole restore removes it).";
+  restic = paths: { services.restic.backups.server.paths = paths; };
 
   jellyfinLive = map (f: "/var/lib/jellyfin/${f}") [
     "data/jellyfin.db"
@@ -131,6 +154,40 @@ let
 in
 {
   inherit evaluate deleteModel;
+
+  # The model itself, against the template's semantics.
+  modelCases = {
+    subset-keeps-unrestored-files = {
+      args = {
+        live = jellyfinLive;
+        excluded = [ "/var/lib/jellyfin/metadata" ];
+        restored = [ "/var/lib/jellyfin/data" ];
+      };
+      deletes = [ ];
+    };
+    empty-include-restores-whole-snapshot = {
+      args = {
+        live = jellyfinLive;
+        excluded = [ "/var/lib/jellyfin/metadata" ];
+        restored = [ ];
+      };
+      deletes = [
+        "/var/lib/jellyfin/metadata/library/ab/poster.jpg"
+        "/var/lib/jellyfin/metadata/People/A/headshot.jpg"
+      ];
+    };
+    glob-exclusion-is-missing-from-snapshot = {
+      args = {
+        live = jellyfinLive;
+        excluded = [ "/var/lib/*/metadata" ];
+        restored = [ "/var/lib/jellyfin" ];
+      };
+      deletes = [
+        "/var/lib/jellyfin/metadata/library/ab/poster.jpg"
+        "/var/lib/jellyfin/metadata/People/A/headshot.jpg"
+      ];
+    };
+  };
 
   cases = {
     native-whole-state = {
@@ -156,6 +213,12 @@ in
             "/c/two/b"
           ];
         };
+        # oci-containers.nix's restic contribution, not loaded here.
+        services.restic.backups.server.paths = [
+          "/c/ct"
+          "/c/two/a"
+          "/c/two/b"
+        ];
       }
       // lib.recursiveUpdate (entry 10 "ct" { stateRefs = [ (container "ct") ]; }) (
         entry 20 "two" { stateRefs = [ (container "two") ]; }
@@ -170,11 +233,13 @@ in
     };
 
     database-only-empty-state = {
-      module = entry 10 "db" {
-        kind = "postgres";
-        database = "db";
-        stateRefs = [ ];
-      };
+      module =
+        restic [ "/var/backup/postgresql" ]
+        // entry 10 "db" {
+          kind = "postgres";
+          database = "db";
+          stateRefs = [ ];
+        };
       paths.db = [ ];
     };
 
@@ -213,6 +278,7 @@ in
       module = {
         myAppState.app.stateDir = "/srv/app";
       }
+      // restic [ "/srv/extra" ]
       // entry 10 "app" {
         stateRefs = [ (native "app") ];
         paths = [ "/srv/extra" ];
@@ -274,6 +340,7 @@ in
           };
         };
       }
+      // restic [ "/var/backup/postgresql" ]
       // entry 180 "paperless-ngx" {
         kind = "postgres";
         database = "paperless_ngx";
@@ -295,6 +362,7 @@ in
       fail = [
         "myRecovery.apps.app.stateRefs: `container:phantom` names no myContainerApp.phantom declaration on this host."
         "myRecovery.apps.app.stateRefs: `native:ghost` names no myAppState.ghost declaration on this host."
+        (emptyVolumeMsg "app")
       ];
     };
 
@@ -315,6 +383,7 @@ in
       fail = [
         "myRecovery.apps.app.stateRefs: myAppState.cache is not backed up (`backup.enable = false`), so there is nothing to restore from it."
         "myRecovery.apps.app.stateRefs: myContainerApp.empty is not backed up (no `stateDirs`), so there is nothing to restore from it."
+        (outsideMsg "app" "/srv/cache")
       ];
     };
 
@@ -358,6 +427,11 @@ in
           "/c/ct"
           "/c/ct/config"
         ];
+        services.restic.backups.server.paths = [
+          "/c/ct"
+          "/var/backup/sqlite"
+          "/srv/dup"
+        ];
       }
       // entry 10 "app" {
         stateRefs = [ ];
@@ -373,7 +447,7 @@ in
       fail = [
         "myRecovery.apps.app.paths: `/c/ct/config` is state owned by myContainerApp.ct; reference it with `stateRefs = [ { kind = \"container\"; name = \"ct\"; } ]` instead of listing it."
         "myRecovery.apps.app.paths: `/srv/app` is state owned by myAppState.app; reference it with `stateRefs = [ { kind = \"native\"; name = \"app\"; } ]` instead of listing it."
-        "myRecovery.apps.app.paths: `/srv/trailing/` must be an absolute, normalized path (no trailing `/`, `.` or `..`)."
+        (literalMsg "app" "/srv/trailing/")
         "myRecovery.apps.app.paths: `/var/backup/sqlite/app` is SQLite staging, which comes from `mySqliteQuiesce.apps.<name>` with `kind = \"sqlite\"`; drop it from `paths`."
         "myRecovery.apps.app.paths: entries must be distinct."
       ];
@@ -389,8 +463,254 @@ in
       }
       // entry 10 "app" { stateRefs = [ (native "app") ]; };
       fail = [
-        "myRecovery.apps.app: restic excludes `/srv/app/cache`, under restored path `/srv/app`, so restic's `--delete` would remove that live data on restore. Declare the exclusion in the owner's `myAppState.<name>.backup` policy, with `restoreSubset` or `restoreDeletesExcluded`."
+        (underMsg "app" "/srv/app/cache" "/srv/app")
+        (underMsg "app" "/srv/*/tmp" "/srv/app")
       ];
+    };
+
+    # B1: an empty volume restore would include, and `--delete` across,
+    # the whole snapshot.
+    empty-volume-restore-fails = {
+      module = entry 10 "app" { stateRefs = [ ]; };
+      fail = [ (emptyVolumeMsg "app") ];
+    };
+
+    # B2: pattern syntax on every restore-path surface.
+    pattern-restore-paths-fail = {
+      module = {
+        myAppState.st.stateDir = "/srv/st?";
+        myContainerApp.ct.stateDirs = [ "/c/ct*" ];
+        services.restic.backups.server.paths = [
+          "/c"
+          "/srv"
+        ];
+      }
+      // entry 10 "app" {
+        stateRefs = [
+          (native "st")
+          (container "ct")
+        ];
+        paths = [
+          "/srv/app*"
+          "/srv/[ab]"
+          "/srv/x\\y"
+          "/srv/$HOME"
+          "/srv/a b"
+        ];
+      };
+      fail = map (literalMsg "app") [
+        "/srv/st?"
+        "/c/ct*"
+        "/srv/app*"
+        "/srv/[ab]"
+        "/srv/x\\y"
+        "/srv/$HOME"
+        "/srv/a b"
+      ];
+    };
+
+    # B2: glob and relative exclusions are matched, not skipped.
+    pattern-exclusions-reaching-restore-fail = {
+      module = {
+        myAppState.app.stateDir = "/srv/app";
+        services.restic.backups.server.exclude = [
+          "/srv/ap?"
+          "/srv/**"
+          "cache"
+          "/srv/app/[c]ache"
+          "/srv/app/$X"
+        ];
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [
+        (coversMsg "app" "/srv/ap?" "/srv/app")
+        (coversMsg "app" "/srv/**" "/srv/app")
+        (underMsg "app" "/srv/**" "/srv/app")
+        (coversMsg "app" "cache" "/srv/app")
+        (underMsg "app" "cache" "/srv/app")
+        (underMsg "app" "/srv/app/[c]ache" "/srv/app")
+        (underMsg "app" "/srv/app/$X" "/srv/app")
+      ];
+    };
+
+    pattern-exclusions-elsewhere-pass = {
+      module = {
+        myAppState.app.stateDir = "/srv/app";
+        services.restic.backups.server.exclude = [
+          "/other/*/cache"
+          "/srv/apps/*"
+          "!/srv/app/keep"
+        ];
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      paths.app = [ "/srv/app" ];
+    };
+
+    # The shared container cache globs, acknowledged by their owner.
+    acknowledged-container-cache-globs-pass = {
+      module = lib.recursiveUpdate {
+        myContainerApp.ct.stateDirs = [ "/c/ct" ];
+        myRecovery.deletableExcludes = [ "/c/*/cache" ];
+        services.restic.backups.server = {
+          paths = [ "/c/ct" ];
+          exclude = [ "/c/*/cache" ];
+        };
+      } (entry 10 "ct" { stateRefs = [ (container "ct") ]; });
+      paths.ct = [ "/c/ct" ];
+    };
+
+    unacknowledged-container-cache-glob-fails = {
+      module = {
+        myContainerApp.ct.stateDirs = [ "/c/ct" ];
+        services.restic.backups.server = {
+          paths = [ "/c/ct" ];
+          exclude = [ "/c/*/cache" ];
+        };
+      }
+      // entry 10 "ct" { stateRefs = [ (container "ct") ]; };
+      fail = [ (underMsg "ct" "/c/*/cache" "/c/ct") ];
+    };
+
+    # An acknowledgement never covers an exclusion of the restore path
+    # itself or of an ancestor.
+    acknowledged-ancestor-exclusion-still-fails = {
+      module = lib.recursiveUpdate {
+        myContainerApp.ct.stateDirs = [ "/c/ct" ];
+        myRecovery.deletableExcludes = [ "/c/*" ];
+        services.restic.backups.server = {
+          paths = [ "/c/ct" ];
+          exclude = [ "/c/*" ];
+        };
+      } (entry 10 "ct" { stateRefs = [ (container "ct") ]; });
+      fail = [ (coversMsg "ct" "/c/*" "/c/ct") ];
+    };
+
+    # B3: a referenced state's failing policy blocks the manifest, even
+    # where no recovery assertion fails.
+    referenced-policy-conflict-refuses-manifest = {
+      module = {
+        myAppState.app = {
+          stateDir = "/srv/app";
+          backup = {
+            exclude = [ "cache" ];
+            restoreSubset = [ "data" ];
+            restoreDeletesExcluded = true;
+          };
+        };
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [ (exactlyOneMsg "app") ];
+    };
+
+    referenced-policy-overlap-refuses-manifest = {
+      module = {
+        myAppState.app = {
+          stateDir = "/srv/app";
+          backup = {
+            exclude = [ "cache" ];
+            restoreSubset = [ "cache" ];
+            restoreDeletesExcluded = true;
+          };
+        };
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [
+        (exactlyOneMsg "app")
+        "myAppState.app.backup.restoreSubset: `cache` overlaps excluded `cache`; restic's `--delete` would remove the live excluded data."
+        (coversMsg "app" "/srv/app/cache" "/srv/app/cache")
+      ];
+    };
+
+    unreferenced-policy-failure-keeps-manifest = {
+      module = {
+        myAppState = {
+          app.stateDir = "/srv/app";
+          other = {
+            stateDir = "/srv/other";
+            backup.exclude = [ "cache" ];
+          };
+        };
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [ (exactlyOneMsg "other") ];
+      manifestEvaluates = true;
+    };
+
+    # B4: exclusions of a restore path or its ancestors, from any source.
+    ancestor-exclusion-of-subset-fails = {
+      module = {
+        myAppState.app = {
+          stateDir = "/srv/app";
+          backup.restoreSubset = [ "data" ];
+        };
+        services.restic.backups.server.exclude = [ "/srv/app" ];
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [ (coversMsg "app" "/srv/app" "/srv/app/data") ];
+    };
+
+    other-policy-excluding-restore-path-fails = {
+      module = {
+        myAppState = {
+          parent = {
+            stateDir = "/srv";
+            backup = {
+              exclude = [ "app" ];
+              restoreDeletesExcluded = true;
+            };
+          };
+          app = {
+            stateDir = "/srv/app";
+            backup.restoreSubset = [ "data" ];
+          };
+        };
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [ (coversMsg "app" "/srv/app" "/srv/app/data") ];
+    };
+
+    sqlite-staging-exclusions-fail = {
+      module = {
+        myAppState.sq.stateDir = "/srv/sq";
+        mySqliteQuiesce.apps.sq.databases = [ "/srv/sq/a.db" ];
+        services.restic.backups.server.exclude = [
+          "/var/backup/sqlite/sq"
+          "/var/backup/sqlite"
+          "/var/backup/sqlite/sq/a.db"
+        ];
+      }
+      // entry 10 "sq" {
+        kind = "sqlite";
+        stateRefs = [ (native "sq") ];
+      };
+      fail = [
+        (coversMsg "sq" "/var/backup/sqlite/sq" "/var/backup/sqlite/sq")
+        (coversMsg "sq" "/var/backup/sqlite" "/var/backup/sqlite/sq")
+        (underMsg "sq" "/var/backup/sqlite/sq/a.db" "/var/backup/sqlite/sq")
+      ];
+    };
+
+    postgres-dump-exclusion-fails = {
+      module = {
+        services.restic.backups.server = {
+          paths = [ "/var/backup/postgresql" ];
+          exclude = [ "/var/backup/postgresql" ];
+        };
+      }
+      // entry 10 "db" {
+        kind = "postgres";
+        database = "db";
+        stateRefs = [ ];
+      };
+      fail = [ (coversMsg "db" "/var/backup/postgresql" "/var/backup/postgresql") ];
+    };
+
+    restore-path-outside-backup-fails = {
+      module = entry 10 "app" {
+        stateRefs = [ ];
+        paths = [ "/srv/extra" ];
+      };
+      fail = [ (outsideMsg "app" "/srv/extra") ];
     };
 
     backup-policy-ambiguities-fail = {
@@ -453,5 +773,16 @@ in
     "a/./b"
     "trailing/"
     ""
+    "metadata*"
+    "a?b"
+    "[ab]"
+    "x\\y"
+    "$HOME"
+    "!neg"
+    "a b"
+    "trail "
+    "nl\nx"
+    "tab\tx"
+    "**"
   ];
 }

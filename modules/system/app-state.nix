@@ -26,17 +26,10 @@ _: {
     let
       apps = lib.attrValues config.myAppState;
 
-      # Relative, normalized subpath of a state directory: no leading or
-      # trailing slash, no empty, `.` or `..` component.
-      isSubpath =
-        p:
-        builtins.match "[^/]+(/[^/]+)*" p != null
-        && !lib.any (c: c == "." || c == "..") (lib.splitString "/" p);
-      # `a` equals `b` or lies under it, on a path-component boundary.
-      within = a: b: a == b || lib.hasPrefix "${b}/" a;
-      overlaps = a: b: within a b || within b a;
-      subpath = lib.types.addCheck lib.types.str isSubpath // {
-        description = "relative subpath (no leading or trailing `/`, `.` or `..`)";
+      resticPaths = import ./_app-state/restic-paths.nix { inherit lib; };
+      overlaps = a: b: resticPaths.within a b || resticPaths.within b a;
+      subpath = lib.types.addCheck lib.types.str resticPaths.isLiteralSubpath // {
+        description = "relative literal subpath (no leading or trailing `/`, `.`, `..`, leading `!`, whitespace or restic pattern syntax)";
       };
 
       backupPolicy = lib.types.submodule {
@@ -88,6 +81,8 @@ _: {
         };
       };
       # Every way a policy can be malformed or ambiguous, as messages.
+      # Published per entry as `backupProblems`, so recovery refuses to
+      # render a manifest from state whose policy fails.
       policyProblems =
         name: a:
         let
@@ -154,7 +149,7 @@ _: {
         '';
         type = lib.types.attrsOf (
           lib.types.submodule (
-            { config, ... }:
+            { config, name, ... }:
             {
               options = {
                 dynamicUser = lib.mkOption {
@@ -237,6 +232,13 @@ _: {
                     restic and out of recovery.
                   '';
                 };
+                backupProblems = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = policyProblems name config;
+                  readOnly = true;
+                  internal = true;
+                  description = "Assertion messages for a malformed or ambiguous `backup` policy; empty when valid.";
+                };
               };
             }
           )
@@ -298,11 +300,11 @@ _: {
           assertions =
             lib.concatLists (
               lib.mapAttrsToList (
-                name: a:
+                _: a:
                 map (message: {
                   assertion = false;
                   inherit message;
-                }) (policyProblems name a)
+                }) a.backupProblems
               ) config.myAppState
             )
             ++ lib.mapAttrsToList (name: a: {

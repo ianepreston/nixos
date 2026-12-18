@@ -359,7 +359,7 @@ either `restoreSubset` (restore around it) or
 `restoreDeletesExcluded` (a whole restore removes it).
 Restore safety is never inferred from the exclusions alone.
 
-- **Type:** ``list of relative subpath (no leading or trailing `/`, `.` or `..`)``
+- **Type:** ``list of relative literal subpath (no leading or trailing `/`, `.`, `..`, leading `!`, whitespace or restic pattern syntax)``
 - **Default:** `[ ]`
 - **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
 
@@ -380,7 +380,7 @@ directory, in restore order. None may overlap an `exclude`
 entry, since `--delete` under it would remove the excluded
 live data.
 
-- **Type:** ``null or (non-empty (list of relative subpath (no leading or trailing `/`, `.` or `..`)))``
+- **Type:** ``null or (non-empty (list of relative literal subpath (no leading or trailing `/`, `.`, `..`, leading `!`, whitespace or restic pattern syntax)))``
 - **Default:** `null`
 - **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
 
@@ -643,6 +643,20 @@ Name of the referenced state declaration.
 ### `myRecovery.apps.<name>.units`
 
 Systemd units stopped and started around the restore.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/recovery.nix`](../../modules/system/recovery.nix)
+
+### `myRecovery.deletableExcludes`
+
+restic exclusions (as written in
+`services.restic.backups.server.exclude`) that hold rebuildable
+data a restore may remove: below a restored path, restic's
+`--delete` deletes what the snapshot lacks. Declared by the
+exclusion's owner; any other exclusion that reaches below a
+restored path fails evaluation unless the referenced state's
+`backup.restoreDeletesExcluded` covers it.
 
 - **Type:** `list of string`
 - **Default:** `[ ]`

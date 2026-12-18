@@ -130,8 +130,29 @@ every entry names what it restores:
 naming the fix, on a reference that resolves to nothing or to state that is
 not backed up, on one state claimed by two entries, on an explicit path that
 duplicates or overlaps a derived one or another owner's state, and on the
-SQLite staging root in `paths`. `nix eval` of `myRecovery.manifest` fails the
-same way, since it skips system assertions.
+SQLite staging root in `paths`.
+
+Every entry must also satisfy the restore invariant written above
+`appProblems` in `modules/system/recovery.nix`, checked against everything
+the template passes to `restic restore --delete` (derived paths, subset,
+`paths`, SQLite staging, the postgres dump directory) and every restic
+exclusion:
+
+- each restore path is a literal path (no restic pattern syntax `*?[\$`,
+  whitespace, `.` or `..`) inside a restic backup path; policy subpaths are
+  held to the same rule;
+- a `volume` entry restores at least one path, since no `--include` means
+  the whole snapshot;
+- no exclusion may match a restore path or an ancestor of one;
+- an exclusion that may match below a restore path needs its owner's
+  acknowledgement: the referenced state's `restoreDeletesExcluded`, or
+  `myRecovery.deletableExcludes` (the shared container cache globs in
+  `server-backups.nix`).
+
+Pattern exclusions are matched conservatively: any pattern syntax in a
+component matches every name. `nix eval` of `myRecovery.manifest` fails on
+the same assertions, and on any backup-policy assertion of a state it
+references, since it skips system assertions.
 
 | Shape                                              | `kind`       | Metadata to declare                                                                                                                                                                |
 | -------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -144,7 +165,8 @@ same way, since it skips system assertions.
 
 `checks.<system>.recovery-contract` (`modules/flake/checks-recovery.nix`,
 cases in `modules/flake/_recovery-contract/cases.nix`) covers the derivation,
-every rejection above, and a `--delete` model showing jellyfin's excluded
+every rejection above (each surface with wildcard, ancestor and staging
+variants), and a `--delete` model showing jellyfin's excluded
 artwork survives a subset restore while paperless' index is removed only
 because its policy says so.
 

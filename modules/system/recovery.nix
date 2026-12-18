@@ -26,12 +26,14 @@ _: {
       containerApps = config.myContainerApp or { };
       orders = map (app: app.order) (lib.attrValues apps);
 
-      within = a: b: a == b || lib.hasPrefix "${b}/" a;
+      resticPaths = import ./_app-state/restic-paths.nix { inherit lib; };
+      inherit (resticPaths) within;
       overlaps = a: b: within a b || within b a;
-      isGlob = p: builtins.match ".*[*?[].*" p != null;
-      isAbsolute =
-        p:
-        builtins.match "(/[^/]+)+" p != null && !lib.any (c: c == "." || c == "..") (lib.splitString "/" p);
+      # restore_pg in scripts/_recovery/remote.sh always includes the
+      # services.postgresqlBackup dump directory.
+      pgDumpDir = "/var/backup/postgresql";
+      backupPaths = config.services.restic.backups.server.paths or [ ];
+      excludes = config.services.restic.backups.server.exclude or [ ];
       refName = ref: "${ref.kind}:${ref.name}";
       ownerOf = ref: "${if ref.kind == "native" then "myAppState" else "myContainerApp"}.${ref.name}";
 
@@ -104,16 +106,45 @@ _: {
             }) (minimalRoots ct.stateDirs)
           ) containerApps
         );
-      literalExcludes = lib.filter (e: !isGlob e) (config.services.restic.backups.server.exclude or [ ]);
+      # Everything `restic restore --delete` includes for an entry, in the
+      # order the manifest lists it (postgres' dump directory is prepended
+      # by the template, not the manifest).
+      manifestPaths =
+        name: app:
+        derivedPaths app ++ app.paths ++ lib.optional (app.kind == "sqlite") sqliteApps.${name}.stagingDir;
+      restoreSet = name: app: lib.optional (app.kind == "postgres") pgDumpDir ++ manifestPaths name app;
 
+      # Restore invariant, checked per entry against its complete restore
+      # set R (`restoreSet`: derived state paths with any restoreSubset, the
+      # explicit `paths`, the SQLite staging directory, the postgres dump
+      # directory) and the complete exclusion set E (every line of
+      # `services.restic.backups.server.exclude`: policy excludes, the shared
+      # container globs, anything hand-written):
+      #   1. every path in R is an absolute literal path (no restic pattern
+      #      syntax, whitespace, `.` or `..`) inside a restic backup path, so
+      #      its `--include` selects exactly that data and the snapshot has it;
+      #   2. a volume entry's R is non-empty: with no `--include` the
+      #      template restores, and `--delete`s, the whole snapshot;
+      #   3. no exclusion in E may match a path in R or one of its ancestors,
+      #      since the snapshot then lacks data `--delete` removes live;
+      #   4. an exclusion in E that may match below a path in R is allowed
+      #      only when its owner declared that a restore removes it: the
+      #      referenced state's `restoreDeletesExcluded` exclusions, or
+      #      `myRecovery.deletableExcludes`;
+      #   5. the manifest refuses to evaluate while any recovery assertion or
+      #      any backup-policy assertion of a referenced state fails
+      #      (`manifestFailures`).
+      # Exclusion matching is conservative (restic-paths.nix): any pattern
+      # syntax in a component matches every name.
       appProblems =
         name: app:
         let
           at = "myRecovery.apps.${name}";
           derived = derivedPaths app;
           refNames = map refName app.stateRefs;
-          acknowledged = lib.concatMap (r: r.deletesExcluded) (resolved app);
-          restored = derived ++ app.paths;
+          restored = restoreSet name app;
+          acknowledged =
+            lib.concatMap (r: r.deletesExcluded) (resolved app) ++ config.myRecovery.deletableExcludes;
         in
         lib.concatMap (
           ref:
@@ -131,9 +162,6 @@ _: {
         ++ lib.optional (
           lib.length refNames != lib.length (lib.unique refNames)
         ) "${at}.stateRefs: each state declaration may be referenced once."
-        ++ map (
-          p: "${at}.paths: `${p}` must be an absolute, normalized path (no trailing `/`, `.` or `..`)."
-        ) (lib.filter (p: !isAbsolute p) app.paths)
         ++ lib.optional (
           lib.length app.paths != lib.length (lib.unique app.paths)
         ) "${at}.paths: entries must be distinct."
@@ -155,13 +183,32 @@ _: {
           p:
           "${at}.paths: `${p}` is SQLite staging, which comes from `mySqliteQuiesce.apps.<name>` with `kind = \"sqlite\"`; drop it from `paths`."
         ) (lib.filter (p: overlaps p config.mySqliteQuiesce.stagingRoot) app.paths)
+        # Invariant 1.
+        ++ map (
+          r:
+          "${at}: restore path `${r}` must be an absolute, normalized literal path (no trailing `/`, `.`, `..`, whitespace or restic pattern syntax such as `*`, `?`, `[`, `\\` or `$`)."
+        ) (lib.filter (r: !resticPaths.isLiteralPath r) restored)
+        ++ map (
+          r: "${at}: restore path `${r}` is not inside any restic backup path, so no snapshot holds it."
+        ) (lib.filter (r: resticPaths.isLiteralPath r && !lib.any (within r) backupPaths) restored)
+        # Invariant 2.
+        ++
+          lib.optional (app.kind == "volume" && restored == [ ])
+            "${at}: a volume entry must restore at least one path; with no `--include`, `restic restore --delete` restores the whole snapshot. Reference its state in `stateRefs` or list `paths`."
+        # Invariants 3 and 4.
         ++ lib.concatMap (
-          e:
-          map (
-            p:
-            "${at}: restic excludes `${e}`, under restored path `${p}`, so restic's `--delete` would remove that live data on restore. Declare the exclusion in the owner's `myAppState.<name>.backup` policy, with `restoreSubset` or `restoreDeletesExcluded`."
-          ) (lib.filter (within e) restored)
-        ) (lib.subtractLists acknowledged literalExcludes);
+          r:
+          lib.concatMap (
+            e:
+            let
+              reach = resticPaths.reach e r;
+            in
+            lib.optional reach.covers "${at}: restic exclusion `${e}` may match restore path `${r}` or an ancestor, so the snapshot lacks data restic's `--delete` would remove from the live tree."
+            ++
+              lib.optional (reach.under && !lib.elem e acknowledged)
+                "${at}: restic exclusion `${e}` may match below restore path `${r}`, so restic's `--delete` would remove that live data on restore. Declare it in the owning `myAppState.<name>.backup` policy, with `restoreSubset` (restore around it) or `restoreDeletesExcluded`."
+          ) excludes
+        ) (lib.filter resticPaths.isLiteralPath restored);
 
       manifest = lib.mapAttrs (name: app: {
         inherit (app)
@@ -171,8 +218,7 @@ _: {
           order
           units
           ;
-        paths =
-          derivedPaths app ++ app.paths ++ lib.optional (app.kind == "sqlite") sqliteApps.${name}.stagingDir;
+        paths = manifestPaths name app;
         swaps =
           if app.kind == "sqlite" then
             map (s: s // { owner = app.sqliteOwner; }) sqliteApps.${name}.staged
@@ -216,7 +262,19 @@ _: {
           assertion = false;
           message = "myRecovery.apps: `${ref}` is restored by more than one entry (${lib.concatStringsSep ", " (lib.unique users)}); reference it from one.";
         }) (lib.filterAttrs (_: users: lib.length (lib.unique users) > 1) claimants);
-      failed = lib.filter (a: !a.assertion) recoveryAssertions;
+      # Invariant 5: the manifest also refuses while a referenced state's
+      # backup policy fails. Those messages are app-state's assertions, so
+      # they are not repeated in `assertions` here.
+      manifestFailures =
+        map (a: lib.trim a.message) (lib.filter (a: !a.assertion) recoveryAssertions)
+        ++ lib.unique (
+          lib.concatMap (
+            app:
+            lib.concatMap (ref: (config.myAppState.${ref.name} or { backupProblems = [ ]; }).backupProblems) (
+              lib.filter (ref: ref.kind == "native") app.stateRefs
+            )
+          ) (lib.attrValues apps)
+        );
     in
     {
       options.myRecovery = {
@@ -334,6 +392,20 @@ _: {
           );
         };
 
+        deletableExcludes = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = ''
+            restic exclusions (as written in
+            `services.restic.backups.server.exclude`) that hold rebuildable
+            data a restore may remove: below a restored path, restic's
+            `--delete` deletes what the snapshot lacks. Declared by the
+            exclusion's owner; any other exclusion that reaches below a
+            restored path fails evaluation unless the referenced state's
+            `backup.restoreDeletesExcluded` covers it.
+          '';
+        };
+
         manifest = lib.mkOption {
           readOnly = true;
           type = lib.types.attrsOf lib.types.anything;
@@ -350,10 +422,7 @@ _: {
 
       config = {
         myRecovery.manifest =
-          if failed == [ ] then
-            manifest
-          else
-            throw (lib.concatMapStringsSep "\n" (a: lib.trim a.message) failed);
+          if manifestFailures == [ ] then manifest else throw (lib.concatStringsSep "\n" manifestFailures);
 
         assertions = recoveryAssertions;
       };
