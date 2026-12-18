@@ -79,13 +79,18 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
 - **Postgres:** declare
   `myPostgresApp.<name>.consumerService = [ "podman-<app>.service" ];` (list
   every unit that consumes the role). The helper in
-  `modules/system/postgresql.nix` handles the database/role via `ensureDatabases`/`ensureUsers`, the sops secret, and
-  the rotate-on-secret-change oneshot wired `before` the consumer unit. The app
-  is responsible for plumbing `${config.sops.placeholder."<app>/db_password"}`
-  into its own env file (e.g. as `POSTGRES_PASSWORD`) and pointing the upstream
-  container at port 5432 on `config.myContainerNetwork.default.hostAlias` with
-  the matching role and database name; native services can use
-  `127.0.0.1:5432`.
+  `modules/system/postgresql.nix` handles the database/role via
+  `ensureDatabases`/`ensureUsers`, the sops secret, and the
+  rotate-on-secret-change oneshot wired `before` the consumer unit, plus any
+  extensions, role attributes, schema owners and secondary-role rotation the
+  entry declares. The app is responsible for plumbing
+  `${config.sops.placeholder.${config.myPostgresApp.<name>.secretName}}` into
+  its own env file (e.g. as `POSTGRES_PASSWORD`) and pointing the upstream
+  container at `connection.containerHost` and `connection.port` with
+  `connection.user` and `connection.database`; native services use
+  `connection.host`. A native service running as a user named after the role
+  can set `auth = "peer"` instead and connect through
+  `connection.socketDirectory` with no password.
 - **UI-stored config can silently beat the module.** Several apps keep a
   settings row in their own database and prefer it over the environment —
   paperless-ngx's AI configuration page is `app_config.X or settings.X` for

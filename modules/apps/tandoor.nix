@@ -177,6 +177,7 @@ _: {
       mediaRoot = "${stateDir}/media";
 
       unit = "tandoor-recipes.service";
+      pg = config.myPostgresApp.tandoor;
 
       # Every llama-server front door this host carries, in both
       # spellings Tandoor might be handed. See the header.
@@ -207,7 +208,7 @@ _: {
             name = "tandoor";
           }
         ];
-        database = "tandoor";
+        inherit (pg.connection) database;
       };
 
       myPostgresApp.tandoor.consumerService = [ unit ];
@@ -223,7 +224,7 @@ _: {
         clientCredsInAppEnv = false;
         displayName = "Tandoor";
         extraEnvLines = ''
-          POSTGRES_PASSWORD=${config.sops.placeholder."tandoor/db_password"}
+          POSTGRES_PASSWORD=${config.sops.placeholder.${pg.secretName}}
           SECRET_KEY=${config.sops.placeholder."tandoor/secret_key"}
           SOCIALACCOUNT_PROVIDERS={"openid_connect":{"APPS":[{"provider_id":"authentik","name":"Authentik","client_id":"${
             config.sops.placeholder."tandoor/oidc_client_id"
@@ -250,10 +251,10 @@ _: {
 
           # tandoor role/db over TCP; see header.
           DB_ENGINE = "django.db.backends.postgresql";
-          POSTGRES_HOST = "127.0.0.1";
-          POSTGRES_PORT = "5432";
-          POSTGRES_USER = "tandoor";
-          POSTGRES_DB = "tandoor";
+          POSTGRES_HOST = pg.connection.host;
+          POSTGRES_PORT = toString pg.connection.port;
+          POSTGRES_USER = pg.connection.user;
+          POSTGRES_DB = pg.connection.database;
 
           # OIDC. ENABLE_SIGNUP=0 disables the local signup form;
           # SOCIALACCOUNT_AUTO_SIGNUP=1 lets allauth provision accounts

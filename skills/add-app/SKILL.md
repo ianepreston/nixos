@@ -88,8 +88,16 @@ over the module as well. Checklist:
       URL or unit name. The contract is host-local; a cross-host fact needs a
       fleet-level one
       ([architecture.md](../../docs/agents/architecture.md) rule 4)
-- [ ] `myPostgresApp.<app>` (or peer-auth `createLocally` when the role name
-      is free), with every DB consumer in `consumerService`
+- [ ] `myPostgresApp.<app>` ([field reference](../../docs/reference/options.md#mypostgresapp)):
+      `auth = "password"` for TCP (the app's env template reads the password
+      as `config.sops.placeholder.${pg.secretName}`), or `auth = "peer"` for
+      the Unix socket when the service runs as a user named `dbName` (no
+      secret). Declare extensions, `roleAttributes`, `schemas` and
+      `secondaryRoles` there, never in an app-owned SQL oneshot, and read the
+      database, user, host, port, socket and readiness units from
+      `connection` instead of restating them. List every unit that opens a
+      connection in `consumerService`; the app still owns its own ordering on
+      `connection.readinessUnits` and its env template's `restartUnits`
 - [ ] `myAuthentik.oidcApps.<app>` + `<app>-blueprints/` dir, or
       `forwardAuthApps` with verified `bypassAuthPaths`; homepage tile via the
       `homepage` attr (or `myHomepage.tiles`); an OIDC tile needs a matching
