@@ -35,6 +35,7 @@
     let
       homeassistantHost = "homeassistant.${hostSpec.serverDomain}";
       authentikHost = "authentik.${hostSpec.serverDomain}";
+      pg = config.myPostgresApp.homeassistant;
       port = 8123;
       iotEnabled = hostSpec.iotTrunkInterface != null;
 
@@ -190,7 +191,7 @@
             name = "homeassistant";
           }
         ];
-        database = "hass";
+        inherit (pg.connection) database;
         health.url = "http://127.0.0.1:8123/manifest.json";
       };
 
@@ -338,7 +339,7 @@
           script = "!include scripts.yaml";
           scene = "!include scenes.yaml";
 
-          recorder.db_url = "postgresql://@/hass";
+          recorder.db_url = "postgresql://@/${pg.connection.database}";
 
           # `!secret` values resolve from secrets.yaml. slug/issuer come from
           # homeassistant-blueprints/homeassistant.yaml
@@ -353,17 +354,13 @@
       };
 
       # Recorder role: peer auth on the unix socket, role == system user
-      # `hass` == db name, so there's no password to plumb (see the peer-auth
-      # pattern in docs/agents/app-packaging.md). Merges into the shared cluster
-      # from modules/system/postgresql.nix.
-      services.postgresql = {
-        ensureDatabases = [ "hass" ];
-        ensureUsers = [
-          {
-            name = "hass";
-            ensureDBOwnership = true;
-          }
-        ];
+      # `hass` == db name, so there's no password to plumb. The recorder's
+      # `postgresql://@/` URL uses libpq's default socket directory, which is
+      # the contract's `connection.socketDirectory`.
+      myPostgresApp.homeassistant = {
+        auth = "peer";
+        dbName = "hass";
+        consumerService = [ "home-assistant.service" ];
       };
 
       systemd = {

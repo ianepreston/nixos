@@ -7,8 +7,8 @@
 # app needs the `uuid-ossp`, `pg_trgm`, and `vector` (pgvector)
 # extensions present in its database. None of the three are
 # "trusted" extensions, so `CREATE EXTENSION` needs superuser — the
-# bookorbit-db-extensions oneshot pre-creates them as the postgres
-# superuser before the container starts (the app's own migrations then
+# contract's `extensions` pre-creates them as the postgres superuser
+# before the container starts (the app's own migrations then
 # `CREATE EXTENSION IF NOT EXISTS` as no-ops).
 #
 # OIDC is configured in the app UI (Settings -> OIDC / SSO) and stored
@@ -35,6 +35,7 @@ _: {
     }:
     let
       bookorbitHost = "bookorbit.${hostSpec.serverDomain}";
+      pg = config.myPostgresApp.bookorbit;
       # 3000 is grafana's on the server hosts; pick a free port and let
       # the container's PORT match it (publish + caddy + app all agree).
       port = 3017;
@@ -52,11 +53,20 @@ _: {
             name = "bookorbit";
           }
         ];
-        database = "bookorbit";
+        inherit (pg.connection) database;
         health.url = "http://127.0.0.1:3017/api/v1/health";
       };
 
-      myPostgresApp.bookorbit.consumerService = [ "podman-bookorbit.service" ];
+      myPostgresApp.bookorbit = {
+        consumerService = [ "podman-bookorbit.service" ];
+        extensions = [
+          "uuid-ossp"
+          "pg_trgm"
+          "vector"
+        ];
+        # uuid-ossp and pg_trgm are bundled with the server package.
+        extensionPackages = ps: [ ps.pgvector ];
+      };
 
       myAuthentik.oidcApps.bookorbit = {
         blueprintsDir = ./bookorbit-blueprints;
@@ -81,47 +91,14 @@ _: {
         # secrets) come through sops.templates rather than plain env.
         templates."bookorbit.env" = {
           content = ''
-            DATABASE_URL=postgres://bookorbit:${
-              config.sops.placeholder."bookorbit/db_password"
-            }@${config.myContainerNetwork.default.hostAlias}:5432/bookorbit
+            DATABASE_URL=postgres://${pg.connection.user}:${
+              config.sops.placeholder.${pg.secretName}
+            }@${pg.connection.containerHost}:${toString pg.connection.port}/${pg.connection.database}
             JWT_SECRET=${config.sops.placeholder."bookorbit/jwt_secret"}
             SETUP_BOOTSTRAP_TOKEN=${config.sops.placeholder."bookorbit/setup_bootstrap_token"}
           '';
           restartUnits = [ "podman-bookorbit.service" ];
         };
-      };
-
-      # Make the pgvector .so available to the shared cluster. uuid-ossp
-      # and pg_trgm are bundled with the base postgresql package.
-      services.postgresql.extensions = ps: [ ps.pgvector ];
-
-      # Pre-create the three extensions in bookorbit's db as the postgres
-      # superuser (none are trusted, so the unprivileged role can't).
-      systemd.services.bookorbit-db-extensions = {
-        description = "Create required postgres extensions in the bookorbit database";
-        after = [
-          "postgresql.service"
-          "postgresql-setup.service"
-          "bookorbit-db-password.service"
-        ];
-        requires = [ "postgresql.service" ];
-        wants = [ "postgresql-setup.service" ];
-        wantedBy = [ "podman-bookorbit.service" ];
-        before = [ "podman-bookorbit.service" ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          User = "postgres";
-          Group = "postgres";
-        };
-        script = ''
-          set -euo pipefail
-          ${config.services.postgresql.package}/bin/psql -d bookorbit -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-          CREATE EXTENSION IF NOT EXISTS pg_trgm;
-          CREATE EXTENSION IF NOT EXISTS vector;
-          SQL
-        '';
       };
 
       myContainerApp.bookorbit = {

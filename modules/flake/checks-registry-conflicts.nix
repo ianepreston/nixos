@@ -155,12 +155,39 @@
           ];
         };
 
+        # Secondary roles share the owner roles' namespace and the secrets'
+        # uniqueness: here against tandoor's owner role and secret and
+        # sparkyfitness's backend-created role.
+        postgres-secondary-roles-collide-with-apps = {
+          module.myPostgresApp = {
+            extra.secondaryRoles.tandoor = {
+              secretName = "tandoor/db_password";
+              mode = "rotate-if-exists";
+            };
+            sparkyfitness_app = { };
+          };
+          fail = [
+            "myPostgresApp: role `sparkyfitness_app` is claimed by myPostgresApp.sparkyfitness.secondaryRoles.sparkyfitness_app, myPostgresApp.sparkyfitness_app (dbName `sparkyfitness_app`); a secondary role must be distinct from every owner role and every other secondary role."
+            "myPostgresApp: role `tandoor` is claimed by myPostgresApp.extra.secondaryRoles.tandoor, myPostgresApp.tandoor (dbName `tandoor`); a secondary role must be distinct from every owner role and every other secondary role."
+            "myPostgresApp: sops secret `tandoor/db_password` is claimed by myPostgresApp.extra.secondaryRoles.tandoor, myPostgresApp.tandoor; each role needs its own secretName."
+          ];
+        };
+
         postgres-distinct-passes = {
           module.myPostgresApp = {
             foo-bar = { };
             foo_bar.dbName = "foo_bar_legacy";
             dollar.dbName = "with$dollar";
             exact.dbName = a63;
+            peered.auth = "peer";
+            provisioned = {
+              extensions = [ "pg_trgm" ];
+              schemas.public = { };
+              secondaryRoles.provisioned_app = {
+                secretName = "provisioned/app_db_password";
+                mode = "rotate-if-exists";
+              };
+            };
           };
         };
 

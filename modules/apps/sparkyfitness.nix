@@ -23,11 +23,12 @@
 #      downgrade. The shared cluster is reached through myPostgresApp
 #      over TCP instead; `host all all 127.0.0.1/32 scram-sha-256` is
 #      already in our pg_hba, so there is no authentication block to add.
-#   2. Provision what myPostgresApp doesn't (CREATEROLE, schema
-#      `public` ownership, the app role's password) — see the
-#      sparkyfitness-db-grants oneshot below. The backend creates its own
-#      limited application role at startup; that role, not the owner, is
-#      what Row Level Security is enforced against.
+#   2. Re-declare what upstream's db-init did (CREATEROLE, schema
+#      `public` ownership) plus the app role's password rotation, as
+#      typed myPostgresApp provisioning — see its declaration below. The
+#      backend creates its own limited application role at startup; that
+#      role, not the owner, is what Row Level Security is enforced
+#      against.
 #   3. `nginx.enable = false` and rebuild the five routes in caddy. See
 #      the myCaddy block for the two non-obvious ones.
 #
@@ -151,7 +152,6 @@
       port = 3010;
       stateDir = "/var/lib/sparkyfitness";
       unit = "sparkyfitness.service";
-      grantsUnit = "sparkyfitness-db-grants.service";
 
       # Static uid/gid: the state dir is restic-backed and restic
       # restores numeric ownership. An auto-allocated uid survives only
@@ -160,10 +160,10 @@
       # uploads/ and backup/ trees would come back owned by a stranger.
       uid = 895;
 
-      # myPostgresApp's defaults: role and database both named after the
-      # attribute. The backend creates `appUser` itself at startup.
-      dbName = "sparkyfitness";
+      # The backend creates this role itself at startup.
       appDbUser = "sparkyfitness_app";
+      appDbSecret = "sparkyfitness/app_db_password";
+      pg = config.myPostgresApp.sparkyfitness;
 
       # Permanent — see the header. Also the last path segment of the
       # Better Auth SSO callback the blueprint pins.
@@ -181,27 +181,9 @@
       users.users.sparkyfitness = { inherit uid; };
       users.groups.sparkyfitness.gid = uid;
 
-      myPostgresApp.sparkyfitness.consumerService = [
-        unit
-        grantsUnit
-      ];
-
-      myRecovery.apps.sparkyfitness = {
-        kind = "postgres";
-        order = 280;
-        units = [ unit ];
-        stateRefs = [
-          {
-            kind = "native";
-            name = "sparkyfitness";
-          }
-        ];
-        database = dbName;
-        health.url = "http://127.0.0.1:${toString port}/api/health";
-      };
-
-      # Three things myPostgresApp doesn't provision, all idempotent so
-      # the unit is safe to re-run on every boot and every rotation:
+      # Role and database both default to the attribute name. Beyond them,
+      # all idempotent, so the grants oneshot is safe to re-run on every
+      # boot and every rotation:
       #
       #   * CREATEROLE on the owner role, so the backend can create its
       #     limited application role;
@@ -213,59 +195,35 @@
       #     provisions the role with a bare `CREATE ROLE ... PASSWORD`
       #     and never ALTERs an existing one
       #     (SparkyFitnessServer/utils/dbMigrations.ts), so rotating
-      #     `sparkyfitness/app_db_password` would re-render the env
-      #     file and bounce the app onto a password postgres has never
-      #     been told about — authentication failure on every query,
-      #     until someone ALTERs the role by hand. Doing it here gives
-      #     the app role the same rotate-on-change safety
-      #     myPostgresApp's oneshot gives the owner role.
-      systemd.services.sparkyfitness-db-grants =
-        let
-          appPwPath = config.sops.secrets."sparkyfitness/app_db_password".path;
-          psql = "${config.services.postgresql.package}/bin/psql";
-        in
-        {
-          description = "Provision sparkyfitness's postgres roles beyond myPostgresApp's defaults";
-          after = [
-            "postgresql.service"
-            "postgresql-setup.service"
-            "sparkyfitness-db-password.service"
-            # Same explicit ordering (and the ConditionPathExists guard
-            # below) as myPostgresApp's oneshot: the activation-script
-            # form of sops otherwise races an early-boot start and the
-            # script reads a secret that isn't there yet.
-            "sops-install-secrets.service"
-          ];
-          requires = [ "postgresql.service" ];
-          wants = [
-            "postgresql-setup.service"
-            "sops-install-secrets.service"
-          ];
-          wantedBy = [ unit ];
-          before = [ unit ];
-          unitConfig.ConditionPathExists = appPwPath;
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            User = "postgres";
-            Group = "postgres";
-          };
-          script =
-            builtins.replaceStrings
-              [
-                "@psql@"
-                "@dbName@"
-                "@appPwPath@"
-                "@appDbUser@"
-              ]
-              [
-                psql
-                dbName
-                appPwPath
-                appDbUser
-              ]
-              (builtins.readFile ./_sparkyfitness/db-grants.sh);
+      #     the secret would re-render the env file and bounce the app
+      #     onto a password postgres has never been told about —
+      #     authentication failure on every query, until someone ALTERs
+      #     the role by hand. `rotate-if-exists` gives the app role the
+      #     same rotate-on-change safety as the owner role, without
+      #     pre-creating it ahead of the backend on first boot.
+      myPostgresApp.sparkyfitness = {
+        consumerService = [ unit ];
+        roleAttributes.createRole = true;
+        schemas.public = { };
+        secondaryRoles.${appDbUser} = {
+          secretName = appDbSecret;
+          mode = "rotate-if-exists";
         };
+      };
+
+      myRecovery.apps.sparkyfitness = {
+        kind = "postgres";
+        order = 280;
+        units = [ unit ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "sparkyfitness";
+          }
+        ];
+        inherit (pg.connection) database;
+        health.url = "http://127.0.0.1:${toString port}/api/health";
+      };
 
       myAuthentik.oidcApps.sparkyfitness = {
         blueprintsDir = ./sparkyfitness-blueprints;
@@ -277,19 +235,9 @@
         # Everything the app reads from disk rather than the store. The
         # aggregator owns the env template (and its restartUnits), so
         # these are declared as extraSecrets rather than bare
-        # sops.secrets.
+        # sops.secrets. The app role's password is declared by
+        # myPostgresApp's secondaryRoles, which owns its rotation.
         extraSecrets = {
-          # app_db_password is the one secret consumed twice: through
-          # the env file the app reads, and directly off disk by the
-          # grants oneshot above. The template carries the app's own
-          # restart, but the oneshot has no template to bind to, so its
-          # rotation trigger has to live on the secret — the documented
-          # exception to docs/agents/app-state.md's template-only rule.
-          "sparkyfitness/app_db_password" = {
-            inherit (hostSpec) sopsFile;
-            owner = "postgres";
-            restartUnits = [ grantsUnit ];
-          };
           "sparkyfitness/api_encryption_key".sopsFile = hostSpec.sopsFile;
           "sparkyfitness/better_auth_secret".sopsFile = hostSpec.sopsFile;
         };
@@ -298,8 +246,8 @@
         # discovery URL derived as issuer + /.well-known/openid-configuration,
         # so authentik's per-provider issuer works verbatim.
         extraEnvLines = ''
-          SPARKY_FITNESS_DB_PASSWORD=${config.sops.placeholder."sparkyfitness/db_password"}
-          SPARKY_FITNESS_APP_DB_PASSWORD=${config.sops.placeholder."sparkyfitness/app_db_password"}
+          SPARKY_FITNESS_DB_PASSWORD=${config.sops.placeholder.${pg.secretName}}
+          SPARKY_FITNESS_APP_DB_PASSWORD=${config.sops.placeholder.${appDbSecret}}
           SPARKY_FITNESS_API_ENCRYPTION_KEY=${config.sops.placeholder."sparkyfitness/api_encryption_key"}
           BETTER_AUTH_SECRET=${config.sops.placeholder."sparkyfitness/better_auth_secret"}
           SPARKY_FITNESS_OIDC_AUTH_ENABLED=true
@@ -333,10 +281,8 @@
 
         database = {
           createLocally = false;
-          host = "127.0.0.1";
-          port = 5432;
-          name = dbName;
-          user = dbName;
+          inherit (pg.connection) host port user;
+          name = pg.connection.database;
           appUser = appDbUser;
         };
 

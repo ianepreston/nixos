@@ -749,31 +749,138 @@ restates it.
 
 ## Credentials and databases
 
-App-generated API keys read at boot, and Postgres roles with sops-managed passwords.
+App-generated API keys read at boot, and the Postgres app contract: each app's database and role with password or peer authentication, declared extensions and grants, and its published connection record.
 
 ### `myPostgresApp`
 
-Apps that consume the shared native postgres instance with a
-sops-managed password. The helper provisions the db + role +
-rotation oneshot; the app module is responsible for plumbing
-the password into its own env file and pointing the upstream
-service at port 5432 on `myContainerNetwork.default.hostAlias`.
+Apps that consume the shared native postgres instance. Each entry
+gets its database and owner role, then whatever it declares:
+password or peer authentication, extensions, role attributes,
+schema ownership and secondary-role password rotation. Consumers
+read `connection` for the database, role, host, port, socket and
+readiness units, and list their units in `consumerService` so the
+provisioning oneshots run first.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
 - **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
 
+### `myPostgresApp.<name>.auth`
+
+How the app authenticates. `password`: a sops-managed
+password on the owner role, rotated by
+`<name>-db-password.service`, for apps that connect over
+TCP (`connection.host` natively, `connection.containerHost`
+from a container). `peer`: no password, secret or
+rotation unit; the app connects over the Unix socket
+(`connection.socketDirectory`) as the OS user named
+`dbName`, which peer authentication maps to the role of
+the same name, so the service must run as that user.
+
+- **Type:** `one of "password", "peer"`
+- **Default:** `"password"`
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection`
+
+Published connection metadata for this app's
+database. Carries no secret value: password-mode
+consumers put the password into their env through
+`secretName`'s sops placeholder, never a URL built
+from this record in the store.
+
+- **Type:** `submodule`
+- **Default:** `{ }`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.containerHost`
+
+Host a container on the default Podman network reaches the server at.
+
+- **Type:** `string`
+- **Default:** `myContainerNetwork.default.hostAlias`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.database`
+
+Database name.
+
+- **Type:** `string`
+- **Default:** the entry's `dbName`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.host`
+
+TCP host native password-mode services connect to.
+
+- **Type:** `string`
+- **Default:** `"127.0.0.1"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.passwordFile`
+
+Runtime path of the decrypted owner password, for a consumer that reads a password file. Only the path is published, never the value.
+
+- **Type:** `null or string`
+- **Default:** the decrypted `secretName` path with `auth = "password"`, `null` with `"peer"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.port`
+
+Server TCP port.
+
+- **Type:** `16 bit unsigned integer; between 0 and 65535 (both inclusive)`
+- **Default:** `services.postgresql.settings.port`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.readinessUnits`
+
+Units that must have started before a connection succeeds: the server, the setup unit that creates the database and role, and whichever of the entry's provisioning oneshots it declares.
+
+- **Type:** `list of string`
+- **Default:** the server and setup units, then the entry's password, extensions and grants oneshots
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.socketDirectory`
+
+Directory holding the server's Unix socket, which peer-mode services connect through.
+
+- **Type:** `string`
+- **Default:** `"/run/postgresql"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.connection.user`
+
+Role the app connects as: its owner role, and in peer mode also its OS user.
+
+- **Type:** `string`
+- **Default:** the entry's `dbName`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
 ### `myPostgresApp.<name>.consumerService`
 
 Systemd units that consume this role and must wait
-for the password rotation oneshot to complete. The
+for the entry's provisioning oneshots (password
+rotation, extensions, grants) to complete. Each
 oneshot is wired with `before` and `wantedBy` on
-every listed unit, so no consumer ever starts with
-a stale password. Pass every unit that opens a
-connection (e.g. paperless-ngx with
+every listed unit, so no consumer ever starts with a
+stale password or a missing extension or grant. Pass
+every unit that opens a connection (e.g.
+paperless-ngx with
 paperless-{web,scheduler,task-queue,consumer})
 rather than trusting transitive ordering through a
-single representative unit.
+single representative unit. Ordering on the server
+itself stays with the consumer; see
+`connection.readinessUnits`.
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
@@ -803,17 +910,137 @@ use them.
 - **Default:** `"‹name›"`
 - **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
 
-### `myPostgresApp.<name>.secretName`
+### `myPostgresApp.<name>.extensionPackages`
 
-sops secret name for the role's password. Defaults
-to "&lt;name&gt;/db_password". Override only if the
-secret already exists under a non-standard name.
-Must be unique across entries: a shared secret would
-restart only one app's rotation oneshot, so a
-collision fails evaluation.
+Extension packages this app contributes to the shared
+server's `services.postgresql.extensions`, as a
+function of the server's package set. Extensions
+bundled with the server (uuid-ossp, pg_trgm) need
+none.
+
+- **Type:** `function that evaluates to a(n) list of package`
+- **Default:** `_: [ ]`
+- **Example:** `ps: [ ps.pgvector ]`
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.extensions`
+
+Extensions `<name>-db-extensions.service` creates in
+the database as the superuser before the consumers
+start (`CREATE EXTENSION IF NOT EXISTS`, in list
+order), for extensions the owner role can't create
+itself. Names are lower-case letters, digits, `_` and
+`-`, starting with a letter, at most 63 bytes. One not
+bundled with the server package also needs
+`extensionPackages`.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "uuid-ossp"
+    "vector"
+  ]
+  ```
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.roleAttributes.createRole`
+
+Grant `CREATEROLE` to the owner role, for apps that
+create their own limited roles at startup.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.schemas`
+
+Schemas in the app's database whose owner
+`<name>-db-grants.service` sets
+(`ALTER SCHEMA … OWNER TO`), e.g. `public`, which
+PostgreSQL 15+ leaves with the bootstrap superuser
+when the database owner changes. Names are
+lower-case letters, digits and `_`, not starting with
+a digit, at most 63 bytes.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Example:** `{ public = { }; }`
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.schemas.<name>.owner`
+
+Role that owns the schema. Only the entry's own
+owner role is accepted: a schema handed to any
+other role would widen that role's privileges.
 
 - **Type:** `string`
-- **Default:** `"‹name›/db_password"`
+- **Default:** the entry's `dbName`
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.secondaryRoles`
+
+Roles the app creates itself, from passwords it reads
+in its own env file, whose password this contract
+keeps in step with a sops secret. The helper declares
+the secret (owned by postgres, restarting
+`<name>-db-grants.service`) and never creates the
+role. Password mode only. Names are lower-case
+letters, digits and `_`, not starting with a digit,
+at most 63 bytes, and distinct from every entry's
+owner role and every other secondary role.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    myapp_app = {
+      secretName = "myapp/app_db_password";
+      mode = "rotate-if-exists";
+    };
+  }
+  ```
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.secondaryRoles.<name>.mode`
+
+`rotate-if-exists`: set the role's password
+from the secret when the role exists, and do
+nothing before the app has created it, so the
+app's own first-boot `CREATE ROLE` still
+succeeds. An empty secret fails the unit
+instead of clearing the password.
+
+- **Type:** `value "rotate-if-exists" (singular enum)`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.secondaryRoles.<name>.secretName`
+
+sops secret holding the role's password. Must
+be unique across every `myPostgresApp` secret.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.secretName`
+
+sops secret name for the owner role's password, in
+password mode; peer entries leave it `null`. Override
+only if the secret already exists under a
+non-standard name. Must be unique across entries and
+their secondary roles: a shared secret would restart
+only one rotation oneshot, so a collision fails
+evaluation. Consumers put the password into a sops
+template as `config.sops.placeholder.${secretName}`.
+
+- **Type:** `null or string`
+- **Default:** `"<name>/db_password"` with `auth = "password"`, `null` with `"peer"`
 - **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
 
 ### `myRuntimeCredentials.consumers`

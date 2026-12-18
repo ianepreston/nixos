@@ -153,8 +153,9 @@ to the services that consume them (in `modules/system/` or, for `myAuthentik.*`,
   `*.${serverDomain}` virtualHost (one wildcard cert covers every app, dodging
   Let's Encrypt rate limits).
 - `myPostgresApp.<name>` — provisions the database/role plus a sops-managed
-  password rotation oneshot, so containerized apps connecting over TCP get a
-  passworded role without per-app boilerplate.
+  password rotation oneshot (or peer auth over the socket), declared
+  extensions and grants, and publishes the connection fields, so apps get a
+  database without per-app SQL or restated hosts and ports.
 - `myAuthentik.oidcApps.<name>` — for apps that speak OIDC: declares the sops
   secret pair, contributes a blueprint dir, stacks the necessary worker-side env
   vars onto authentik, and optionally renders a per-app env file consumed by the

@@ -53,6 +53,7 @@
         "paperless-consumer.service"
         "paperless-web.service"
       ];
+      pg = config.myPostgresApp.paperless-ngx;
 
       # Post-consume hook (#986): when tesseract's text reads poorly
       # (handwriting, phone photos), append a vision-model transcription.
@@ -98,7 +99,7 @@
             name = "paperless-ngx";
           }
         ];
-        database = "paperless_ngx";
+        inherit (pg.connection) database;
         # The deepest unauthenticated check. Every template render, the login
         # page included, runs `documents.context_processors.settings`, which
         # counts users and documents, so a missing schema fails it; so does
@@ -142,7 +143,7 @@
         clientCredsInAppEnv = false;
         displayName = "Paperless-ngx";
         extraEnvLines = ''
-          PAPERLESS_DBPASS=${config.sops.placeholder."paperless-ngx/db_password"}
+          PAPERLESS_DBPASS=${config.sops.placeholder.${pg.secretName}}
           PAPERLESS_SECRET_KEY=${config.sops.placeholder."paperless-ngx/secret_key"}
           PAPERLESS_AI_LLM_API_KEY=${config.sops.placeholder."llama-cpp/api_key"}
           PAPERLESS_SOCIALACCOUNT_PROVIDERS='{"openid_connect":{"OAUTH_PKCE_ENABLED":true,"APPS":[{"provider_id":"authentik","name":"Authentik","client_id":"${
@@ -169,10 +170,10 @@
           # forces the role/db name `paperless`, a destructive migration
           # from the existing `paperless_ngx`.
           PAPERLESS_DBENGINE = "postgresql";
-          PAPERLESS_DBHOST = "127.0.0.1";
-          PAPERLESS_DBPORT = "5432";
-          PAPERLESS_DBNAME = "paperless_ngx";
-          PAPERLESS_DBUSER = "paperless_ngx";
+          PAPERLESS_DBHOST = pg.connection.host;
+          PAPERLESS_DBPORT = toString pg.connection.port;
+          PAPERLESS_DBNAME = pg.connection.database;
+          PAPERLESS_DBUSER = pg.connection.user;
 
           PAPERLESS_URL = "https://${paperlessHost}";
           PAPERLESS_OCR_LANGUAGE = "eng";

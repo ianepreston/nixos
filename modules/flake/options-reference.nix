@@ -121,7 +121,7 @@ let
         "myRuntimeCredentials"
         "myPostgresApp"
       ];
-      intro = "App-generated API keys read at boot, and Postgres roles with sops-managed passwords.";
+      intro = "App-generated API keys read at boot, and the Postgres app contract: each app's database and role with password or peer authentication, declared extensions and grants, and its published connection record.";
     }
     {
       title = "Single sign-on";

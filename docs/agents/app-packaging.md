@@ -47,8 +47,8 @@ Check any upstream module for:
 - **Plain assignments where you'd expect `mkDefault`.** SparkyFitness's
   `database.createLocally` sets `services.postgresql.package` outright, which
   conflicts with our `postgresql_18` pin. Turn that branch off, use
-  `myPostgresApp`, and re-add what the module's init did (`CREATEROLE` on the
-  owner role, `ALTER SCHEMA public OWNER TO`).
+  `myPostgresApp`, and declare what the module's init did there
+  (`roleAttributes.createRole`, `schemas.public`).
 - **`packages.${pkgs.system}` convenience wrappers.** `pkgs.system` is
   deprecated and warns on every eval. Import `nixosModules.default` and set the
   package options off `pkgs.stdenv.hostPlatform.system`.
@@ -75,8 +75,10 @@ Check any upstream module for:
 - **Postgres connection style.** The upstream `services.miniflux` module
   defaults `createDatabaseLocally` to true and uses `DynamicUser`, providing
   unix-socket peer auth when the role name doesn't collide. Our
-  `modules/apps/miniflux.nix` relies on those defaults. For a role-name
-  mismatch (paperless wants `paperless`, ours is `paperless_ngx`), keep
+  `modules/apps/miniflux.nix` relies on those defaults. A native service
+  whose user matches its role name declares `myPostgresApp` with
+  `auth = "peer"` (homeassistant, lubelogger). For a role-name mismatch
+  (paperless wants `paperless`, ours is `paperless_ngx`), keep
   `myPostgresApp` + TCP + sops password instead of a destructive rename.
 - **Multi-unit apps.** Every unit consuming the same OIDC env file
   (paperless-{web,scheduler,task-queue,consumer}) goes in

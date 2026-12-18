@@ -43,6 +43,7 @@ _: {
       authentikHost = "authentik.${hostSpec.serverDomain}";
       port = 3214;
       redisPort = 6380;
+      pg = config.myPostgresApp.manyfold;
     in
     {
       myObservability.monitoredSystemdUnits = [ "podman-manyfold" ];
@@ -57,7 +58,7 @@ _: {
             name = "manyfold";
           }
         ];
-        database = "manyfold";
+        inherit (pg.connection) database;
       };
 
       myPostgresApp.manyfold.consumerService = [ "podman-manyfold.service" ];
@@ -79,7 +80,7 @@ _: {
         appRestartUnit = [ "podman-manyfold.service" ];
         displayName = "Manyfold";
         extraEnvLines = ''
-          DATABASE_PASSWORD=${config.sops.placeholder."manyfold/db_password"}
+          DATABASE_PASSWORD=${config.sops.placeholder.${pg.secretName}}
           SECRET_KEY_BASE=${config.sops.placeholder."manyfold/secret_key_base"}
         '';
         homepage = {
@@ -174,10 +175,10 @@ _: {
         ];
         environment = {
           DATABASE_ADAPTER = "postgresql";
-          DATABASE_HOST = config.myContainerNetwork.default.hostAlias;
-          DATABASE_PORT = "5432";
-          DATABASE_USER = "manyfold";
-          DATABASE_NAME = "manyfold";
+          DATABASE_HOST = pg.connection.containerHost;
+          DATABASE_PORT = toString pg.connection.port;
+          DATABASE_USER = pg.connection.user;
+          DATABASE_NAME = pg.connection.database;
 
           REDIS_URL = "redis://${config.myContainerNetwork.default.hostAlias}:${toString redisPort}/0";
 

@@ -2,7 +2,7 @@
 # Native NixOS module (services.lubelogger); nixpkgs ships it on the
 # tracked stable channel, so no container.
 #
-# Postgres: peer auth over /run/postgresql. The module runs as the
+# Postgres: myPostgresApp peer auth over the socket. The module runs as the
 # static `lubelogger` system user, which matches the role name, so
 # Npgsql's socket connection needs no password (homeassistant's recorder
 # is the same shape). /var/lib/lubelogger still holds uploaded documents,
@@ -51,6 +51,7 @@ _: {
     }:
     let
       lubeloggerHost = "lubelogger.${hostSpec.serverDomain}";
+      pg = config.myPostgresApp.lubelogger;
       authentikOidc = "https://authentik.${hostSpec.serverDomain}/application/o";
       port = 8092;
       stateDir = "/var/lib/lubelogger";
@@ -79,11 +80,16 @@ _: {
             name = "lubelogger";
           }
         ];
-        database = "lubelogger";
+        inherit (pg.connection) database;
         # Anonymous, and reports `fail` (HTTP 500) when the database
         # check fails, so a restore that left postgres unreachable fails
         # the health gate rather than passing on a rendered login page.
         health.url = "http://127.0.0.1:${toString port}/health";
+      };
+
+      myPostgresApp.lubelogger = {
+        auth = "peer";
+        consumerService = [ "lubelogger.service" ];
       };
 
       myAppState.lubelogger = {
@@ -125,22 +131,12 @@ _: {
       };
 
       services = {
-        postgresql = {
-          ensureDatabases = [ "lubelogger" ];
-          ensureUsers = [
-            {
-              name = "lubelogger";
-              ensureDBOwnership = true;
-            }
-          ];
-        };
-
         lubelogger = {
           enable = true;
           inherit port;
           environmentFile = config.sops.templates."lubelogger.env".path;
           settings = {
-            POSTGRES_CONNECTION = "Host=/run/postgresql;Username=lubelogger;Database=lubelogger";
+            POSTGRES_CONNECTION = "Host=${pg.connection.socketDirectory};Username=${pg.connection.user};Database=${pg.connection.database}";
             LUBELOGGER_DOMAIN = "https://${lubeloggerHost}";
             LUBELOGGER_SECRETS_PATH = secretsDir;
             # Metric household: dates/currency as en-CA (yyyy-MM-dd, $),
@@ -169,14 +165,8 @@ _: {
 
       systemd = {
         services.lubelogger = {
-          after = [
-            "postgresql.service"
-            "postgresql-setup.service"
-          ];
-          wants = [
-            "postgresql.service"
-            "postgresql-setup.service"
-          ];
+          after = pg.connection.readinessUnits;
+          wants = pg.connection.readinessUnits;
           serviceConfig = {
             RuntimeDirectory = "lubelogger";
             RuntimeDirectoryMode = "0700";
