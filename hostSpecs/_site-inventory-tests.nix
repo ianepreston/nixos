@@ -49,11 +49,13 @@ let
             address = "192.0.2.1";
             ipv4 = "192.0.2.1";
             logHost = "router.annex.example";
+            webUrl = "https://router.annex.example:8443";
           };
           annex-nas = {
             role = "nas";
             address = "nas.annex.example";
             smbHost = "annexnas";
+            photosUrl = "https://photos.annex.example";
           };
           annex-ap = {
             role = "ap";
@@ -91,6 +93,7 @@ let
           address
           ipv4
           logHost
+          webUrl
           ;
       };
       expected = {
@@ -98,16 +101,23 @@ let
         address = "192.168.10.1";
         ipv4 = "192.168.10.1";
         logHost = "behemoth.ipreston.net";
+        webUrl = "https://behemoth.ipreston.net:10443";
       };
     };
     testHomeNas = {
       expr = {
-        inherit (home.sites.home.nas) role address smbHost;
+        inherit (home.sites.home.nas)
+          role
+          address
+          smbHost
+          photosUrl
+          ;
       };
       expected = {
         role = "nas";
         address = "laconia.ipreston.net";
         smbHost = "laconia";
+        photosUrl = "http://photos.laconia.ipreston.net";
       };
     };
     testHomeSnmpTargets = {
@@ -174,8 +184,15 @@ let
         in
         {
           inherit site;
-          router = { inherit (siteInventory.router) address ipv4 logHost; };
-          nas = { inherit (siteInventory.nas) address smbHost; };
+          router = {
+            inherit (siteInventory.router)
+              address
+              ipv4
+              logHost
+              webUrl
+              ;
+          };
+          nas = { inherit (siteInventory.nas) address smbHost photosUrl; };
           inherit (siteInventory) snmpTargets;
         };
       expected = {
@@ -184,10 +201,12 @@ let
           address = "192.0.2.1";
           ipv4 = "192.0.2.1";
           logHost = "router.annex.example";
+          webUrl = "https://router.annex.example:8443";
         };
         nas = {
           address = "nas.annex.example";
           smbHost = "annexnas";
+          photosUrl = "https://photos.annex.example";
         };
         snmpTargets = {
           router = null;
@@ -204,6 +223,75 @@ let
     testUnknownSiteRejected = {
       expr = fails (host { site = "elsewhere"; }).site;
       expected = true;
+    };
+    testWebUrlsDefaultToNull = {
+      expr =
+        let
+          site = fixtureSite { };
+        in
+        {
+          router = { inherit (site.router) webUrl photosUrl; };
+          nas = { inherit (site.nas) webUrl photosUrl; };
+        };
+      expected = {
+        router = {
+          webUrl = null;
+          photosUrl = null;
+        };
+        nas = {
+          webUrl = null;
+          photosUrl = null;
+        };
+      };
+    };
+    testInvalidWebUrlsRejected = {
+      expr =
+        map
+          (
+            value:
+            fails
+              (fixtureSite {
+                router = {
+                  role = "router";
+                  address = "192.0.2.1";
+                  ipv4 = "192.0.2.1";
+                  logHost = "router.fixture.example";
+                  webUrl = value;
+                };
+              }).router.webUrl
+          )
+          [
+            ""
+            "router.fixture.example"
+            "ftp://router.fixture.example"
+            "https://router.fixture.example/ with-space"
+            443
+          ];
+      expected = lib.replicate 5 true;
+    };
+    testInvalidPhotosUrlsRejected = {
+      expr =
+        map
+          (
+            value:
+            fails
+              (fixtureSite {
+                nas = {
+                  role = "nas";
+                  address = "nas.fixture.example";
+                  smbHost = "nas";
+                  photosUrl = value;
+                };
+              }).nas.photosUrl
+          )
+          [
+            ""
+            "photos.fixture.example"
+            "ftp://photos.fixture.example"
+            "https://photos.fixture.example/ with-space"
+            80
+          ];
+      expected = lib.replicate 5 true;
     };
     # A role without SNMP-enabled devices renders no job.
     testNoSnmpDevicesIsNull = {

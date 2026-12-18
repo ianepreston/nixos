@@ -2,7 +2,7 @@
 # site, declared once (`_site-home.nix`) and selected per host by
 # `hostSpecs.<host>.site`. Hosts read the selected site as
 # `hostSpec.siteInventory`, whose derived views (`router`, `nas`,
-# `snmpTargets`) are what NixOS consumers use; no consumer embeds a device
+# `snmpTargets`) are what consumers use; no consumer embeds a device
 # literal of its own.
 #
 # A device keeps its identities apart, because consumers already depend on
@@ -12,7 +12,9 @@
 #   - `ipv4`: the literal source address an address-matching rule needs
 #     (Vector's syslog firewall rule);
 #   - `logHost`: the hostname the device writes into its own syslog lines;
-#   - `smbHost`: the server name in `//<smbHost>/<share>` CIFS sources.
+#   - `smbHost`: the server name in `//<smbHost>/<share>` CIFS sources;
+#   - `webUrl`: the device's admin UI URL, independent of its dial address;
+#   - `photosUrl`: the NAS photo app's URL, which can use its own vhost.
 # SNMP credentials stay in sops: `snmp.authProfile` names an auth entry of
 # the rendered snmp.yml (modules/system/snmp-exporter.nix), never a secret.
 #
@@ -55,6 +57,14 @@ let
       inherit description;
     };
 
+  nullableUrl =
+    description:
+    mkOption {
+      type = types.nullOr (types.strMatching "https?://[^[:space:]]+");
+      default = null;
+      inherit description;
+    };
+
   deviceType = types.submodule {
     options = {
       role = mkOption {
@@ -72,6 +82,8 @@ let
       };
       logHost = nullableStr "Hostname the device writes into its own syslog messages, which log selectors match as `host`. Required for the router.";
       smbHost = nullableStr "Server name SMB clients use in `//<smbHost>/<share>`. Required for the NAS.";
+      webUrl = nullableUrl "HTTP(S) URL of the device's admin UI, including any non-default port. Independent of the address clients dial; null when no web UI is published.";
+      photosUrl = nullableUrl "HTTP(S) URL of the NAS photo app, which may use a separate vhost from the NAS admin UI; null when no photo app is published.";
       snmp = mkOption {
         default = { };
         description = "Scheduled SNMP collection. Enabled devices are scraped by the VictoriaMetrics job for their role, so every enabled device of one role shares `modules` and `authProfile`.";

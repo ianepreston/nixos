@@ -31,6 +31,7 @@ _: {
       address = "192.168.10.1";
       ipv4 = "192.168.10.1";
       logHost = "behemoth.ipreston.net";
+      webUrl = "https://behemoth.ipreston.net:10443";
       snmp = {
         enable = true;
         modules = [
@@ -46,6 +47,7 @@ _: {
       role = "nas";
       address = "laconia.ipreston.net";
       smbHost = "laconia";
+      photosUrl = "http://photos.laconia.ipreston.net";
       snmp = {
         enable = true;
         modules = [

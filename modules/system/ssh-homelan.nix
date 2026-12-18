@@ -12,16 +12,16 @@ _: {
     };
   };
 
-  flake.modules.homeManager.ssh-homelan = _: {
+  flake.modules.homeManager.ssh-homelan = { hostSpec, ... }: {
     programs.ssh = {
       settings = {
         "behemoth" = {
-          HostName = "192.168.10.1";
+          HostName = hostSpec.siteInventory.router.address;
           User = "admin";
           Port = 2222;
         };
         "laconia" = {
-          HostName = "laconia.ipreston.net";
+          HostName = hostSpec.siteInventory.nas.address;
           User = "ipreston";
           Port = 2222;
           RequestTTY = "yes";

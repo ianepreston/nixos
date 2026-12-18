@@ -223,9 +223,11 @@ and `snmpTargets.<role>` — never a device literal:
   (Vector's syslog firewall accept and ICMP drop);
 - `logHost` is the hostname the device writes into its syslog, which log
   selectors match as `host` (`log-alerts.nix`);
-- `smbHost` is the short server name in `//<smbHost>/<share>` CIFS sources.
+- `smbHost` is the short server name in `//<smbHost>/<share>` CIFS sources;
+- `webUrl` is the device's admin UI URL, independent of its dial address;
+- `photosUrl` is the NAS photo app's URL, which can use a separate vhost.
 
-Keep the four apart even where two values coincide today, so changing one
+Keep these identities apart even where two values coincide today, so changing one
 cannot move a label or resolution path. `snmp = { enable; modules;
 authProfile; }` places a device in its role's VictoriaMetrics job; every
 enabled device of a role shares `modules` and `authProfile`, and
@@ -235,3 +237,9 @@ schedule stay in `victoriametrics.nix`, so adding or readdressing a device is
 one inventory edit. Exactly one `router` and one `nas` per site, the router's
 `ipv4` and `logHost`, the NAS's `smbHost`, and complete SNMP selections are
 checked when a view is read; `checks.site-inventory` holds the fixtures.
+
+The optional HTTP(S) fields `webUrl` and `photosUrl` extend this site-level
+device contract: the inventory owns the facts, and homepage reads them for
+appliance links. They are not host-local service endpoints or additive app
+contributions. Site and hostSpec options are outside the generated `my*`
+option reference's scope.
