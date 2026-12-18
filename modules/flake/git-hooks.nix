@@ -118,6 +118,20 @@
           pass_filenames = false;
         };
 
+        # `my*` option paths named in Markdown and Taskfiles must exist in the
+        # generated option reference, so renaming or retiring a surface fails
+        # until its prose and `nix eval` lines follow. Whole-tree for the same
+        # reasons as doc-links: a declaration change strands references in
+        # files the commit didn't touch. Scope, exceptions and the guards
+        # deliberately not enabled: docs/agents/architecture-guards.md.
+        option-refs = {
+          enable = true;
+          name = "option-refs";
+          entry = "${pkgs.python3}/bin/python3 scripts/option-refs.py";
+          always_run = true;
+          pass_filenames = false;
+        };
+
         # Task's built-in shell differs from bash, including silent failures.
         # Scan all Taskfiles so the guard also covers newly included recipes.
         task-shell-lint = {

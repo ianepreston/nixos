@@ -63,7 +63,11 @@ keeps this layout honest:
   inbound links follow it;
 - the `options-reference` flake check fails when
   `docs/reference/options.md` differs from what the declarations generate.
-  Regenerate with `task docs:options` and commit the result.
+  Regenerate with `task docs:options` and commit the result;
+- the `option-refs` pre-commit hook fails on a `my*` option path in Markdown
+  or a Taskfile that the option reference does not document, so renaming an
+  option breaks the build until the prose naming it follows
+  ([architecture guards](agents/architecture-guards.md)).
 
 ## Option reference scope
 
