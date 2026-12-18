@@ -59,12 +59,16 @@ the reference, which the guard rejects.
 An assertion in `modules/system/caddy.nix` (and the forward-auth generator,
 `modules/apps/_authentik/forward-auth-route.nix`) fails evaluation when a
 `myCaddy.apps.<app>.routeConfig` or `myAuthentik.forwardAuthApps.<app>.proxyConfig`
-is, with comments and whitespace removed, a single `reverse_proxy <target>`:
-checklist item 1 for routes, whose typed form is `upstream`. A body with a
-block, several upstreams or other directives passes, since the typed fields
-may not express it. `checks.caddy-routes` holds the rejected and accepted
-fixtures; `checks.caddy-routes-composition` evaluates tests-server with the
-route consumers no host enables, so a dormant one is checked too.
+is, with comments and whitespace removed, a single `reverse_proxy <target>`
+(any one target token: an address, a scheme-prefixed or `unix//` address, a
+`{placeholder}`), optionally after a `*` matcher or with an empty block or a
+lone `to <target>`: checklist item 1 for routes, whose typed form is
+`upstream`. A path or named matcher, several upstreams or any other directive
+passes, since the typed fields may not express it. `checks.caddy-routes` holds the rejected and accepted
+fixtures; `checks.caddy-routes-composition` evaluates tests-server plus the
+route consumers its profiles leave out (bambuddy, which no host imports;
+omada, prod-only on amos1; Omnigent, enabled on hpp-1 and amos1), so a route
+no evaluated host renders is checked too.
 
 **What it cannot show:** a raw body whose block holds only directives the
 typed fields express (`reverse_proxy x { flush_interval -1 }`); review asks

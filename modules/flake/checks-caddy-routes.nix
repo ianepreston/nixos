@@ -19,10 +19,12 @@
 #     evaluation.
 #
 # `caddy-routes-composition` extends tests-server with the route consumers
-# that no evaluated host enables (bambuddy is imported by no host, omada
-# only by prod, Omnigent is off until a host enables it), so profile gating
-# cannot hide a consumer from the guard: it fails on any `myCaddy.apps` or
-# `myAuthentik.forwardAuthApps` assertion, or if a dormant route is missing.
+# its profiles leave out: bambuddy, which no host imports; omada, which
+# server-apps imports only on prod (amos1); and Omnigent, which hpp-1 and
+# amos1 enable. Bambuddy's route is evaluated nowhere else, so profile gating
+# cannot hide a consumer from the guard: the check fails on any
+# `myCaddy.apps` or `myAuthentik.forwardAuthApps` assertion, or if one of
+# those routes is missing.
 # Like the registry-conflicts checks it evaluates a full host, so it exists
 # only for the system the servers run.
 { inputs, ... }:
@@ -94,6 +96,12 @@
       exactlyOne =
         name: n:
         "${app name}: set exactly one of `upstream`, `static` and `routeConfig` (${toString n} set).";
+      h2cTls =
+        name:
+        "${app name}.upstream.transport.versions: `h2c` is cleartext HTTP/2 and cannot be combined with TLS (`${app name}.upstream.transport.tls` or an `https://` URL).";
+      h3Only =
+        name:
+        "${app name}.upstream.transport.versions: `3` (HTTP/3) must be the only version; Caddy offers no fallback from HTTP/3 to the upstream.";
       bare =
         name:
         "${app name}.routeConfig: a body that is only `reverse_proxy <target>` is a plain reverse proxy; declare it with `${app name}.upstream` and keep `routeConfig` for routing the typed fields cannot express.";
@@ -254,13 +262,54 @@
                 insecureSkipVerify = true;
               };
             };
+            # An https:// URL is TLS without `transport.tls`.
+            httpsurl-skip.upstream = {
+              url = "https://127.0.0.1:1";
+              transport.insecureSkipVerify = true;
+            };
+            httpsurl-h3.upstream = {
+              url = "https://127.0.0.1:1";
+              transport.versions = [ "3" ];
+            };
+            httpsurl-h2c.upstream = {
+              url = "https://127.0.0.1:1";
+              transport.versions = [ "h2c" ];
+            };
+            h3only.upstream = {
+              port = 1;
+              transport = {
+                tls = true;
+                versions = [ "3" ];
+              };
+            };
+            # Caddy refuses HTTP/3 alongside any other version at load.
+            h3with2.upstream = {
+              port = 1;
+              transport = {
+                tls = true;
+                versions = [
+                  "3"
+                  "2"
+                ];
+              };
+            };
+            h3with11.upstream = {
+              url = "https://127.0.0.1:1";
+              transport.versions = [
+                "1.1"
+                "3"
+              ];
+            };
           };
           fail = [
-            "${app "h2ctls"}.upstream.transport.versions: `h2c` is cleartext HTTP/2 and cannot be combined with `${app "h2ctls"}.upstream.transport.tls`."
-            "${app "h3plain"}.upstream.transport.versions: `3` (HTTP/3) requires `${app "h3plain"}.upstream.transport.tls`."
+            (h2cTls "h2ctls")
+            (h2cTls "httpsurl-h2c")
+            "${app "h3plain"}.upstream.transport.versions: `3` (HTTP/3) requires `${app "h3plain"}.upstream.transport.tls` (or an `https://` `${app "h3plain"}.upstream.url`)."
+            (h3Only "h3with11")
+            (h3Only "h3with2")
             "${app "neither"}.upstream: set exactly one of `port` (with `host`) and `url`."
             "${app "plaintls"}.upstream.transport.tls: `http://127.0.0.1:1` names a cleartext scheme; use an `https://` URL or drop `tls`."
-            "${app "skiponly"}.upstream.transport.insecureSkipVerify requires `${app "skiponly"}.upstream.transport.tls`; without TLS there is no certificate to skip."
+            "${app "skiponly"}.upstream.transport.insecureSkipVerify requires `${app "skiponly"}.upstream.transport.tls` (or an `https://` `${app "skiponly"}.upstream.url`); without TLS there is no certificate to skip."
             "${app "twice"}.upstream: set exactly one of `port` (with `host`) and `url`."
           ];
         };
@@ -283,13 +332,36 @@
                 }
               }
             '';
+            trailingcomment.routeConfig = "reverse_proxy localhost:8080 # backend\n";
+            placeholder.routeConfig = "reverse_proxy {env.UPSTREAM}";
+            hostplaceholder.routeConfig = "reverse_proxy localhost:{env.PORT}";
+            unixsocket.routeConfig = "reverse_proxy unix//run/app/app.sock";
+            httpsscheme.routeConfig = "reverse_proxy https://127.0.0.1:8443";
+            quoted.routeConfig = ''reverse_proxy "localhost:1"'';
+            starmatcher.routeConfig = "reverse_proxy * localhost:1";
+            emptyblock.routeConfig = "reverse_proxy localhost:1 {\n  # nothing yet\n}\n";
+            toblock.routeConfig = "reverse_proxy {\n  to localhost:1\n}\n";
+            # Kept: each says something the typed fields don't, or more.
             twoupstreams.routeConfig = "reverse_proxy localhost:1 localhost:2";
+            tworeaders.routeConfig = "reverse_proxy {\n  to localhost:1 localhost:2\n}\n";
+            pathmatcher.routeConfig = "reverse_proxy /api/* localhost:1";
+            namedmatcher.routeConfig = "@api path /api/*\nreverse_proxy @api localhost:1";
+            commentedheader.routeConfig = "reverse_proxy localhost:1 { # keep\n  header_up X-A b\n}\n";
             complex.routeConfig = sparkyLike;
             respond.routeConfig = "respond 204";
           };
-          fail = [
-            (bare "bare")
-            (bare "spaced")
+          fail = map bare [
+            "bare"
+            "emptyblock"
+            "hostplaceholder"
+            "httpsscheme"
+            "placeholder"
+            "quoted"
+            "spaced"
+            "starmatcher"
+            "toblock"
+            "trailingcomment"
+            "unixsocket"
           ];
         };
 
@@ -425,6 +497,9 @@
           static = if a ? static then staticValue a.static else null;
         };
       fw = name: "myAuthentik.forwardAuthApps.${name}";
+      fwBare =
+        name:
+        "${fw name}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; set `port` (and `upstreamHost`) for the upstream and `proxy` for its settings.";
       fwStaticMessage = name: ''
         ${fw name}: set exactly one of `port`,
         `static` or `staticRouteConfig`; static routes cannot use
@@ -447,8 +522,7 @@
           '';
         };
 
-        # The typed transport renders the body omada's hand-written
-        # proxyConfig did, byte for byte.
+        # Omada's controller: a self-signed HTTPS upstream kept on HTTP/1.1.
         gated-transport = {
           app = {
             port = 8043;
@@ -505,7 +579,7 @@
           route = "@bypass_auth {\n  path /v1/*\n  header Authorization *\n}\nhandle @bypass_auth {\n  reverse_proxy localhost:4\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy localhost:4 {\n  header_up Authorization \"Bearer {env.UPSTREAM_KEY}\"\n}\n\n}\n";
         };
 
-        # The typed static root renders acb's hand-written block.
+        # A single-page app served from a store path, as acb is.
         static = {
           app.static = {
             root = "/srv/fixture-web";
@@ -528,9 +602,42 @@
             port = 5;
             proxyConfig = "  reverse_proxy   localhost:5\n";
           };
+          fail = [ (fwBare "bare-proxy-config") ];
+        };
+
+        bare-proxy-config-placeholder = {
+          app = {
+            port = 5;
+            proxyConfig = "reverse_proxy {env.UPSTREAM} # same backend\n";
+          };
+          fail = [ (fwBare "bare-proxy-config-placeholder") ];
+        };
+
+        h3-with-other-version = {
+          app = {
+            port = 9;
+            proxy.transport = {
+              tls = true;
+              versions = [
+                "3"
+                "1.1"
+              ];
+            };
+          };
           fail = [
-            "${fw "bare-proxy-config"}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; set `port` (and `upstreamHost`) for the upstream and `proxy` for its settings."
+            "${fw "h3-with-other-version"}.proxy.transport.versions: `3` (HTTP/3) must be the only version; Caddy offers no fallback from HTTP/3 to the upstream."
           ];
+        };
+
+        h3-only = {
+          app = {
+            port = 10;
+            proxy.transport = {
+              tls = true;
+              versions = [ "3" ];
+            };
+          };
+          route = "import authentik_forward_auth\nreverse_proxy localhost:10 {\n  transport http {\n  tls\n  versions 3\n}\n\n}\n";
         };
 
         header-proxy-config = {

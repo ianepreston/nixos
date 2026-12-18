@@ -1023,7 +1023,7 @@ whitespace or a quote.
 ### `myAuthentik.forwardAuthApps.<name>.proxy.transport.insecureSkipVerify`
 
 Accept any upstream certificate (`tls_insecure_skip_verify`).
-Requires `tls`. Only for a loopback upstream whose self-signed
+Requires TLS: `tls`, or an `https://` upstream `url`. Only for a loopback upstream whose self-signed
 certificate cannot be replaced: the hop is then encrypted but
 unauthenticated.
 
@@ -1033,7 +1033,8 @@ unauthenticated.
 
 ### `myAuthentik.forwardAuthApps.<name>.proxy.transport.tls`
 
-Speak TLS to the upstream (`transport http { tls }`).
+Speak TLS to the upstream (`transport http { tls }`). An
+`https://` upstream `url` implies it.
 
 - **Type:** `boolean`
 - **Default:** `false`
@@ -1044,8 +1045,9 @@ Speak TLS to the upstream (`transport http { tls }`).
 HTTP versions offered to the upstream (`versions`), in order.
 Empty leaves Caddy's default. `[ "1.1" ]` keeps WebSockets
 working against a TLS upstream that would otherwise negotiate
-HTTP/2. `h2c` is cleartext and cannot be combined with `tls`;
-`3` requires it.
+HTTP/2. `h2c` is cleartext and cannot be combined with TLS. `3`
+(HTTP/3) requires TLS and must be the only version: Caddy cannot
+fall back from it.
 
 - **Type:** `list of (one of "1.1", "2", "h2c", "3")`
 - **Default:** `[ ]`
@@ -1559,7 +1561,7 @@ Port on `host`. Set exactly one of `port` and `url`.
 ### `myCaddy.apps.<name>.upstream.transport.insecureSkipVerify`
 
 Accept any upstream certificate (`tls_insecure_skip_verify`).
-Requires `tls`. Only for a loopback upstream whose self-signed
+Requires TLS: `tls`, or an `https://` upstream `url`. Only for a loopback upstream whose self-signed
 certificate cannot be replaced: the hop is then encrypted but
 unauthenticated.
 
@@ -1569,7 +1571,8 @@ unauthenticated.
 
 ### `myCaddy.apps.<name>.upstream.transport.tls`
 
-Speak TLS to the upstream (`transport http { tls }`).
+Speak TLS to the upstream (`transport http { tls }`). An
+`https://` upstream `url` implies it.
 
 - **Type:** `boolean`
 - **Default:** `false`
@@ -1580,8 +1583,9 @@ Speak TLS to the upstream (`transport http { tls }`).
 HTTP versions offered to the upstream (`versions`), in order.
 Empty leaves Caddy's default. `[ "1.1" ]` keeps WebSockets
 working against a TLS upstream that would otherwise negotiate
-HTTP/2. `h2c` is cleartext and cannot be combined with `tls`;
-`3` requires it.
+HTTP/2. `h2c` is cleartext and cannot be combined with TLS. `3`
+(HTTP/3) requires TLS and must be the only version: Caddy cannot
+fall back from it.
 
 - **Type:** `list of (one of "1.1", "2", "h2c", "3")`
 - **Default:** `[ ]`

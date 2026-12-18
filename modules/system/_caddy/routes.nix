@@ -6,9 +6,9 @@
 # Pure functions of `lib`, so caddy.nix and the forward-auth route generator
 # in modules/apps/authentik.nix share one declaration and one rendering of
 # each field, and checks.caddy-routes tests them without a host. The
-# renderers emit text byte-for-byte equal to the hand-written directives they
-# replace: a bare upstream is one `reverse_proxy` line, and a block body is
-# indented two spaces, one directive per line.
+# renderers lay a route out as it would be written by hand: a bare upstream is
+# one `reverse_proxy` line, and a block body is indented two spaces, one
+# directive per line.
 { lib }:
 let
   inherit (lib) mkOption types;
@@ -71,14 +71,17 @@ let
       tls = mkOption {
         type = types.bool;
         default = false;
-        description = "Speak TLS to the upstream (`transport http { tls }`).";
+        description = ''
+          Speak TLS to the upstream (`transport http { tls }`). An
+          `https://` upstream `url` implies it.
+        '';
       };
       insecureSkipVerify = mkOption {
         type = types.bool;
         default = false;
         description = ''
           Accept any upstream certificate (`tls_insecure_skip_verify`).
-          Requires `tls`. Only for a loopback upstream whose self-signed
+          Requires TLS: `tls`, or an `https://` upstream `url`. Only for a loopback upstream whose self-signed
           certificate cannot be replaced: the hop is then encrypted but
           unauthenticated.
         '';
@@ -98,8 +101,9 @@ let
           HTTP versions offered to the upstream (`versions`), in order.
           Empty leaves Caddy's default. `[ "1.1" ]` keeps WebSockets
           working against a TLS upstream that would otherwise negotiate
-          HTTP/2. `h2c` is cleartext and cannot be combined with `tls`;
-          `3` requires it.
+          HTTP/2. `h2c` is cleartext and cannot be combined with TLS. `3`
+          (HTTP/3) requires TLS and must be the only version: Caddy cannot
+          fall back from it.
         '';
       };
     };
@@ -187,19 +191,38 @@ let
     ++ transportLines p.transport;
 
   # Inconsistent `proxyOptions` settings, as messages under `path`.
-  proxyProblems =
-    path: p:
+  # `httpsUrl`: the upstream is an `https://` URL, which speaks TLS whatever
+  # `transport.tls` says. Stricter than Caddy's own validation where Caddy
+  # would accept a contradiction (`h2c` over TLS) or defer the failure to the
+  # first request (HTTP/3 or a certificate skip without TLS).
+  transportProblems =
+    {
+      path,
+      p,
+      httpsUrl ? false,
+    }:
     let
       t = p.transport;
+      tlsOn = t.tls || httpsUrl;
+      tlsName =
+        "`${path}.transport.tls`"
+        + lib.optionalString (lib.hasSuffix ".upstream" path) " (or an `https://` `${path}.url`)";
     in
-    lib.optional (t.insecureSkipVerify && !t.tls)
-      "${path}.transport.insecureSkipVerify requires `${path}.transport.tls`; without TLS there is no certificate to skip."
+    lib.optional (t.insecureSkipVerify && !tlsOn)
+      "${path}.transport.insecureSkipVerify requires ${tlsName}; without TLS there is no certificate to skip."
     ++
-      lib.optional (t.tls && lib.elem "h2c" t.versions)
-        "${path}.transport.versions: `h2c` is cleartext HTTP/2 and cannot be combined with `${path}.transport.tls`."
+      lib.optional (tlsOn && lib.elem "h2c" t.versions)
+        "${path}.transport.versions: `h2c` is cleartext HTTP/2 and cannot be combined with TLS (`${path}.transport.tls` or an `https://` URL)."
     ++ lib.optional (
-      !t.tls && lib.elem "3" t.versions
-    ) "${path}.transport.versions: `3` (HTTP/3) requires `${path}.transport.tls`.";
+      !tlsOn && lib.elem "3" t.versions
+    ) "${path}.transport.versions: `3` (HTTP/3) requires ${tlsName}."
+    # Caddy refuses this at load: "if HTTP/3 is enabled to the upstream, no
+    # other HTTP versions are supported".
+    ++
+      lib.optional (lib.elem "3" t.versions && t.versions != [ "3" ])
+        "${path}.transport.versions: `3` (HTTP/3) must be the only version; Caddy offers no fallback from HTTP/3 to the upstream.";
+
+  proxyProblems = path: p: transportProblems { inherit path p; };
 
   scheme = u: lib.head (lib.splitString "://" u.url);
 in
@@ -243,20 +266,32 @@ in
     ++ lib.optional (
       u.url != null && u.transport.tls && scheme u != "https"
     ) "${path}.transport.tls: `${u.url}` names a cleartext scheme; use an `https://` URL or drop `tls`."
-    ++ proxyProblems path u;
+    ++ transportProblems {
+      inherit path;
+      p = u;
+      httpsUrl = u.url != null && scheme u == "https";
+    };
 
   # True when `text`, with comments and insignificant whitespace removed, is
-  # a single `reverse_proxy <target>` directive: the case the typed fields
-  # declare instead.
+  # a single `reverse_proxy` to one target with nothing else to say: the case
+  # the typed fields declare instead. The target may be any one token (host,
+  # `host:port`, a scheme-prefixed address, `unix//<socket>`, a `{placeholder}`
+  # or a quoted string), after an optional `*` matcher, with an empty block or
+  # a block holding only `to <target>`. A path or named matcher, a second
+  # upstream, or any directive in the block makes it routing the typed fields
+  # may not express, and it is accepted.
   isBareProxy =
     text:
     let
-      lines = lib.filter (l: builtins.match "[[:space:]]*(#.*)?" l == null) (lib.splitString "\n" text);
+      # A Caddyfile comment starts at a `#` that begins a token.
+      uncommented = map (l: lib.head (builtins.split "(^|[[:space:]])#" l)) (lib.splitString "\n" text);
       normalized = lib.concatStringsSep " " (
         lib.filter (w: lib.isString w && w != "") (
-          builtins.split "[[:space:]]+" (lib.concatStringsSep " " lines)
+          builtins.split "[[:space:]]+" (lib.concatStringsSep " " uncommented)
         )
       );
+      target = "([^{}[:space:]][^[:space:]]*|[{][^[:space:]]*[}])";
     in
-    builtins.match "reverse_proxy [^[:space:]{}]+" normalized != null;
+    builtins.match "reverse_proxy ([*] )?(${target}( [{] [}])?|[{] to ${target} [}])" normalized
+    != null;
 }
