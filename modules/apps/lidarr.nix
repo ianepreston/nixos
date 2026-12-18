@@ -15,16 +15,19 @@ in
     {
       config,
       hostSpec,
+      lib,
       pkgs,
       ...
     }:
     let
       inherit (hostSpec) serverUser serverGroup;
-      # nixpkgs' default listener; the route and widget follow it. No
-      # in-repo consumer reaches lidarr, so it publishes no endpoint.
+      # The route, widget and published endpoint follow the listener.
+      # Lidarr binds every interface by default, so containers on the
+      # podman bridge can reach it too.
       listener = arrLib.mkLocalListener {
         inherit (config.services.lidarr.settings.server) port;
         unit = "lidarr.service";
+        containerHost = config.myContainerNetwork.default.hostAlias;
       };
       # Lidarr's only root folder, on the NFS share.
       musicDir = "/mnt/content/taylor-music";
@@ -68,6 +71,8 @@ in
         };
       };
 
+      myServiceEndpoints.lidarr = lib.mkIf config.services.lidarr.enable listener.endpoint;
+
       myRuntimeCredentials.readers.LIDARR_API_KEY = {
         sourceUnit = "lidarr.service";
         readScript = ''
@@ -79,7 +84,11 @@ in
         enable = true;
         user = serverUser;
         group = serverGroup;
-        settings = arrLib.externalAuthSettings;
+        settings = arrLib.externalAuthSettings // {
+          # nixpkgs' default, pinned here as the one declaration; mkDefault
+          # so a host can still set the port with a plain assignment.
+          server.port = lib.mkDefault 8686;
+        };
       };
 
       myAppState.lidarr = {
