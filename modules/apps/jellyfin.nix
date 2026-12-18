@@ -174,9 +174,7 @@
 
       myCaddy.apps.jellyfin = {
         host = jellyfinHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString jellyfinPort}
-        '';
+        upstream.port = jellyfinPort;
       };
 
       myHomepage.tiles.Jellyfin = {

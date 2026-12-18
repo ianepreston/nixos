@@ -89,6 +89,12 @@
       blueprintGateName = appName: "authentik-blueprint-ready-${appName}";
 
       fwApps = config.myAuthentik.forwardAuthApps;
+      # The caddy platform's typed route fields and renderers, so a gated
+      # upstream or static root is declared and rendered exactly as a direct
+      # `myCaddy.apps` route is.
+      caddyRoutes = import ../system/_caddy/routes.nix { inherit lib; };
+      # The route each forward-auth app gets, and what makes an entry invalid.
+      forwardAuthRoute = import ./_authentik/forward-auth-route.nix { inherit lib caddyRoutes; };
       fwAppNames = lib.attrNames fwApps;
 
       inherit (config.myAuthentik) oidcApps;
@@ -332,8 +338,8 @@
                     type = lib.types.nullOr lib.types.port;
                     default = null;
                     description = ''
-                      Port the upstream exposes on `upstreamHost`. Set this
-                      for a proxied app; it is mutually exclusive with
+                      Port the upstream exposes on `upstreamHost`. Set
+                      exactly one of `port` (a proxied app), `static` and
                       `staticRouteConfig`.
                     '';
                   };
@@ -371,27 +377,62 @@
                       tools); set to Users for end-user-facing apps.
                     '';
                   };
+                  proxy = lib.mkOption {
+                    type = lib.types.submodule { options = caddyRoutes.proxyOptions; };
+                    default = { };
+                    example = lib.literalExpression ''
+                      {
+                        transport = {
+                          tls = true;
+                          insecureSkipVerify = true;
+                          versions = [ "1.1" ];
+                        };
+                      }
+                    '';
+                    description = ''
+                      Typed `reverse_proxy` body for the upstream: the same
+                      `headerUp`, `flushInterval` and `transport` fields as
+                      `myCaddy.apps.<name>.upstream`. Applied to every
+                      proxy the route generates, gated and bypassed alike,
+                      since they describe the backend rather than the
+                      client.
+                    '';
+                  };
                   proxyConfig = lib.mkOption {
                     type = lib.types.lines;
                     default = "";
                     description = ''
-                      Extra directives spliced into the caddy `reverse_proxy`
-                      body. Use this to inject `header_up` lines for apps
-                      that consume authentik headers (translating an
-                      X-authentik-* header into the Remote-* name an app
-                      expects), or transport directives like omada's.
+                      Raw directives spliced into the gated `reverse_proxy`
+                      body after `proxy`'s, for what `proxy` cannot
+                      express: header_up with a modifier or a deletion, or
+                      a directive Caddy accepts that has no typed field.
+                      Only the authentik-gated branch gets it, never
+                      `bypassAuthPaths`, so it suits rewriting X-authentik-*
+                      headers (which bypassed requests don't carry) into the
+                      names an app expects. A value that is only
+                      `reverse_proxy <target>` fails evaluation.
+                    '';
+                  };
+                  static = lib.mkOption {
+                    type = lib.types.nullOr (lib.types.submodule { options = caddyRoutes.staticOptions; });
+                    default = null;
+                    description = ''
+                      Serve the app as files from a directory after
+                      forward-auth, instead of proxying to `port`: the same
+                      fields as `myCaddy.apps.<name>.static`. The generated
+                      Authentik provider, application, policy binding and
+                      homepage tile are those of a proxied app.
                     '';
                   };
                   staticRouteConfig = lib.mkOption {
                     type = lib.types.nullOr lib.types.lines;
                     default = null;
                     description = ''
-                      Caddy directives serving a static app after
-                      forward-auth. Set this instead of `port` for an app
-                      whose entire response is Caddy-served files rather than
-                      a local HTTP upstream. The generated Authentik provider,
-                      application, policy binding, and homepage tile remain
-                      identical to proxied apps.
+                      Raw Caddy directives serving a static app after
+                      forward-auth, for file serving `static` cannot
+                      express (several roots, rewrites, response headers).
+                      Set exactly one of `port`, `static` and
+                      `staticRouteConfig`.
                     '';
                   };
                   bypassAuthPaths = lib.mkOption {
@@ -835,9 +876,7 @@
 
           myCaddy.apps.authentik = {
             host = authentikHost;
-            routeConfig = ''
-              reverse_proxy localhost:${toString authentikPort}
-            '';
+            upstream.port = authentikPort;
           };
 
           # User blueprints (names, emails, group bindings) live in the
@@ -854,137 +893,22 @@
         }
 
         (lib.mkIf (fwApps != { }) {
-          assertions =
-            lib.mapAttrsToList (name: app: {
-              assertion =
-                (app.port != null) != (app.staticRouteConfig != null)
-                && (
-                  app.staticRouteConfig == null
-                  || (app.proxyConfig == "" && app.bypassAuthPaths == [ ] && app.upstreamBearerEnvVar == null)
-                );
-              message = ''
-                myAuthentik.forwardAuthApps.${name}: set exactly one of `port`
-                or `staticRouteConfig`; static routes cannot use upstream
-                proxy settings, bypass paths, or an upstream bearer token.
-              '';
-            }) fwApps
-            ++ lib.mapAttrsToList (name: app: {
-              assertion =
-                app.bypassBearerEnvVars == [ ] || (app.upstreamBearerEnvVar != null && app.bypassAuthPaths != [ ]);
-              message = ''
-                myAuthentik.forwardAuthApps.${name}: `bypassBearerEnvVars` needs
-                `upstreamBearerEnvVar` (the token the upstream receives) and
-                `bypassAuthPaths` (where client tokens are checked).
-              '';
-            }) fwApps;
+          assertions = lib.concatLists (
+            lib.mapAttrsToList (
+              name: app:
+              map (message: {
+                assertion = false;
+                inherit message;
+              }) (forwardAuthRoute.problems name app)
+            ) fwApps
+          );
 
           myAuthentik.extraBlueprints = [ fwBlueprintDir ];
 
-          myCaddy.apps = lib.mapAttrs (
-            _name: app:
-            let
-              upstream = "${app.upstreamHost}:${toString app.port}";
-              # When the upstream wants a bearer token, caddy supplies it on
-              # behalf of the browser session authentik just vouched for.
-              # Stacks with proxyConfig rather than replacing it.
-              bearerHeader = lib.optionalString (
-                app.upstreamBearerEnvVar != null
-              ) "header_up Authorization \"Bearer {env.${app.upstreamBearerEnvVar}}\"";
-              gatedProxyBody = lib.concatStringsSep "\n" (
-                lib.filter (l: l != "") [
-                  bearerHeader
-                  app.proxyConfig
-                ]
-              );
-              gatedBlock =
-                if gatedProxyBody == "" then
-                  ''
-                    import authentik_forward_auth
-                    reverse_proxy ${upstream}
-                  ''
-                else
-                  ''
-                    import authentik_forward_auth
-                    reverse_proxy ${upstream} {
-                      ${gatedProxyBody}
-                    }
-                  '';
-              # A bare path list bypasses on path alone. With a bearer var set,
-              # the bypass also requires the client to actually present an
-              # Authorization header — otherwise a browser hitting /v1/* (the
-              # web UI's own XHRs do) would skip authentik and then get a 401
-              # from the upstream it had no token for.
-              bypassMatcher =
-                if app.upstreamBearerEnvVar == null then
-                  "@bypass_auth path ${lib.concatStringsSep " " app.bypassAuthPaths}"
-                else if app.bypassBearerEnvVars == [ ] then
-                  ''
-                    @bypass_auth {
-                      path ${lib.concatStringsSep " " app.bypassAuthPaths}
-                      header Authorization *
-                    }''
-                else
-                  # One `header` line per accepted token: values of the same
-                  # field are OR-ed. Caddy expands the placeholders at match
-                  # time, and an unset variable matches no real header.
-                  ''
-                    @bypass_auth {
-                      path ${lib.concatStringsSep " " app.bypassAuthPaths}
-                      ${lib.concatMapStringsSep "\n" (
-                        var: "header Authorization \"Bearer {env.${var}}\""
-                      ) app.bypassBearerEnvVars}
-                    }'';
-              # With caddy checking client tokens, a bypassed request reaches
-              # the upstream with the upstream's own token, and any other
-              # token is refused here rather than passed through.
-              bypassHandlers =
-                if app.bypassBearerEnvVars == [ ] then
-                  ''
-                    handle @bypass_auth {
-                      reverse_proxy ${upstream}
-                    }''
-                else
-                  ''
-                    handle @bypass_auth {
-                      reverse_proxy ${upstream} {
-                        ${bearerHeader}
-                      }
-                    }
-                    @bypass_refused {
-                      path ${lib.concatStringsSep " " app.bypassAuthPaths}
-                      header Authorization *
-                    }
-                    handle @bypass_refused {
-                      respond "invalid API key" 401
-                    }'';
-            in
-            {
-              inherit (app) host;
-              routeConfig =
-                if app.staticRouteConfig != null then
-                  ''
-                    import authentik_forward_auth
-                    ${app.staticRouteConfig}
-                  ''
-                else if app.bypassAuthPaths == [ ] then
-                  gatedBlock
-                else
-                  # Split into two `handle` blocks: bypassAuthPaths reach
-                  # the upstream raw (the app's own auth scheme — typically
-                  # an API key — gates them); everything else still goes
-                  # through forward_auth. `proxyConfig` is applied only to
-                  # the gated block since its main use is forwarding
-                  # X-authentik-* headers, which don't exist on bypassed
-                  # requests.
-                  ''
-                    ${bypassMatcher}
-                    ${bypassHandlers}
-                    handle {
-                      ${gatedBlock}
-                    }
-                  '';
-            }
-          ) fwApps;
+          myCaddy.apps = lib.mapAttrs (_name: app: {
+            inherit (app) host;
+            routeConfig = forwardAuthRoute.routeConfig app;
+          }) fwApps;
 
           myHomepage.tiles = lib.mapAttrs (
             _name: app:

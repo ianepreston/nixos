@@ -424,9 +424,7 @@
 
       myCaddy.apps.homeassistant = {
         host = homeassistantHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

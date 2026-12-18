@@ -54,6 +54,31 @@ exception handle them, so the tree and every commit since the reference
 covered every surface pass. The fixtures include real option paths absent from
 the reference, which the guard rejects.
 
+## Enabled: plain reverse proxy in raw route text
+
+An assertion in `modules/system/caddy.nix` (and the forward-auth generator,
+`modules/apps/_authentik/forward-auth-route.nix`) fails evaluation when a
+`myCaddy.apps.<app>.routeConfig` or `myAuthentik.forwardAuthApps.<app>.proxyConfig`
+is, with comments and whitespace removed, a single `reverse_proxy <target>`,
+optionally after a `*` matcher, with an empty block, or as a block holding only
+`to <target>`. The target is any one whitespace-free token, placeholders and
+brackets included, or one quoted string. This is checklist item 1 for routes,
+whose typed form is `upstream`. A path or named matcher, several upstreams or
+any other directive passes, since the typed fields may not express it.
+`checks.caddy-routes` holds the rejected and accepted fixtures;
+`checks.caddy-routes-composition` evaluates tests-server plus the
+route consumers its profiles leave out (bambuddy, which no host imports;
+omada, prod-only on amos1; Omnigent, enabled on hpp-1 and amos1), so a route
+no evaluated host renders is checked too.
+
+**What it cannot show:** a raw body whose block holds only directives the
+typed fields express (`reverse_proxy x { flush_interval -1 }`); review asks
+for `upstream` there.
+
+**Basis.** Every plain proxy in the tree uses `upstream`; the raw bodies left
+are sparkyfitness's multi-handle route and the generated forward-auth gates,
+none of which match, so hpp-1, amos1 and tests-server evaluate clean.
+
 ## Not enabled
 
 ### Host and CIDR literals outside `hostSpecs` (checklist item 2)

@@ -938,34 +938,198 @@ Icon URL used on the authentik application tile.
 
 ### `myAuthentik.forwardAuthApps.<name>.port`
 
-Port the upstream exposes on `upstreamHost`. Set this
-for a proxied app; it is mutually exclusive with
+Port the upstream exposes on `upstreamHost`. Set
+exactly one of `port` (a proxied app), `static` and
 `staticRouteConfig`.
 
 - **Type:** `null or 16 bit unsigned integer; between 0 and 65535 (both inclusive)`
 - **Default:** `null`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
+### `myAuthentik.forwardAuthApps.<name>.proxy`
+
+Typed `reverse_proxy` body for the upstream: the same
+`headerUp`, `flushInterval` and `transport` fields as
+`myCaddy.apps.<name>.upstream`. Applied to every
+proxy the route generates, gated and bypassed alike,
+since they describe the backend rather than the
+client.
+
+- **Type:** `submodule`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    transport = {
+      tls = true;
+      insecureSkipVerify = true;
+      versions = [ "1.1" ];
+    };
+  }
+  ```
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.flushInterval`
+
+`flush_interval`: `-1` flushes after every write, so streamed
+responses (SSE, chunked replies) reach the client unbuffered.
+Null leaves Caddy's default. WebSocket upgrades need no setting.
+
+- **Type:** `null or string matching the pattern -1|([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+`
+- **Default:** `null`
+- **Example:** `"-1"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.headerUp`
+
+`header_up` lines, rendered in list order. Each replaces the
+header on the upstream request. Caddy already preserves `Host` and
+sets `X-Forwarded-For` / `-Proto` / `-Host`; list only what the app
+needs beyond that.
+
+- **Type:** `list of (submodule)`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    {
+      name = "X-Forwarded-Port";
+      value = "443";
+    }
+  ]
+  ```
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.headerUp.*.name`
+
+Request header field set on the upstream request.
+
+- **Type:** ``string matching the pattern [A-Za-z0-9!#$%&'*+.^_`|~-]+``
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.headerUp.*.value`
+
+Value Caddy sets, placeholders (`{host}`, `{env.VAR}`)
+included. Quoted in the Caddyfile when it contains
+whitespace or a quote.
+
+- **Type:** `string matching the pattern [^[:cntrl:]]*`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.transport.insecureSkipVerify`
+
+Accept any upstream certificate (`tls_insecure_skip_verify`).
+Requires TLS: `tls`, or an `https://` upstream `url`. Only for a loopback upstream whose self-signed
+certificate cannot be replaced: the hop is then encrypted but
+unauthenticated.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.transport.tls`
+
+Speak TLS to the upstream (`transport http { tls }`). An
+`https://` upstream `url` implies it.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.proxy.transport.versions`
+
+HTTP versions offered to the upstream (`versions`), in order.
+Empty leaves Caddy's default. `[ "1.1" ]` keeps WebSockets
+working against a TLS upstream that would otherwise negotiate
+HTTP/2. `h2c` is cleartext and cannot be combined with TLS. `3`
+(HTTP/3) requires TLS and must be the only version: Caddy cannot
+fall back from it.
+
+- **Type:** `list of (one of "1.1", "2", "h2c", "3")`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "1.1"
+  ]
+  ```
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
 ### `myAuthentik.forwardAuthApps.<name>.proxyConfig`
 
-Extra directives spliced into the caddy `reverse_proxy`
-body. Use this to inject `header_up` lines for apps
-that consume authentik headers (translating an
-X-authentik-* header into the Remote-* name an app
-expects), or transport directives like omada's.
+Raw directives spliced into the gated `reverse_proxy`
+body after `proxy`'s, for what `proxy` cannot
+express: header_up with a modifier or a deletion, or
+a directive Caddy accepts that has no typed field.
+Only the authentik-gated branch gets it, never
+`bypassAuthPaths`, so it suits rewriting X-authentik-*
+headers (which bypassed requests don't carry) into the
+names an app expects. A value that is only
+`reverse_proxy <target>` fails evaluation.
 
 - **Type:** `strings concatenated with "\n"`
 - **Default:** `""`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
+### `myAuthentik.forwardAuthApps.<name>.static`
+
+Serve the app as files from a directory after
+forward-auth, instead of proxying to `port`: the same
+fields as `myCaddy.apps.<name>.static`. The generated
+Authentik provider, application, policy binding and
+homepage tile are those of a proxied app.
+
+- **Type:** `null or (submodule)`
+- **Default:** `null`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.static.encodings`
+
+Response compression (`encode`), in preference order. No site-wide
+`encode` exists to inherit, so a static app lists it here.
+
+- **Type:** `list of (one of "zstd", "gzip")`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "zstd"
+    "gzip"
+  ]
+  ```
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.static.root`
+
+Directory served (`root *`), typically a package's web output.
+
+- **Type:** `absolute path`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.forwardAuthApps.<name>.static.spaFallback`
+
+Serve `/index.html` for paths that are neither a file nor a
+directory (`try_files {path} {path}/ /index.html`), for a
+single-page app that routes client-side.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
 ### `myAuthentik.forwardAuthApps.<name>.staticRouteConfig`
 
-Caddy directives serving a static app after
-forward-auth. Set this instead of `port` for an app
-whose entire response is Caddy-served files rather than
-a local HTTP upstream. The generated Authentik provider,
-application, policy binding, and homepage tile remain
-identical to proxied apps.
+Raw Caddy directives serving a static app after
+forward-auth, for file serving `static` cannot
+express (several roots, rewrites, response headers).
+Set exactly one of `port`, `static` and
+`staticRouteConfig`.
 
 - **Type:** `null or strings concatenated with "\n"`
 - **Default:** `null`
@@ -1257,12 +1421,192 @@ duplicate; don't write one.
 
 ### `myCaddy.apps.<name>.routeConfig`
 
-Caddy directives for this app's `handle` block. Typically a
-single `reverse_proxy` directive, with `import authentik_forward_auth`
-prepended for apps that don't speak OIDC themselves.
+Raw Caddy directives for this app's `handle` block, for
+routing `upstream` and `static` cannot express: several
+`handle` blocks or upstreams on one host, request-body
+limits, or routes generated by another platform (the
+`myAuthentik.forwardAuthApps` gate). A body that is
+only `reverse_proxy <target>` fails evaluation; declare
+it with `upstream`. Set exactly one of `upstream`,
+`static` and `routeConfig`.
 
-- **Type:** `strings concatenated with "\n"`
+- **Type:** `null or strings concatenated with "\n"`
+- **Default:** `null`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.static`
+
+Serve this app as files from a directory instead of an
+upstream. Set exactly one of `upstream`, `static` and
+`routeConfig`.
+
+- **Type:** `null or (submodule)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.static.encodings`
+
+Response compression (`encode`), in preference order. No site-wide
+`encode` exists to inherit, so a static app lists it here.
+
+- **Type:** `list of (one of "zstd", "gzip")`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "zstd"
+    "gzip"
+  ]
+  ```
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.static.root`
+
+Directory served (`root *`), typically a package's web output.
+
+- **Type:** `absolute path`
 - **Default:** none (required)
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.static.spaFallback`
+
+Serve `/index.html` for paths that are neither a file nor a
+directory (`try_files {path} {path}/ /index.html`), for a
+single-page app that routes client-side.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream`
+
+Reverse-proxy this app to one upstream: the common case.
+Set exactly one of `upstream`, `static` and
+`routeConfig`. Apps that don't speak OIDC register
+through `myAuthentik.forwardAuthApps` instead, which
+generates the gated route.
+
+- **Type:** `null or (submodule)`
+- **Default:** `null`
+- **Example:** `{ port = 8080; }`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.flushInterval`
+
+`flush_interval`: `-1` flushes after every write, so streamed
+responses (SSE, chunked replies) reach the client unbuffered.
+Null leaves Caddy's default. WebSocket upgrades need no setting.
+
+- **Type:** `null or string matching the pattern -1|([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+`
+- **Default:** `null`
+- **Example:** `"-1"`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.headerUp`
+
+`header_up` lines, rendered in list order. Each replaces the
+header on the upstream request. Caddy already preserves `Host` and
+sets `X-Forwarded-For` / `-Proto` / `-Host`; list only what the app
+needs beyond that.
+
+- **Type:** `list of (submodule)`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    {
+      name = "X-Forwarded-Port";
+      value = "443";
+    }
+  ]
+  ```
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.headerUp.*.name`
+
+Request header field set on the upstream request.
+
+- **Type:** ``string matching the pattern [A-Za-z0-9!#$%&'*+.^_`|~-]+``
+- **Default:** none (required)
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.headerUp.*.value`
+
+Value Caddy sets, placeholders (`{host}`, `{env.VAR}`)
+included. Quoted in the Caddyfile when it contains
+whitespace or a quote.
+
+- **Type:** `string matching the pattern [^[:cntrl:]]*`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.host`
+
+Host the upstream listens on, with `port`.
+
+- **Type:** `string matching the pattern [A-Za-z0-9._-]+|[[][0-9A-Fa-f:.]+[]]`
+- **Default:** `"localhost"`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.port`
+
+Port on `host`. Set exactly one of `port` and `url`.
+
+- **Type:** `null or 16 bit unsigned integer; between 0 and 65535 (both inclusive)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.transport.insecureSkipVerify`
+
+Accept any upstream certificate (`tls_insecure_skip_verify`).
+Requires TLS: `tls`, or an `https://` upstream `url`. Only for a loopback upstream whose self-signed
+certificate cannot be replaced: the hop is then encrypted but
+unauthenticated.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.transport.tls`
+
+Speak TLS to the upstream (`transport http { tls }`). An
+`https://` upstream `url` implies it.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.transport.versions`
+
+HTTP versions offered to the upstream (`versions`), in order.
+Empty leaves Caddy's default. `[ "1.1" ]` keeps WebSockets
+working against a TLS upstream that would otherwise negotiate
+HTTP/2. `h2c` is cleartext and cannot be combined with TLS. `3`
+(HTTP/3) requires TLS and must be the only version: Caddy cannot
+fall back from it.
+
+- **Type:** `list of (one of "1.1", "2", "h2c", "3")`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "1.1"
+  ]
+  ```
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.apps.<name>.upstream.url`
+
+Complete upstream address, scheme included and no path, for an
+app whose module publishes its listen address as a URL. Used
+verbatim instead of `host` and `port`.
+
+- **Type:** `null or string matching the pattern (https?|h2c)://[^/[:space:]]+`
+- **Default:** `null`
+- **Example:** `"http://127.0.0.1:8080"`
 - **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
 
 ### `myHomepage.tiles`

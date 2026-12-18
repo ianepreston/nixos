@@ -206,9 +206,7 @@ _: {
       # the destination of the OIDC redirect.
       myCaddy.apps.grafana = {
         host = grafanaHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString grafanaPort}
-        '';
+        upstream.port = grafanaPort;
       };
     };
 }

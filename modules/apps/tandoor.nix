@@ -280,9 +280,10 @@ _: {
 
       myCaddy.apps.tandoor = {
         host = tandoorHost;
-        routeConfig = ''
-          reverse_proxy ${address}:${toString port}
-        '';
+        upstream = {
+          host = address;
+          inherit port;
+        };
       };
     };
 }

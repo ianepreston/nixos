@@ -52,9 +52,7 @@ _: {
 
       myCaddy.apps.audiobookshelf = {
         host = audiobookshelfHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

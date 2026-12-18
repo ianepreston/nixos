@@ -70,9 +70,7 @@ _: {
 
       myCaddy.apps.seerr = {
         host = seerrHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

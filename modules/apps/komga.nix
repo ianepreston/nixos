@@ -88,9 +88,7 @@ _: {
 
       myCaddy.apps.komga = {
         host = komgaHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

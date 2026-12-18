@@ -369,9 +369,7 @@
 
       myCaddy.apps.paperless-ngx = {
         host = paperlessHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

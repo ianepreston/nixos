@@ -261,9 +261,7 @@ _: {
 
         myCaddy.apps.homepage = {
           host = homepageHost;
-          routeConfig = ''
-            reverse_proxy localhost:${toString homepagePort}
-          '';
+          upstream.port = homepagePort;
         };
 
         # Hard-wired network gear tiles. These aren't deployed by this

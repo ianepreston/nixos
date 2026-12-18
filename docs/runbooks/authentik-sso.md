@@ -79,7 +79,7 @@ _: {
 
     myCaddy.apps.bookorbit = {
       # host defaults to "bookorbit.${hostSpec.serverDomain}"
-      routeConfig = "reverse_proxy localhost:3017";
+      upstream.port = 3017;
     };
   };
 }
@@ -163,6 +163,21 @@ myAuthentik.forwardAuthApps.alertmanager = {
 The snippet (defined in `modules/apps/authentik.nix`) handles both the
 `forward_auth` directive (auth check on every request) and the
 `handle /outpost.goauthentik.io/*` block (callback routes).
+
+The backend is declared with the caddy platform's typed fields, rendered by
+`modules/apps/_authentik/forward-auth-route.nix`, which also owns the order of
+the gate, `bypassAuthPaths` and bearer handling:
+
+- `port` + `upstreamHost` for a proxied app, with `proxy` (`headerUp`,
+  `flushInterval`, `transport`) for its `reverse_proxy` settings. `proxy`
+  applies to every proxy the route generates, bypassed paths included; omada's
+  self-signed HTTPS controller is
+  `proxy.transport = { tls = true; insecureSkipVerify = true; versions = [ "1.1" ]; }`.
+- `static` (`root`, `spaFallback`, `encodings`) for files served after the gate,
+  as `modules/apps/acb.nix` does.
+- `proxyConfig` and `staticRouteConfig` are raw escape hatches for what those
+  can't express (a `header_up` with a modifier, several roots). `proxyConfig`
+  reaches only the gated branch, so it suits rewriting `X-authentik-*` headers.
 
 ## YAML lint exclusion
 

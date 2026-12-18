@@ -92,14 +92,27 @@ _: {
       # what manyfold additionally documents as required.
       myCaddy.apps.manyfold = {
         host = manyfoldHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port} {
-            header_up X-Forwarded-Ssl on
-            header_up X-Forwarded-Proto https
-            header_up X-Forwarded-Port 443
-            header_up X-Forwarded-Host ${manyfoldHost}
-          }
-        '';
+        upstream = {
+          inherit port;
+          headerUp = [
+            {
+              name = "X-Forwarded-Ssl";
+              value = "on";
+            }
+            {
+              name = "X-Forwarded-Proto";
+              value = "https";
+            }
+            {
+              name = "X-Forwarded-Port";
+              value = "443";
+            }
+            {
+              name = "X-Forwarded-Host";
+              value = manyfoldHost;
+            }
+          ];
+        };
       };
 
       # Not preserved; see myAppStateAudit in modules/system/app-state.nix.

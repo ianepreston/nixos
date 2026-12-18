@@ -227,9 +227,7 @@ _: {
 
       myCaddy.apps.lubelogger = {
         host = lubeloggerHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

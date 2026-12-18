@@ -72,7 +72,14 @@ over the module as well. Checklist:
       host alias or service port; the contract publishes Podman's default
       network and doesn't authorize pinning or recreating it
       ([architecture.md](../../docs/agents/architecture.md#cross-cutting-option-surfaces))
-- [ ] `myCaddy.apps.<app>` route
+- [ ] `myCaddy.apps.<app>` route through the typed fields: `upstream`
+      (`port`, or a producer's `url`; `headerUp`, `flushInterval`,
+      `transport` when the app documents them) or `static`. Raw
+      `routeConfig` is only for routing those can't express (several handles
+      on one host); a bare `reverse_proxy` there fails evaluation. A
+      forward-auth app sets `port` plus `proxy` / `static` on its
+      `forwardAuthApps` entry instead
+      ([server-apps.md](../../docs/server-apps.md))
 - [ ] Integration through `myServiceEndpoints`: publish what another module
       reaches (`url` + `unit`, `containerUrl` if containers can reach it,
       `publicUrl` from this app's own `myCaddy.apps.<app>.host` if others
