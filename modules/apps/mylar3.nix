@@ -31,7 +31,12 @@ _: {
         kind = "volume";
         order = 160;
         units = [ "podman-mylar3.service" ];
-        paths = [ "/var/lib/containers/mylar3" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "mylar3";
+          }
+        ];
       };
 
       myObservability.metricRuleGroups.mylar3.groups = [

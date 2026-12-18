@@ -14,8 +14,10 @@ Server hosts run `modules/system/server-backups.nix`, which composes:
 
 Native app modules declare `myAppState.<app>` as the authoritative source for
 state preservation and backup paths. It renders the preservation entry, the
-Restic path (unless `backup = false`), and the profile's preservation guard;
-apps do not extend Restic paths directly. See
+Restic path (unless `backup = false`), any `backup.exclude` subpaths, and the
+profile's preservation guard; apps do not extend Restic paths or excludes
+directly. The recovery manifest restores the same state through
+`myRecovery.apps.<app>.stateRefs`. See
 [the app-state guide](../agents/app-state.md).
 
 Container state under `/var/lib/containers` is preserved as a whole by

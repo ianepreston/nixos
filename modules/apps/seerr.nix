@@ -24,7 +24,12 @@ _: {
         kind = "volume";
         order = 250;
         units = [ "podman-seerr.service" ];
-        paths = [ "/var/lib/containers/seerr" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "seerr";
+          }
+        ];
       };
 
       myAuthentik.oidcApps.seerr = {

@@ -32,7 +32,12 @@ _: {
         kind = "sqlite";
         order = 210;
         units = [ "prowlarr.service" ];
-        paths = [ "/var/lib/prowlarr" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "prowlarr";
+          }
+        ];
         sqliteOwner = "prowlarr";
       };
 

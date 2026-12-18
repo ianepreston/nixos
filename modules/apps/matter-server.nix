@@ -35,7 +35,12 @@ _: {
         kind = "volume";
         order = 130;
         units = [ "matter-server.service" ];
-        paths = [ "/var/lib/private/matter-server" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "matter-server";
+          }
+        ];
       };
 
       services.matter-server = {

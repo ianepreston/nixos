@@ -79,7 +79,12 @@ _: {
         kind = "sqlite";
         order = 40;
         units = [ "podman-bindery.service" ];
-        paths = [ "/var/lib/containers/bindery" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "bindery";
+          }
+        ];
         health.url = "http://127.0.0.1:8787/";
       };
 

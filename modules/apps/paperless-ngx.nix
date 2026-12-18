@@ -24,7 +24,7 @@
 # in-process embeddings; see the AI block in `settings`. The embedding vector
 # store (`<dataDir>/llm_index`, SQLite + sqlite-vec) and model cache
 # (`<dataDir>/hf_cache`) live in the preserved stateDir; backups exclude the
-# index but keep the cache — see the restic exclude and
+# index but keep the cache — see the `myAppState` backup policy and
 # PAPERLESS_LLM_INDEX_TASK_CRON below.
 { inputs, hostSpecs, ... }:
 {
@@ -92,7 +92,12 @@
         kind = "postgres";
         order = 180;
         units = paperlessUnits;
-        paths = [ "/var/lib/paperless-ngx" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "paperless-ngx";
+          }
+        ];
         database = "paperless_ngx";
         # The deepest unauthenticated check. Every template render, the login
         # page included, runs `documents.context_processors.settings`, which
@@ -320,6 +325,25 @@
         stateDir = dataDir;
         user = "paperless";
         group = "paperless";
+        # The vector store is a live SQLite file derived entirely from
+        # postgres, so it is excluded and re-embedded after a restore.
+        #
+        # Don't drop this exclude: paperless only checks that the index
+        # table exists, so a torn-but-openable snapshot would read as valid
+        # forever (suggestions silently lose RAG, chat breaks). An absent
+        # index is the only damaged state it detects. `recovery:app` restores
+        # the whole data dir with `restic restore --delete`, which removes
+        # the index (`restoreDeletesExcluded`); `recovery:test:full` asserts
+        # that.
+        #
+        # `hf_cache` (~90 MB, immutable) stays in the backup so the re-embed
+        # doesn't depend on huggingface.co during disaster recovery.
+        #
+        # Revisit if a full re-embed stops taking minutes (#558).
+        backup = {
+          exclude = [ "llm_index" ];
+          restoreDeletesExcluded = true;
+        };
       };
 
       # Not preserved; see myAppStateAudit in modules/system/app-state.nix.
@@ -332,22 +356,6 @@
       };
 
       services = {
-        # The vector store is a live SQLite file derived entirely from
-        # postgres, so it is excluded and re-embedded after a restore.
-        #
-        # Don't drop this exclude: paperless only checks that the index
-        # table exists, so a torn-but-openable snapshot would read as valid
-        # forever (suggestions silently lose RAG, chat breaks). An absent
-        # index is the only damaged state it detects. `recovery:app` restores
-        # with `restic restore --delete`, which removes the index;
-        # `recovery:test:full` asserts that.
-        #
-        # `hf_cache` (~90 MB, immutable) stays in the backup so the re-embed
-        # doesn't depend on huggingface.co during disaster recovery.
-        #
-        # Revisit if a full re-embed stops taking minutes (#558).
-        restic.backups.server.exclude = [ "${dataDir}/llm_index" ];
-
         # Loopback TCP for redis_exporter only (the redisScrapeTargets entry
         # below); paperless uses the unix socket.
         redis.servers.paperless = {

@@ -21,7 +21,12 @@ _: {
         kind = "volume";
         order = 200;
         units = [ "podman-profilarr.service" ];
-        paths = [ "/var/lib/containers/profilarr" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "profilarr";
+          }
+        ];
       };
 
       myAuthentik.forwardAuthApps.profilarr = {

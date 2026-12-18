@@ -683,7 +683,12 @@
               "authentik-worker.service"
               "authentik-migrate.service"
             ];
-            paths = [ "/var/lib/private/authentik" ];
+            stateRefs = [
+              {
+                kind = "native";
+                name = "authentik";
+              }
+            ];
             database = "authentik";
           };
         }

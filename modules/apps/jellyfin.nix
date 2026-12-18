@@ -92,34 +92,13 @@
         kind = "sqlite";
         order = 80;
         units = [ "jellyfin.service" ];
-        # `paths` enumerates jellyfin's state subdirs rather than the whole of
-        # /var/lib/jellyfin, because metadata/ is excluded from the backup
-        # (provider artwork a library scan re-downloads; see the exclude below).
-        # This is load-bearing, not cosmetic: `_restore-sqlite` restores with
-        # `--delete`, which removes anything under an included path that the
-        # snapshot lacks, so including the parent would wipe the live artwork
-        # on every partial restore.
-        #
-        # The tidier-looking fix — keep the parent include and add
-        # `--exclude /var/lib/jellyfin/metadata` — does not work: restic 0.18
-        # rejects it with "exclude and include patterns are mutually
-        # exclusive". Enumerating is the only option that keeps --delete.
-        #
-        # Deliberately NOT restored, all non-critical and self-healing: log/
-        # (logs), .jellyfin-data (zero-byte marker jellyfin rewrites on
-        # start), and `Subtitle Edit/` (plugin dictionaries the plugin
-        # re-fetches — its space would not survive the space-split PATHS loop
-        # in the template anyway).
-        #
-        # On a from-scratch rebuild metadata/ is simply absent: jellyfin comes
-        # up with no posters or headshots and repopulates them from the
-        # providers on the first library scan. The health check below passes
-        # either way — it only asserts the server is serving.
-        paths = [
-          "/var/lib/jellyfin/data"
-          "/var/lib/jellyfin/config"
-          "/var/lib/jellyfin/plugins"
-          "/var/lib/jellyfin/root"
+        # Restores only `myAppState.jellyfin.backup.restoreSubset`; see the
+        # backup policy below for why not the whole of /var/lib/jellyfin.
+        stateRefs = [
+          {
+            kind = "native";
+            name = "jellyfin";
+          }
         ];
         health = {
           url = "http://127.0.0.1:8096/health";
@@ -145,28 +124,55 @@
       myAppState.jellyfin = {
         stateDir = "/var/lib/jellyfin";
         user = hostSpec.serverUser;
-      };
+        backup = {
+          # Keep provider-downloaded artwork out of restic.
+          # /var/lib/jellyfin/metadata is the bulk of jellyfin state on amos1
+          # (~11 of 12 GB, mostly actor headshots) and is all jpg/png: no NFO
+          # file lives there.
+          # Movies, TV and Collections all run with SaveLocalMetadata=true,
+          # so their NFO *and* any manually-overridden artwork are written
+          # next to the media on /mnt/content rather than here; only the
+          # YouTube library caches images into metadata/library, and
+          # pinchflat leaves the source thumbnails beside the media anyway.
+          # The irreplaceable state — the library DB, users, watch state,
+          # playlists and collections (all under data/), plus config/,
+          # plugins/ and root/ — is under 2 GB and stays in scope.
+          #
+          # Restore-time cost: a rebuilt instance comes up with no posters
+          # or headshots and looks broken until a library scan re-fetches
+          # them from the providers. That is the deliberate trade.
+          exclude = [ "metadata" ];
 
-      # Keep provider-downloaded artwork out of restic.
-      # /var/lib/jellyfin/metadata is the bulk of jellyfin state on amos1
-      # (~11 of 12 GB, mostly actor headshots) and is all jpg/png: no NFO
-      # file lives there.
-      # Movies, TV and Collections all run with SaveLocalMetadata=true,
-      # so their NFO *and* any manually-overridden artwork are written
-      # next to the media on /mnt/content rather than here; only the
-      # YouTube library caches images into metadata/library, and
-      # pinchflat leaves the source thumbnails beside the media anyway.
-      # The irreplaceable state — the library DB, users, watch state,
-      # playlists and collections (all under data/), plus config/,
-      # plugins/ and root/ — is under 2 GB and stays in scope.
-      #
-      # Restore-time cost: a rebuilt instance comes up with no posters
-      # or headshots and looks broken until a library scan re-fetches
-      # them from the providers. That is the deliberate trade.
-      #
-      # Declared here rather than in server-backups.nix so the exclude
-      # sits next to the myAppState entry that contributes the path.
-      services.restic.backups.server.exclude = [ "/var/lib/jellyfin/metadata" ];
+          # Recovery restores these subdirs rather than the whole of
+          # /var/lib/jellyfin, because metadata/ is excluded above. This is
+          # load-bearing, not cosmetic: `_restore-sqlite` restores with
+          # `--delete`, which removes anything under an included path that
+          # the snapshot lacks, so including the parent would wipe the live
+          # artwork on every partial restore.
+          #
+          # The tidier-looking fix — keep the parent include and add
+          # `--exclude /var/lib/jellyfin/metadata` — does not work: restic
+          # 0.18 rejects it with "exclude and include patterns are mutually
+          # exclusive". Enumerating is the only option that keeps --delete.
+          #
+          # Deliberately NOT restored, all non-critical and self-healing:
+          # log/ (logs), .jellyfin-data (zero-byte marker jellyfin rewrites
+          # on start), and `Subtitle Edit/` (plugin dictionaries the plugin
+          # re-fetches — its space would not survive the space-split PATHS
+          # loop in the template anyway).
+          #
+          # On a from-scratch rebuild metadata/ is simply absent: jellyfin
+          # comes up with no posters or headshots and repopulates them from
+          # the providers on the first library scan. The recovery health
+          # check passes either way — it only asserts the server is serving.
+          restoreSubset = [
+            "data"
+            "config"
+            "plugins"
+            "root"
+          ];
+        };
+      };
 
       mySqliteQuiesce.apps.jellyfin.databases = [
         "/var/lib/jellyfin/data/jellyfin.db"

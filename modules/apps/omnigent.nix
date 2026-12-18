@@ -140,7 +140,12 @@
           order = 295;
           units = [ "omnigent.service" ];
           database = server.postgresql.name;
-          paths = [ server.stateDir ];
+          stateRefs = [
+            {
+              kind = "native";
+              name = "omnigent";
+            }
+          ];
           health.url = "${server.listenUrl}${server.healthPath}";
         };
 

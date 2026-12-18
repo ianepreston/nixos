@@ -94,8 +94,12 @@ over the module as well. Checklist:
       `forwardAuthApps` with verified `bypassAuthPaths`; homepage tile via the
       `homepage` attr (or `myHomepage.tiles`); an OIDC tile needs a matching
       Caddy route ([OIDC guidance](../../docs/agents/authentik.md))
-- [ ] `myAppState.<app>` (preservation + backup)
-- [ ] `myRecovery.apps.<app>` with the right `kind`, `order`, and `health.url`
+- [ ] `myAppState.<app>` (preservation + backup; per-app restic excludes
+      through its `backup` policy)
+- [ ] `myRecovery.apps.<app>` with the right `kind`, `order`, `health.url`
+      and `stateRefs` naming the app's `myAppState` / `myContainerApp` state
+      (`[ ]` when database-only); never restate the state path in `paths`
+      ([app-state.md](../../docs/agents/app-state.md#recovery-metadata-declare-it-beside-the-app))
 - [ ] Monitoring through `myObservability.*` only:
       `monitoredSystemdUnits`, alert `metricRuleGroups` / `logRuleGroups`,
       and `redisScrapeTargets` for an app-owned Redis with a TCP port

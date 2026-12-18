@@ -159,12 +159,12 @@
           # that `myContainerApp` contributes.
           #
           # Cross-app glob patterns only. An exclude that carves a
-          # single app's state dir belongs in that app's module next to
-          # its `myAppState` entry, where the rationale for dropping the
-          # data can sit beside the declaration that contributes the
-          # path — `services.restic.backups.server.exclude` is a list
-          # option, so contributions merge. See the jellyfin module's
-          # `metadata` exclude (#569) for the pattern.
+          # single app's state dir is `myAppState.<app>.backup.exclude`
+          # in that app's module, where the rationale sits beside the
+          # declaration that contributes the path and the same policy
+          # tells recovery how to restore around it (see jellyfin's
+          # `metadata`, #569). A hand-written literal exclude under a
+          # restored path fails the recovery assertions.
           exclude = [
             "/var/lib/containers/*/cache"
             "/var/lib/containers/*/Cache"

@@ -30,6 +30,8 @@ _: {
         kind = "postgres";
         order = 140;
         units = [ "miniflux.service" ];
+        # Database-only: no on-disk miniflux state is declared or backed up.
+        stateRefs = [ ];
         database = "miniflux";
         health.url = "http://127.0.0.1:8089/healthcheck";
       };

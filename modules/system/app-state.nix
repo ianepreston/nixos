@@ -10,6 +10,9 @@
 # owned state is one `myAppState.<name>` block in its module and no
 # profile edit. Don't hand-write those paths separately: a missed
 # preservation entry silently wipes state on the next reboot (#136).
+# Its `backup` policy also renders the per-app restic excludes and owns the
+# restore subset that `myRecovery.apps.<app>.stateRefs` reads
+# (modules/system/recovery.nix).
 #
 # That guard can only see state somebody declared. `myAppStateAudit`
 # (below) is the independent check (#1024): on a preservation host it
@@ -22,6 +25,98 @@ _: {
     { config, lib, ... }:
     let
       apps = lib.attrValues config.myAppState;
+
+      # Relative, normalized subpath of a state directory: no leading or
+      # trailing slash, no empty, `.` or `..` component.
+      isSubpath =
+        p:
+        builtins.match "[^/]+(/[^/]+)*" p != null
+        && !lib.any (c: c == "." || c == "..") (lib.splitString "/" p);
+      # `a` equals `b` or lies under it, on a path-component boundary.
+      within = a: b: a == b || lib.hasPrefix "${b}/" a;
+      overlaps = a: b: within a b || within b a;
+      subpath = lib.types.addCheck lib.types.str isSubpath // {
+        description = "relative subpath (no leading or trailing `/`, `.` or `..`)";
+      };
+
+      backupPolicy = lib.types.submodule {
+        options = {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Whether to include this state in the server's restic backup.
+              Set false for data that must survive a reboot but is
+              intentionally not restorable, such as incomplete downloads,
+              derived metrics, or re-downloadable caches. Recovery refuses
+              to reference state that is not backed up.
+            '';
+          };
+          exclude = lib.mkOption {
+            type = lib.types.listOf subpath;
+            default = [ ];
+            description = ''
+              Subpaths of `stateDir` left out of the restic backup, rendered
+              into `services.restic.backups.server.exclude`. Recovery
+              restores with restic's `--delete`, which removes live files
+              under a restored path that the snapshot lacks, so a non-empty
+              list must also say how recovery treats the excluded live data:
+              either `restoreSubset` (restore around it) or
+              `restoreDeletesExcluded` (a whole restore removes it).
+              Restore safety is never inferred from the exclusions alone.
+            '';
+          };
+          restoreSubset = lib.mkOption {
+            type = lib.types.nullOr (lib.types.nonEmptyListOf subpath);
+            default = null;
+            description = ''
+              Subpaths of `stateDir` recovery restores instead of the whole
+              directory, in restore order. None may overlap an `exclude`
+              entry, since `--delete` under it would remove the excluded
+              live data.
+            '';
+          };
+          restoreDeletesExcluded = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = ''
+              Acknowledge that recovery restores the whole `stateDir` and
+              so removes the live `exclude`d subpaths, for data the app
+              rebuilds after a restore (paperless' re-embedded index).
+            '';
+          };
+        };
+      };
+      # Every way a policy can be malformed or ambiguous, as messages.
+      policyProblems =
+        name: a:
+        let
+          b = a.backup;
+          at = "myAppState.${name}.backup";
+        in
+        lib.optional
+          (!b.enable && (b.exclude != [ ] || b.restoreSubset != null || b.restoreDeletesExcluded))
+          "${at}: `exclude`, `restoreSubset` and `restoreDeletesExcluded` describe backed-up state; drop them or set `enable = true`."
+        ++
+          lib.optional
+            (b.enable && b.exclude != [ ] && (b.restoreSubset == null) == !b.restoreDeletesExcluded)
+            "${at}: `exclude` needs exactly one of `restoreSubset` (restore around the excluded data) or `restoreDeletesExcluded = true` (a whole restore removes it)."
+        ++ lib.optional (
+          b.exclude == [ ] && b.restoreDeletesExcluded
+        ) "${at}: `restoreDeletesExcluded` acknowledges `exclude` entries, and there are none."
+        ++ lib.optional (
+          lib.length b.exclude != lib.length (lib.unique b.exclude)
+        ) "${at}.exclude: entries must be distinct."
+        ++ lib.optional (
+          b.restoreSubset != null && lib.length b.restoreSubset != lib.length (lib.unique b.restoreSubset)
+        ) "${at}.restoreSubset: entries must be distinct."
+        ++ lib.concatMap (
+          s:
+          map (
+            e:
+            "${at}.restoreSubset: `${s}` overlaps excluded `${e}`; restic's `--delete` would remove the live excluded data."
+          ) (lib.filter (overlaps s) b.exclude)
+        ) (if b.restoreSubset == null then [ ] else b.restoreSubset);
 
       stateDirectoryAudit = import ./_app-state/state-directory-audit.nix { inherit lib; };
       audit = stateDirectoryAudit.audit {
@@ -126,13 +221,20 @@ _: {
                   description = "Mode of the preserved directory.";
                 };
                 backup = lib.mkOption {
-                  type = lib.types.bool;
-                  default = true;
+                  type = lib.types.coercedTo lib.types.bool (enable: { inherit enable; }) backupPolicy;
+                  default = { };
+                  example = lib.literalExpression ''
+                    {
+                      exclude = [ "metadata" ];
+                      restoreSubset = [ "data" "config" ];
+                    }
+                  '';
                   description = ''
-                    Whether to include this state in the server's restic
-                    backup. Set false for data that must survive a reboot but
-                    is intentionally not restorable, such as incomplete
-                    downloads, derived metrics, or re-downloadable caches.
+                    Backup and restore policy for this state. The one owner
+                    of what restic leaves out of `stateDir` and of what
+                    recovery restores from it. A boolean sets `enable` alone,
+                    so `backup = false` keeps preserve-only state out of
+                    restic and out of recovery.
                   '';
                 };
               };
@@ -194,7 +296,16 @@ _: {
           # or tmpfiles and systemd fight over the top-level directory (see
           # the `dynamicUser` description).
           assertions =
-            lib.mapAttrsToList (name: a: {
+            lib.concatLists (
+              lib.mapAttrsToList (
+                name: a:
+                map (message: {
+                  assertion = false;
+                  inherit message;
+                }) (policyProblems name a)
+              ) config.myAppState
+            )
+            ++ lib.mapAttrsToList (name: a: {
               assertion = !a.dynamicUser || (a.user == "nobody" && a.group == "nogroup");
               message = ''
                 myAppState.${name}: dynamicUser = true requires user/group to
@@ -236,7 +347,17 @@ _: {
 
           # Backup and preservation share the same state directory;
           # preserve-only entries stay out of restic.
-          services.restic.backups.server.paths = map (a: a.stateDir) (lib.filter (a: a.backup) apps);
+          services.restic.backups.server = {
+            paths = map (a: a.stateDir) (lib.filter (a: a.backup.enable) apps);
+            # After the default-priority definitions so server-backups.nix's
+            # cross-app container globs keep their place at the head of the
+            # rendered exclude file.
+            exclude = lib.mkAfter (
+              lib.concatMap (a: map (e: "${a.stateDir}/${e}") a.backup.exclude) (
+                lib.filter (a: a.backup.enable) apps
+              )
+            );
+          };
         }
 
         {

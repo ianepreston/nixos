@@ -113,7 +113,7 @@ let
         "mySqliteQuiesce"
         "myRecovery"
       ];
-      intro = "One declaration per piece of state, rendered into preservation, restic paths, SQLite staging and the recovery manifest; see [app-state.md](../agents/app-state.md) and the [backup runbook](../runbooks/backup-restore.md).";
+      intro = "`myAppState` renders preservation and restic paths and excludes, with its `backup` policy owning restore subsets; `mySqliteQuiesce` stages consistent SQLite copies and publishes where they land; `myRecovery` builds the recovery manifest from state references to `myAppState` and `myContainerApp` plus that staging metadata. See [app-state.md](../agents/app-state.md) and the [backup runbook](../runbooks/backup-restore.md).";
     }
     {
       title = "Credentials and databases";

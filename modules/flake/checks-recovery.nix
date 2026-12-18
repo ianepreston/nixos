@@ -4,6 +4,9 @@
 # restic, postgres and the rest; nothing connects to a host or restores app
 # data. The VM additionally checks real systemd refusal to stop a
 # still-running service, and a model of a container's init (#1122).
+# `recovery-contract` evaluates the manifest's state references and the
+# backup policy against the synthetic compositions in
+# _recovery-contract/cases.nix.
 { inputs, ... }:
 {
   perSystem =
@@ -61,6 +64,69 @@
             TimeoutStopSec = 2;
           };
         };
+      contract = import ./_recovery-contract/cases.nix { inherit inputs lib; };
+      contractProblems =
+        let
+          failures =
+            cfg:
+            lib.sort lib.lessThan (map (a: lib.trim a.message) (lib.filter (a: !a.assertion) cfg.assertions));
+          manifestEvaluates = cfg: (builtins.tryEval (builtins.deepSeq cfg.myRecovery.manifest true)).success;
+          show = v: builtins.toJSON v;
+          differ =
+            name: what: want: got:
+            lib.optional (want != got) "${name}: ${what} differ\n  want: ${show want}\n  got:  ${show got}";
+          check =
+            name: c:
+            let
+              cfg = contract.evaluate pkgs c.module;
+              got = failures cfg;
+              want = lib.sort lib.lessThan (c.fail or [ ]);
+              manifest = cfg.myRecovery.manifest;
+              restic = cfg.services.restic.backups.server;
+            in
+            differ name "assertion failures" want got
+            ++ (
+              if want != [ ] then
+                lib.optional (
+                  lib.any (lib.hasPrefix "myRecovery") want && manifestEvaluates cfg
+                ) "${name}: the manifest evaluated despite failing recovery assertions"
+              else
+                lib.concatLists (
+                  lib.mapAttrsToList (app: paths: differ name "${app} paths" paths manifest.${app}.paths) (
+                    c.paths or { }
+                  )
+                )
+                ++ lib.concatLists (
+                  lib.mapAttrsToList (app: swaps: differ name "${app} swaps" swaps manifest.${app}.swaps) (
+                    c.swaps or { }
+                  )
+                )
+                ++ lib.optionals (c ? resticPaths) (differ name "restic paths" c.resticPaths restic.paths)
+                ++ lib.optionals (c ? resticExclude) (differ name "restic excludes" c.resticExclude restic.exclude)
+                ++ lib.optionals (c ? live) (
+                  differ name "files removed by a --delete restore" c.deletes (
+                    contract.deleteModel {
+                      inherit (c) live;
+                      excluded = restic.exclude;
+                      restored = lib.concatMap (a: a.paths) (lib.attrValues manifest);
+                    }
+                  )
+                )
+            );
+          badSubpath =
+            p:
+            let
+              cfg = contract.evaluate pkgs {
+                myAppState.bad = {
+                  stateDir = "/srv/bad";
+                  backup.exclude = [ p ];
+                };
+              };
+            in
+            lib.optional (builtins.tryEval (builtins.deepSeq cfg.myAppState.bad.backup.exclude true)).success "bad-subpath: `${p}` was accepted as a backup subpath";
+        in
+        lib.concatLists (lib.mapAttrsToList check contract.cases)
+        ++ lib.concatMap badSubpath contract.badSubpaths;
       packages = with pkgs; [
         bash
         coreutils
@@ -73,6 +139,24 @@
     in
     {
       checks = {
+        recovery-contract =
+          pkgs.runCommand "recovery-contract"
+            {
+              passAsFile = [ "report" ];
+              report = lib.concatStringsSep "\n\n" contractProblems;
+            }
+            (
+              if contractProblems == [ ] then
+                ''
+                  echo "recovery-contract: ${toString (lib.length (lib.attrNames contract.cases))} compositions and ${toString (lib.length contract.badSubpaths)} rejected subpaths passed"
+                  touch "$out"
+                ''
+              else
+                ''
+                  cat "$reportPath"
+                  exit 1
+                ''
+            );
         recovery-stop = pkgs.runCommand "recovery-stop" { nativeBuildInputs = packages; } ''
           ${copySrc}
           python3 repo/scripts/recovery-stop-test.py repo/taskfiles/recovery.yaml

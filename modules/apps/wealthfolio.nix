@@ -78,7 +78,12 @@ _: {
         kind = "sqlite";
         order = 285;
         units = [ "wealthfolio.service" ];
-        paths = [ stateDir ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "wealthfolio";
+          }
+        ];
         # DynamicUser's id-mapped StateDirectory persists files as nobody.
         sqliteOwner = "nobody";
         health.url = "http://127.0.0.1:${toString port}/api/v1/healthz";

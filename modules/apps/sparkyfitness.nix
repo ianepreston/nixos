@@ -190,7 +190,12 @@
         kind = "postgres";
         order = 280;
         units = [ unit ];
-        paths = [ stateDir ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "sparkyfitness";
+          }
+        ];
         database = dbName;
         health.url = "http://127.0.0.1:${toString port}/api/health";
       };

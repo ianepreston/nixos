@@ -214,7 +214,12 @@ _: {
         kind = "sqlite";
         order = 60;
         units = [ "gatus.service" ];
-        paths = [ "/var/lib/gatus" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "gatus";
+          }
+        ];
         sqliteOwner = "gatus";
       };
 

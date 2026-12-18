@@ -39,7 +39,12 @@ in
         kind = "sqlite";
         order = 110;
         units = [ "lidarr.service" ];
-        paths = [ "/var/lib/lidarr" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "lidarr";
+          }
+        ];
       };
 
       myAuthentik.forwardAuthApps.lidarr = {

@@ -303,7 +303,7 @@ URL local host processes use to reach the ‹name› service.
 
 ## State, backup and recovery
 
-One declaration per piece of state, rendered into preservation, restic paths, SQLite staging and the recovery manifest; see [app-state.md](../agents/app-state.md) and the [backup runbook](../runbooks/backup-restore.md).
+`myAppState` renders preservation and restic paths and excludes, with its `backup` policy owning restore subsets; `mySqliteQuiesce` stages consistent SQLite copies and publishes where they land; `myRecovery` builds the recovery manifest from state references to `myAppState` and `myContainerApp` plus that staging metadata. See [app-state.md](../agents/app-state.md) and the [backup runbook](../runbooks/backup-restore.md).
 
 ### `myAppState`
 
@@ -318,13 +318,70 @@ by default, the restic backup path.
 
 ### `myAppState.<name>.backup`
 
-Whether to include this state in the server's restic
-backup. Set false for data that must survive a reboot but
-is intentionally not restorable, such as incomplete
-downloads, derived metrics, or re-downloadable caches.
+Backup and restore policy for this state. The one owner
+of what restic leaves out of `stateDir` and of what
+recovery restores from it. A boolean sets `enable` alone,
+so `backup = false` keeps preserve-only state out of
+restic and out of recovery.
+
+- **Type:** `(submodule) or boolean convertible to it`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    exclude = [ "metadata" ];
+    restoreSubset = [ "data" "config" ];
+  }
+  ```
+- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
+
+### `myAppState.<name>.backup.enable`
+
+Whether to include this state in the server's restic backup.
+Set false for data that must survive a reboot but is
+intentionally not restorable, such as incomplete downloads,
+derived metrics, or re-downloadable caches. Recovery refuses
+to reference state that is not backed up.
 
 - **Type:** `boolean`
 - **Default:** `true`
+- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
+
+### `myAppState.<name>.backup.exclude`
+
+Subpaths of `stateDir` left out of the restic backup, rendered
+into `services.restic.backups.server.exclude`. Recovery
+restores with restic's `--delete`, which removes live files
+under a restored path that the snapshot lacks, so a non-empty
+list must also say how recovery treats the excluded live data:
+either `restoreSubset` (restore around it) or
+`restoreDeletesExcluded` (a whole restore removes it).
+Restore safety is never inferred from the exclusions alone.
+
+- **Type:** ``list of relative subpath (no leading or trailing `/`, `.` or `..`)``
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
+
+### `myAppState.<name>.backup.restoreDeletesExcluded`
+
+Acknowledge that recovery restores the whole `stateDir` and
+so removes the live `exclude`d subpaths, for data the app
+rebuilds after a restore (paperless' re-embedded index).
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
+
+### `myAppState.<name>.backup.restoreSubset`
+
+Subpaths of `stateDir` recovery restores instead of the whole
+directory, in restore order. None may overlap an `exclude`
+entry, since `--delete` under it would remove the excluded
+live data.
+
+- **Type:** ``null or (non-empty (list of relative subpath (no leading or trailing `/`, `.` or `..`)))``
+- **Default:** `null`
 - **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
 
 ### `myAppState.<name>.dynamicUser`
@@ -530,7 +587,11 @@ renumbering unrelated apps.
 
 ### `myRecovery.apps.<name>.paths`
 
-Non-Postgres paths restored with the app.
+Extra absolute paths restored after the `stateRefs`
+ones, for data no state declaration owns. A path that
+duplicates or overlaps a derived path, any declared
+state directory, or the SQLite staging root fails
+evaluation.
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
@@ -546,6 +607,39 @@ their own static user override it.
 - **Default:** `"@env@"`
 - **Declared in:** [`modules/system/recovery.nix`](../../modules/system/recovery.nix)
 
+### `myRecovery.apps.<name>.stateRefs`
+
+State declarations whose backed-up state this entry
+restores, in restore order. A native reference restores
+`myAppState.<name>.stateDir`, or only its
+`backup.restoreSubset`; a container reference restores
+the minimal roots of `myContainerApp.<name>.stateDirs`.
+There is no default, so an entry with no on-disk state
+(a database-only app) says so with `[ ]`. A reference
+that names nothing, names state that is not backed up,
+or is claimed by two entries fails evaluation.
+
+- **Type:** `list of (submodule)`
+- **Default:** none (required)
+- **Example:** `[ { kind = "native"; name = "radarr"; } ]`
+- **Declared in:** [`modules/system/recovery.nix`](../../modules/system/recovery.nix)
+
+### `myRecovery.apps.<name>.stateRefs.*.kind`
+
+`native` names a `myAppState` entry, `container` a `myContainerApp` one.
+
+- **Type:** `one of "native", "container"`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/recovery.nix`](../../modules/system/recovery.nix)
+
+### `myRecovery.apps.<name>.stateRefs.*.name`
+
+Name of the referenced state declaration.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/recovery.nix`](../../modules/system/recovery.nix)
+
 ### `myRecovery.apps.<name>.units`
 
 Systemd units stopped and started around the restore.
@@ -556,9 +650,12 @@ Systemd units stopped and started around the restore.
 
 ### `myRecovery.manifest`
 
-Machine-readable recovery metadata generated from `apps` and the
-existing SQLite-quiesce declarations. It contains no secrets and
-is intended for `nix eval --json` by taskfiles/recovery.yaml.
+Machine-readable recovery metadata generated from `apps`, the
+state declarations they reference and the SQLite-quiesce
+declarations. It contains no secrets and is intended for
+`nix eval --json` by taskfiles/recovery.yaml. Evaluating it
+fails with the recovery assertions' messages when any fails,
+since that eval does not run the system's assertions.
 
 - **Type:** `attribute set of anything`
 - **Default:** `{ }`
@@ -602,6 +699,38 @@ that spells out its leading dot (`.*.db`).
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
+- **Declared in:** [`modules/system/sqlite-quiesce.nix`](../../modules/system/sqlite-quiesce.nix)
+
+### `mySqliteQuiesce.apps.<name>.staged`
+
+Each database and the staged copy it is written to, in
+`databases` order. A glob's `live` is the glob itself and its
+`staged` name is the glob's last component; recovery resolves
+the glob on restore.
+
+- **Type:** `list of attribute set of string`
+- **Default:** one `{ live, staged }` pair per `databases` entry
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/sqlite-quiesce.nix`](../../modules/system/sqlite-quiesce.nix)
+
+### `mySqliteQuiesce.apps.<name>.stagingDir`
+
+Directory this app's staged copies are written to.
+
+- **Type:** `string`
+- **Default:** `"/var/backup/sqlite/<name>"`
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/sqlite-quiesce.nix`](../../modules/system/sqlite-quiesce.nix)
+
+### `mySqliteQuiesce.stagingRoot`
+
+Root under which each app's staged copies land, published for
+consumers (the restic path here, the recovery manifest) so none
+restates it.
+
+- **Type:** `string`
+- **Default:** `"/var/backup/sqlite"`
+- **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/sqlite-quiesce.nix`](../../modules/system/sqlite-quiesce.nix)
 
 ## Credentials and databases

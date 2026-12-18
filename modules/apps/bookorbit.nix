@@ -46,7 +46,12 @@ _: {
         kind = "postgres";
         order = 50;
         units = [ "podman-bookorbit.service" ];
-        paths = [ "/var/lib/containers/bookorbit" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "bookorbit";
+          }
+        ];
         database = "bookorbit";
         health.url = "http://127.0.0.1:3017/api/v1/health";
       };

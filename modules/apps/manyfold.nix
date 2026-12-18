@@ -51,7 +51,12 @@ _: {
         kind = "postgres";
         order = 120;
         units = [ "podman-manyfold.service" ];
-        paths = [ "/var/lib/containers/manyfold" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "manyfold";
+          }
+        ];
         database = "manyfold";
       };
 

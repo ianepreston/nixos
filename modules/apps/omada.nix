@@ -78,7 +78,12 @@ _: {
         kind = "volume";
         order = 170;
         units = [ "podman-omada.service" ];
-        paths = [ "/var/lib/containers/omada" ];
+        stateRefs = [
+          {
+            kind = "container";
+            name = "omada";
+          }
+        ];
         health = {
           url = "http://127.0.0.1:8088/";
           expect = "302";

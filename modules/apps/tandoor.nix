@@ -201,7 +201,12 @@ _: {
         kind = "postgres";
         order = 290;
         units = [ "tandoor-recipes.service" ];
-        paths = [ "/var/lib/tandoor-recipes" ];
+        stateRefs = [
+          {
+            kind = "native";
+            name = "tandoor";
+          }
+        ];
         database = "tandoor";
       };
 
