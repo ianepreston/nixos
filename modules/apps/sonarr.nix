@@ -18,8 +18,14 @@ in
     }:
     let
       # The port sonarr actually listens on, so the route, widget and
-      # published endpoint follow any override of the listener.
-      inherit (config.services.sonarr.settings.server) port;
+      # published endpoint follow any override of the listener. Sonarr
+      # binds every interface by default, so containers on the podman
+      # bridge can reach it too.
+      listener = arrLib.mkLocalListener {
+        inherit (config.services.sonarr.settings.server) port;
+        unit = "sonarr.service";
+        containerHost = config.myContainerNetwork.default.hostAlias;
+      };
     in
     {
       myObservability.monitoredSystemdUnits = [ "sonarr" ];
@@ -32,7 +38,7 @@ in
       };
 
       myAuthentik.forwardAuthApps.sonarr = {
-        inherit port;
+        inherit (listener) port;
         displayName = "Sonarr";
         # Skip forward_auth for the REST API, healthcheck, and iCal feeds
         # so non-browser clients (iOS app, calendar subscribers) can
@@ -49,19 +55,13 @@ in
           description = "TV manager";
           widget = {
             type = "sonarr";
-            url = "http://localhost:${toString port}";
+            url = listener.widgetUrl;
             key = "{{HOMEPAGE_VAR_SONARR_API_KEY}}";
           };
         };
       };
 
-      # Sonarr binds every interface by default, so containers on the
-      # podman bridge can reach it too.
-      myServiceEndpoints.sonarr = {
-        url = "http://127.0.0.1:${toString port}";
-        containerUrl = "http://${config.myContainerNetwork.default.hostAlias}:${toString port}";
-        unit = "sonarr.service";
-      };
+      myServiceEndpoints.sonarr = lib.mkIf config.services.sonarr.enable listener.endpoint;
 
       myRuntimeCredentials.readers.SONARR_API_KEY = {
         sourceUnit = "sonarr.service";

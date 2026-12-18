@@ -62,14 +62,15 @@
 # poll left off.
 _: {
   flake.modules.nixos.vector =
-    { config, ... }:
+    { config, lib, ... }:
     let
-      victorialogsPort = 9428;
+      # The local VictoriaLogs every sink writes to. The empty fallback
+      # leaves the diagnostic to the assertion below.
+      hasVictorialogs = config.myServiceEndpoints ? victorialogs;
+      victorialogs = config.myServiceEndpoints.victorialogs or { url = ""; };
 
-      # Vector's own telemetry, exported for VictoriaMetrics to scrape.
-      # Paired with the `vector` scrape job in victoriametrics.nix, which
-      # repeats this port number (same local-literal convention as
-      # caddyMetricsPort / cadvisorPort / gatusPort there).
+      # Vector's own telemetry, published as `myServiceEndpoints.vector-metrics`
+      # for VictoriaMetrics' `vector` scrape job.
       metricsPort = 9598;
 
       # pfSense hardcodes 514 as the default remote-syslog port and the
@@ -347,7 +348,7 @@ _: {
                 "pfsense_filterlog"
               ];
               endpoints = [
-                "http://127.0.0.1:${toString victorialogsPort}/insert/elasticsearch/"
+                "${victorialogs.url}/insert/elasticsearch/"
               ];
               mode = "bulk";
               api_version = "v8";
@@ -438,13 +439,18 @@ _: {
         iptables -D nixos-fw -p udp -s ${pfsenseAddress} --dport ${toString syslogPort} -j nixos-fw-accept || true
       '';
 
-      # Best-effort assertion that VL is in the same module set —
-      # vector has no purpose here without a destination, and pointing
-      # at loopback:9428 only makes sense when VL is on the host.
+      myServiceEndpoints.vector-metrics = lib.mkIf config.services.vector.enable {
+        url = "http://127.0.0.1:${toString metricsPort}";
+        unit = "vector.service";
+      };
+
+      # Vector has no purpose here without a destination, and its ingest
+      # is the local VictoriaLogs' loopback endpoint, published only while
+      # VictoriaLogs is enabled.
       assertions = [
         {
-          assertion = config.services.victorialogs.enable;
-          message = "modules.nixos.vector expects victorialogs to be enabled on the same host (loopback ingest at 127.0.0.1:9428).";
+          assertion = hasVictorialogs;
+          message = "modules.nixos.vector needs myServiceEndpoints.victorialogs, published by modules/system/victorialogs.nix while VictoriaLogs is enabled on the same host.";
         }
       ];
     };

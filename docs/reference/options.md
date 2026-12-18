@@ -234,9 +234,22 @@ The published URL + readiness-unit contract cross-module consumers use instead o
 Locally consumable service endpoints. A producing module declares a
 URL and its readiness unit; a consuming module uses that contract
 instead of reading the producer's implementation configuration.
+Host-local: a consumer on another host needs a fleet-level contract.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
+- **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
+
+### `myServiceEndpoints.<name>.authority`
+
+Host and port of `url` exactly as written there, for a
+consumer that takes `host:port` rather than a URL (a
+Prometheus scrape target). Derived; not set by producers.
+
+- **Type:** `string`
+- **Default:** the host and port of `url`
+- **Example:** `"127.0.0.1:8428"`
+- **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
 
 ### `myServiceEndpoints.<name>.containerUrl`
@@ -254,6 +267,21 @@ producer's responsibility.
 - **Type:** `null or string`
 - **Default:** `null`
 - **Example:** `"http://${config.myContainerNetwork.default.hostAlias}:8080"`
+- **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
+
+### `myServiceEndpoints.<name>.publicUrl`
+
+Absolute https URL a person or another app links to for the
+‹name› service, derived by the producer from its own
+registered `myCaddy.apps.<app>.host`; null when it has no
+public route. Never a loopback or wildcard address or a
+wildcard DNS name (`*.example.net`): an assertion rejects
+those, a non-https URL, userinfo and any whitespace or
+control character.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Example:** `"https://${config.myCaddy.apps.example.host}"`
 - **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
 
 ### `myServiceEndpoints.<name>.unit`

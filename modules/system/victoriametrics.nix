@@ -46,13 +46,23 @@ _: {
       vmPort = 8428;
       # Per-environment loopback port (#714).
       vmalertPort = if hostSpec.serverEnvironment == "prod" then 8880 else 8881;
-      alertmanagerPort = 9093;
-      caddyMetricsPort = 2019;
       cadvisorPort = 8081;
-      # Vector's prometheus_exporter sink; declared in vector.nix, repeated
-      # here the same way the other loopback exporter ports are.
-      vectorMetricsPort = 9598;
-      gatusPort = 8084;
+      # Producers in other modules, through their published endpoints. An
+      # endpoint exists only while its producer is enabled; the empty
+      # fallback leaves the diagnostic to the assertions below.
+      requiredEndpoints = [
+        "alertmanager"
+        "caddy-metrics"
+        "gatus"
+        "vector-metrics"
+      ];
+      endpoints = lib.genAttrs requiredEndpoints (
+        name:
+        config.myServiceEndpoints.${name} or {
+          url = "";
+          authority = "";
+        }
+      );
 
       # CPU package temperature, vendor-agnostic: Intel exposes
       # "Package id 0", AMD exposes "Tdie"/"Tctl". Bound here because
@@ -175,9 +185,9 @@ _: {
                 # `on()` rather than `on(instance)`: the `absent()`
                 # branch synthesises a series carrying only the matcher's
                 # own labels, with no `instance` to join on. Each host
-                # scrapes exactly one vector (127.0.0.1:9598, see the
-                # scrape config below), so an instance join would add
-                # nothing.
+                # scrapes exactly one vector (its published
+                # `vector-metrics` endpoint, see the scrape config below),
+                # so an instance join would add nothing.
                 #
                 # 15m window with a 10m confirmation. Measured over a 30m
                 # sample of the live feed, the largest gap between
@@ -998,7 +1008,11 @@ _: {
         ++ lib.mapAttrsToList (url: names: {
           assertion = false;
           message = "myObservability.redisScrapeTargets: url `${url}` is claimed by ${redisClaimants names}; only the module that declares that Redis server contributes its target.";
-        }) (sharedRedisField "url");
+        }) (sharedRedisField "url")
+        ++ map (name: {
+          assertion = config.myServiceEndpoints ? ${name};
+          message = "modules/system/victoriametrics.nix needs myServiceEndpoints.${name}, published only while its producer is enabled on the same host.";
+        }) requiredEndpoints;
 
       # TSDB, persisted across reboots so the retention window means what
       # it says; not backed up (derived). nixpkgs sets
@@ -1233,7 +1247,7 @@ _: {
               }
               {
                 job_name = "caddy";
-                static_configs = [ { targets = [ "127.0.0.1:${toString caddyMetricsPort}" ]; } ];
+                static_configs = [ { targets = [ endpoints.caddy-metrics.authority ]; } ];
               }
               {
                 job_name = "cadvisor";
@@ -1241,7 +1255,7 @@ _: {
               }
               {
                 job_name = "gatus";
-                static_configs = [ { targets = [ "127.0.0.1:${toString gatusPort}" ]; } ];
+                static_configs = [ { targets = [ endpoints.gatus.authority ]; } ];
                 # Drop the cert-expiry gauge gatus publishes off its
                 # HTTP probes. Gatus sets it for any HTTPS response,
                 # independently of the endpoint's conditions, and on a
@@ -1275,7 +1289,7 @@ _: {
                 # pfSense syslog feed can be alerted on when it goes
                 # silent — see PfsenseLogsAbsent below.
                 job_name = "vector";
-                static_configs = [ { targets = [ "127.0.0.1:${toString vectorMetricsPort}" ]; } ];
+                static_configs = [ { targets = [ endpoints.vector-metrics.authority ]; } ];
               }
             ]
             # ========== External device SNMP ==========
@@ -1542,7 +1556,7 @@ _: {
           };
           settings = {
             "datasource.url" = "http://127.0.0.1:${toString vmPort}";
-            "notifier.url" = [ "http://127.0.0.1:${toString alertmanagerPort}" ];
+            "notifier.url" = [ endpoints.alertmanager.url ];
             "httpListenAddr" = "127.0.0.1:${toString vmalertPort}";
             # Match VM's scrape cadence so `rate()` and `for:` windows
             # line up with the samples.
@@ -1568,6 +1582,12 @@ _: {
           listenAddress = "127.0.0.1";
           port = cadvisorPort;
         };
+      };
+
+      # Grafana's datasource and vmalert-logs' alert-state store.
+      myServiceEndpoints.victoriametrics = lib.mkIf config.services.victoriametrics.enable {
+        url = "http://127.0.0.1:${toString vmPort}";
+        unit = "victoriametrics.service";
       };
 
       # ========== Forward-auth UIs ==========

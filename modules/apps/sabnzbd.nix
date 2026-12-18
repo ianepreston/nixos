@@ -24,7 +24,11 @@
 # SABNZBD_URL next to the env var, so changing it means a hand-edit in
 # five apps on every live host. In-repo consumers reach it through
 # `myServiceEndpoints.sabnzbd` rather than repeating the port.
-_: {
+_:
+let
+  arrLib = import ./_arr-lib.nix;
+in
+{
   flake.modules.nixos.sabnzbd =
     {
       config,
@@ -34,13 +38,18 @@ _: {
       ...
     }:
     let
-      # The port sabnzbd actually listens on (declared in `settings.misc`
-      # below), so the route, widget and published endpoint follow any
-      # override of the listener.
-      inherit (config.services.sabnzbd.settings.misc) port;
       # podman's name for the host on its bridge; whitelisted below and
       # published as the container-side endpoint.
       containerHost = config.myContainerNetwork.default.hostAlias;
+      # The port sabnzbd actually listens on (declared in `settings.misc`
+      # below), so the route, widget and published endpoint follow any
+      # override of the listener. `host = 0.0.0.0` and the whitelist entry
+      # (both below) are what make the container-side URL usable.
+      listener = arrLib.mkLocalListener {
+        inherit (config.services.sabnzbd.settings.misc) port;
+        unit = "sabnzbd.service";
+        inherit containerHost;
+      };
       sabnzbdHost = "sabnzbd.${hostSpec.serverDomain}";
       sabnzbdUser = hostSpec.serverUser;
       inherit (hostSpec) serverUid serverGid;
@@ -146,7 +155,7 @@ _: {
       ];
 
       myAuthentik.forwardAuthApps.sabnzbd = {
-        inherit port;
+        inherit (listener) port;
         displayName = "Sabnzbd";
         # Skip forward_auth for the API so non-browser clients (bindery,
         # scripts) can authenticate with the native apikey instead of an
@@ -160,19 +169,13 @@ _: {
           description = "Usenet downloader";
           widget = {
             type = "sabnzbd";
-            url = "http://localhost:${toString port}";
+            url = listener.widgetUrl;
             key = "{{HOMEPAGE_VAR_SABNZBD_API_KEY}}";
           };
         };
       };
 
-      # `host = 0.0.0.0` and the whitelist entry (both below) are what make
-      # the container-side URL usable.
-      myServiceEndpoints.sabnzbd = {
-        url = "http://127.0.0.1:${toString port}";
-        containerUrl = "http://${containerHost}:${toString port}";
-        unit = "sabnzbd.service";
-      };
+      myServiceEndpoints.sabnzbd = lib.mkIf config.services.sabnzbd.enable listener.endpoint;
 
       myRuntimeCredentials.readers.SABNZBD_API_KEY = {
         sourceUnit = "sabnzbd.service";

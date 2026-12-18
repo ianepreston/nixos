@@ -30,6 +30,7 @@ _: {
     {
       config,
       hostSpec,
+      lib,
       ...
     }:
     let
@@ -193,5 +194,15 @@ _: {
           reverse_proxy localhost:${toString port}
         '';
       };
+
+      # Published so other apps link to the library through its route,
+      # while the container that serves it is declared.
+      myServiceEndpoints.bookorbit =
+        lib.mkIf (config.virtualisation.oci-containers.containers ? bookorbit)
+          {
+            url = "http://127.0.0.1:${toString port}";
+            publicUrl = "https://${config.myCaddy.apps.bookorbit.host}";
+            unit = "podman-bookorbit.service";
+          };
     };
 }

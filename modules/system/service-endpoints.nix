@@ -14,6 +14,12 @@
 # stays null otherwise, and the assertion below refuses a loopback
 # `containerUrl`, so a loopback address is never handed unchanged to a
 # container.
+#
+# `publicUrl` is the link a person follows, through the producer's own
+# `myCaddy.apps` route; it is refused unless it is an https URL naming a
+# reachable host. The contract is host-local: a consumer on another host reads
+# a fleet-level contract instead (docs/agents/architecture.md, checklist
+# item 2).
 _: {
   flake.modules.nixos.service-endpoints =
     { config, lib, ... }:
@@ -24,20 +30,45 @@ _: {
       # container URL must not embed credentials.
       containerUrlProblem =
         url:
-        let
-          m = builtins.match "[a-z][a-z0-9+.-]*://([^/?#]*).*" (lib.toLower url);
-        in
-        if builtins.match "[^[:space:][:cntrl:]]*" url == null then
+        if hasControl url then
           "contains whitespace or a control character"
-        else if m != null && lib.hasInfix "@" (lib.head m) then
+        else if hasUserinfo url then
           "carries userinfo (`user@` before the host); a container URL must not embed credentials"
         else if !(reachableHost url) then
           "must be an absolute URL whose host a container can reach (normally ${config.myContainerNetwork.default.hostAlias}); a loopback or wildcard host names the container itself"
         else
           null;
 
-      # Whether a `containerUrl` host can name something other than the
-      # container itself. Only literal spellings are judged: loopback and
+      # Why a `publicUrl` is refused, or null. The same literal judgement as
+      # `containerUrl`, plus https: the link is followed from outside the host,
+      # through Caddy's TLS listener.
+      publicUrlProblem =
+        url:
+        if hasControl url then
+          "contains whitespace or a control character"
+        else if builtins.match "https://.*" (lib.toLower url) == null then
+          "must be an absolute https:// URL"
+        else if hasUserinfo url then
+          "carries userinfo (`user@` before the host); a public URL must not embed credentials"
+        else if !(reachableHost url) then
+          "must name the host's public route; a loopback or wildcard host names the client itself"
+        else if lib.hasInfix "*" (authorityOf url) then
+          "names a wildcard DNS host; a public URL names the one host its route serves"
+        else
+          null;
+
+      hasControl = url: builtins.match "[^[:space:][:cntrl:]]*" url == null;
+      # The lower-cased authority, or "" for a URL without one.
+      authorityOf =
+        url:
+        let
+          m = builtins.match "[a-z][a-z0-9+.-]*://([^/?#]*).*" (lib.toLower url);
+        in
+        if m == null then "" else lib.head m;
+      hasUserinfo = url: lib.hasInfix "@" (authorityOf url);
+
+      # Whether a URL's host can name something other than the client
+      # itself. Only literal spellings are judged: loopback and
       # wildcard names and addresses in any form a resolver accepts (port
       # and a trailing dot removed; IPv6 expanded, including IPv4-mapped
       # and -compatible forms). Whether a host *name* resolves to the host
@@ -158,15 +189,35 @@ _: {
           Locally consumable service endpoints. A producing module declares a
           URL and its readiness unit; a consuming module uses that contract
           instead of reading the producer's implementation configuration.
+          Host-local: a consumer on another host needs a fleet-level contract.
         '';
         type = lib.types.attrsOf (
           lib.types.submodule (
-            { name, ... }:
+            { name, config, ... }:
             {
               options = {
                 url = lib.mkOption {
                   type = lib.types.str;
                   description = "URL local host processes use to reach the ${name} service.";
+                };
+                authority = lib.mkOption {
+                  type = lib.types.str;
+                  readOnly = true;
+                  default =
+                    let
+                      m = builtins.match "[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*).*" config.url;
+                    in
+                    if m == null then
+                      throw "myServiceEndpoints.${name}.url: `${config.url}` is not an absolute URL, so it has no authority."
+                    else
+                      lib.head m;
+                  defaultText = lib.literalMD "the host and port of `url`";
+                  description = ''
+                    Host and port of `url` exactly as written there, for a
+                    consumer that takes `host:port` rather than a URL (a
+                    Prometheus scrape target). Derived; not set by producers.
+                  '';
+                  example = "127.0.0.1:8428";
                 };
                 containerUrl = lib.mkOption {
                   type = lib.types.nullOr lib.types.str;
@@ -184,6 +235,20 @@ _: {
                   '';
                   example = lib.literalExpression ''"http://''${config.myContainerNetwork.default.hostAlias}:8080"'';
                 };
+                publicUrl = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = ''
+                    Absolute https URL a person or another app links to for the
+                    ${name} service, derived by the producer from its own
+                    registered `myCaddy.apps.<app>.host`; null when it has no
+                    public route. Never a loopback or wildcard address or a
+                    wildcard DNS name (`*.example.net`): an assertion rejects
+                    those, a non-https URL, userinfo and any whitespace or
+                    control character.
+                  '';
+                  example = lib.literalExpression ''"https://''${config.myCaddy.apps.example.host}"'';
+                };
                 unit = lib.mkOption {
                   type = lib.types.str;
                   description = "Systemd unit local consumers order after before reaching ${name}.";
@@ -199,12 +264,18 @@ _: {
         lib.mapAttrsToList (
           name: endpoint:
           let
-            problem = containerUrlProblem endpoint.containerUrl;
+            check =
+              field: problemOf:
+              let
+                url = endpoint.${field};
+                problem = problemOf url;
+              in
+              lib.optional (url != null) {
+                assertion = problem == null;
+                message = "myServiceEndpoints.${name}.${field}: `${url}` ${problem}.";
+              };
           in
-          lib.optional (endpoint.containerUrl != null) {
-            assertion = problem == null;
-            message = "myServiceEndpoints.${name}.containerUrl: `${endpoint.containerUrl}` ${problem}.";
-          }
+          check "containerUrl" containerUrlProblem ++ check "publicUrl" publicUrlProblem
         ) config.myServiceEndpoints
       );
     };

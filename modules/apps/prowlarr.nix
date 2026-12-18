@@ -15,8 +15,14 @@ _: {
     let
       arrLib = import ./_arr-lib.nix;
       # The port prowlarr actually listens on, so the route, widget and
-      # published endpoint follow any override of the listener.
-      inherit (config.services.prowlarr.settings.server) port;
+      # published endpoint follow any override of the listener. It listens
+      # on every interface (`bindAddress = "*"` below), so containers on
+      # the podman bridge can reach it too.
+      listener = arrLib.mkLocalListener {
+        inherit (config.services.prowlarr.settings.server) port;
+        unit = "prowlarr.service";
+        containerHost = config.myContainerNetwork.default.hostAlias;
+      };
       uid = 891;
     in
     {
@@ -31,7 +37,7 @@ _: {
       };
 
       myAuthentik.forwardAuthApps.prowlarr = {
-        inherit port;
+        inherit (listener) port;
         displayName = "Prowlarr";
         # Skip forward_auth for the REST API, healthcheck, and per-indexer
         # Torznab paths so non-browser clients can authenticate with the
@@ -51,19 +57,13 @@ _: {
           description = "Indexer manager";
           widget = {
             type = "prowlarr";
-            url = "http://localhost:${toString port}";
+            url = listener.widgetUrl;
             key = "{{HOMEPAGE_VAR_PROWLARR_API_KEY}}";
           };
         };
       };
 
-      # Listens on every interface (`bindAddress = "*"` below), so
-      # containers on the podman bridge can reach it too.
-      myServiceEndpoints.prowlarr = {
-        url = "http://127.0.0.1:${toString port}";
-        containerUrl = "http://${config.myContainerNetwork.default.hostAlias}:${toString port}";
-        unit = "prowlarr.service";
-      };
+      myServiceEndpoints.prowlarr = lib.mkIf config.services.prowlarr.enable listener.endpoint;
 
       myRuntimeCredentials.readers.PROWLARR_API_KEY = {
         sourceUnit = "prowlarr.service";

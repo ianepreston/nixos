@@ -17,6 +17,7 @@ _: {
     {
       config,
       hostSpec,
+      lib,
       pkgs,
       ...
     }:
@@ -26,12 +27,24 @@ _: {
 
       grafanaPort = 3000;
       # VictoriaMetrics speaks the Prometheus query API natively at its
-      # root, so the Prometheus datasource just talks to :8428.
+      # root, so the Prometheus datasource takes its published base URL.
       # VictoriaLogs needs the dedicated `victoriametrics-logs-datasource`
       # plugin (installed declaratively below).
-      victoriametricsPort = 8428;
-      alertmanagerPort = 9093;
-      victorialogsPort = 9428;
+      # Producers in other modules, through their published endpoints. An
+      # endpoint exists only while its producer is enabled; the empty
+      # fallback leaves the diagnostic to the assertions below.
+      requiredEndpoints = [
+        "victoriametrics"
+        "victorialogs"
+        "alertmanager"
+      ];
+      endpoints = lib.genAttrs requiredEndpoints (
+        name:
+        config.myServiceEndpoints.${name} or {
+          url = "";
+          authority = "";
+        }
+      );
 
       dashboardsDir = pkgs.runCommandLocal "grafana-dashboards" { } ''
         mkdir -p $out
@@ -39,6 +52,11 @@ _: {
       '';
     in
     {
+      assertions = map (name: {
+        assertion = config.myServiceEndpoints ? ${name};
+        message = "modules/system/grafana.nix needs myServiceEndpoints.${name}, published only while its producer is enabled on the same host.";
+      }) requiredEndpoints;
+
       # OIDC client_id/_secret via the platform aggregator, which owns the
       # sops secrets (see the header).
       myAuthentik.oidcApps.grafana = {
@@ -145,7 +163,7 @@ _: {
               uid = "prometheus";
               type = "prometheus";
               access = "proxy";
-              url = "http://127.0.0.1:${toString victoriametricsPort}";
+              url = endpoints.victoriametrics.url;
               isDefault = true;
               # Tell Grafana the scrape interval so $__rate_interval
               # stays >= 4 * 30s = 2m (always wide enough for rate()).
@@ -156,14 +174,14 @@ _: {
               uid = "victorialogs";
               type = "victoriametrics-logs-datasource";
               access = "proxy";
-              url = "http://127.0.0.1:${toString victorialogsPort}";
+              url = endpoints.victorialogs.url;
             }
             {
               name = "Alertmanager";
               uid = "alertmanager";
               type = "alertmanager";
               access = "proxy";
-              url = "http://127.0.0.1:${toString alertmanagerPort}";
+              url = endpoints.alertmanager.url;
               jsonData.implementation = "prometheus";
             }
           ];

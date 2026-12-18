@@ -292,6 +292,14 @@ _: {
           };
         };
 
+        # Caddy's admin endpoint, which also serves /metrics, at its built-in
+        # address: `globalConfig` sets no `admin` option. Scraped by
+        # VictoriaMetrics' `caddy` job.
+        myServiceEndpoints.caddy-metrics = lib.mkIf config.services.caddy.enable {
+          url = "http://127.0.0.1:2019";
+          unit = "caddy.service";
+        };
+
         sops.secrets."cloudflare/acme_token" = {
           sopsFile = "${sopsFolder}/server-shared.yaml";
           owner = "caddy";

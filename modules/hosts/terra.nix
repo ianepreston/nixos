@@ -159,7 +159,12 @@
         # Agents run with the primary user's files, network and credentials,
         # so enable the host for that user only. The control plane is on amos1.
         # The URL follows modules/apps/omnigent.nix's vhost convention; update
-        # both if it changes because there is no cross-host endpoint contract.
+        # both if it changes. `myServiceEndpoints` is host-local, and reading
+        # amos1's configuration from here would join the two hosts'
+        # evaluations, so a remote URL needs a fleet-level contract
+        # (docs/agents/architecture.md, checklist item 2). The one that exists,
+        # `flake.lib.inferenceFleet`, carries inference backends only; none
+        # covers other services yet.
         #
         # First run requires `omnigent login --server https://omnigent.amos.ipreston.net`
         # on terra. The token/host_id persist in ~/.omnigent; the unit retries

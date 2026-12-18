@@ -185,6 +185,12 @@ _: {
         # No homepage tile: the public status page below is the entry point.
       };
 
+      # The listener, whose /metrics VictoriaMetrics' `gatus` job scrapes.
+      myServiceEndpoints.gatus = lib.mkIf config.services.gatus.enable {
+        url = "http://127.0.0.1:${toString port}";
+        unit = "gatus.service";
+      };
+
       # Public status host: same backend, no forward auth.
       myCaddy.apps.status = {
         host = statusHost;

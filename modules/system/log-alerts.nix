@@ -57,9 +57,21 @@ _: {
     let
       # Per-environment loopback port (#714).
       vmalertLogsPort = if hostSpec.serverEnvironment == "prod" then 8881 else 8882;
-      victorialogsPort = 9428;
-      victoriametricsPort = 8428;
-      alertmanagerPort = 9093;
+      # Producers in other modules, through their published endpoints. An
+      # endpoint exists only while its producer is enabled; the empty
+      # fallback leaves the diagnostic to the assertions below.
+      requiredEndpoints = [
+        "victorialogs"
+        "alertmanager"
+        "victoriametrics"
+      ];
+      endpoints = lib.genAttrs requiredEndpoints (
+        name:
+        config.myServiceEndpoints.${name} or {
+          url = "";
+          authority = "";
+        }
+      );
 
       # pfSense's syslog `hostname`, normalised into `host` by the
       # pfsense_enrich transform in ./vector.nix. Hardcoded rather
@@ -90,12 +102,17 @@ _: {
           | filter action:in("login_failed", "invalid_identifier")'';
     in
     {
+      assertions = map (name: {
+        assertion = config.myServiceEndpoints ? ${name};
+        message = "modules/system/log-alerts.nix needs myServiceEndpoints.${name}, published only while its producer is enabled on the same host.";
+      }) requiredEndpoints;
+
       services.vmalert.instances.logs = {
         enable = true;
         settings = {
           # VictoriaLogs, not VictoriaMetrics — see the header.
-          "datasource.url" = "http://127.0.0.1:${toString victorialogsPort}";
-          "notifier.url" = [ "http://127.0.0.1:${toString alertmanagerPort}" ];
+          "datasource.url" = endpoints.victorialogs.url;
+          "notifier.url" = [ endpoints.alertmanager.url ];
           "httpListenAddr" = "127.0.0.1:${toString vmalertLogsPort}";
           # Every group here sets its own `interval`; this only
           # covers a group that forgets to.
@@ -106,8 +123,8 @@ _: {
           # ALERTS_FOR_STATE series so there is a record of what
           # fired after it resolves, and remoteRead restores
           # pending state so a restart doesn't reset the windows.
-          "remoteWrite.url" = "http://127.0.0.1:${toString victoriametricsPort}";
-          "remoteRead.url" = "http://127.0.0.1:${toString victoriametricsPort}";
+          "remoteWrite.url" = endpoints.victoriametrics.url;
+          "remoteRead.url" = endpoints.victoriametrics.url;
         };
 
         rules.groups = [

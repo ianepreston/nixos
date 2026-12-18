@@ -6,11 +6,22 @@ _: {
   flake.modules.nixos.spierscraper =
     {
       config,
+      lib,
       pkgs,
       hostSpec,
       ...
     }:
     let
+      # Reached from the container, so through the bridge-side URL. The
+      # empty fallback leaves the diagnostic to the assertion below.
+      flaresolverr =
+        let
+          endpoint = config.myServiceEndpoints.flaresolverr or { };
+        in
+        {
+          unit = endpoint.unit or "";
+          containerUrl = lib.defaultTo "" (endpoint.containerUrl or null);
+        };
       # renovate: datasource=docker depName=ghcr.io/ianepreston/spierscraper
       image = "ghcr.io/ianepreston/spierscraper:2026.07.17.1";
 
@@ -45,6 +56,13 @@ _: {
       '';
     in
     {
+      assertions = [
+        {
+          assertion = flaresolverr.containerUrl != "";
+          message = "modules/apps/spierscraper.nix runs in a container and needs myServiceEndpoints.flaresolverr.containerUrl, published by modules/apps/flaresolverr.nix while FlareSolverr is enabled.";
+        }
+      ];
+
       myObservability.monitoredSystemdUnits = [ "spierscraper" ];
 
       sops.secrets."discord/spierscraper_webhook" = {
@@ -78,14 +96,14 @@ _: {
           after = [
             "network-online.target"
             "podman.service"
-            "flaresolverr.service"
+            flaresolverr.unit
           ];
           wants = [
             "network-online.target"
             # S&M sit behind Cloudflare, which 403s plain HTTP clients.
             # The scraper primes its session (cookies + UA) through
             # FlareSolverr's headless browser; want it up first.
-            "flaresolverr.service"
+            flaresolverr.unit
           ];
           serviceConfig = {
             Type = "oneshot";
@@ -93,7 +111,7 @@ _: {
             ExecStart = pkgs.writeShellScript "spierscraper-run" ''
               exec ${pkgs.podman}/bin/podman run --rm \
                 --env DISCORD_WEBHOOK_URL \
-                --env FLARESOLVERR_URL=http://${config.myContainerNetwork.default.hostAlias}:8191/v1 \
+                --env FLARESOLVERR_URL=${flaresolverr.containerUrl}/v1 \
                 -v ${configFile}:/config/config.yaml:ro \
                 -v /var/lib/containers/spierscraper/cache:/data/cache \
                 ${image} \

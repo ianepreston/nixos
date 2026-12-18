@@ -73,6 +73,14 @@ over the module as well. Checklist:
       network and doesn't authorize pinning or recreating it
       ([architecture.md](../../docs/agents/architecture.md#cross-cutting-option-surfaces))
 - [ ] `myCaddy.apps.<app>` route
+- [ ] Integration through `myServiceEndpoints`: publish what another module
+      reaches (`url` + `unit`, `containerUrl` if containers can reach it,
+      `publicUrl` from this app's own `myCaddy.apps.<app>.host` if others
+      link to it), and read other apps the same way: their endpoint's
+      host/container/public view and readiness `unit`, never a copied port,
+      URL or unit name. The contract is host-local; a cross-host fact needs a
+      fleet-level one
+      ([architecture.md](../../docs/agents/architecture.md) rule 4)
 - [ ] `myPostgresApp.<app>` (or peer-auth `createLocally` when the role name
       is free), with every DB consumer in `consumerService`
 - [ ] `myAuthentik.oidcApps.<app>` + `<app>-blueprints/` dir, or

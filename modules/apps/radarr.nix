@@ -18,8 +18,14 @@ in
     }:
     let
       # The port radarr actually listens on, so the route, widget and
-      # published endpoint follow any override of the listener.
-      inherit (config.services.radarr.settings.server) port;
+      # published endpoint follow any override of the listener. Radarr
+      # binds every interface by default, so containers on the podman
+      # bridge can reach it too.
+      listener = arrLib.mkLocalListener {
+        inherit (config.services.radarr.settings.server) port;
+        unit = "radarr.service";
+        containerHost = config.myContainerNetwork.default.hostAlias;
+      };
     in
     {
       myObservability.monitoredSystemdUnits = [ "radarr" ];
@@ -32,7 +38,7 @@ in
       };
 
       myAuthentik.forwardAuthApps.radarr = {
-        inherit port;
+        inherit (listener) port;
         displayName = "Radarr";
         # Skip forward_auth for the REST API, healthcheck, and iCal feeds
         # so non-browser clients (iOS app, calendar subscribers) can
@@ -49,19 +55,13 @@ in
           description = "Movie manager";
           widget = {
             type = "radarr";
-            url = "http://localhost:${toString port}";
+            url = listener.widgetUrl;
             key = "{{HOMEPAGE_VAR_RADARR_API_KEY}}";
           };
         };
       };
 
-      # Radarr binds every interface by default, so containers on the
-      # podman bridge can reach it too.
-      myServiceEndpoints.radarr = {
-        url = "http://127.0.0.1:${toString port}";
-        containerUrl = "http://${config.myContainerNetwork.default.hostAlias}:${toString port}";
-        unit = "radarr.service";
-      };
+      myServiceEndpoints.radarr = lib.mkIf config.services.radarr.enable listener.endpoint;
 
       myRuntimeCredentials.readers.RADARR_API_KEY = {
         sourceUnit = "radarr.service";

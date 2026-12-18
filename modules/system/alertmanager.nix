@@ -9,6 +9,7 @@ _: {
     {
       config,
       hostSpec,
+      lib,
       ...
     }:
     let
@@ -117,6 +118,12 @@ _: {
           icon = "prometheus";
           description = "alerts";
         };
+      };
+
+      # vmalert's notifier and Grafana's Alertmanager datasource.
+      myServiceEndpoints.alertmanager = lib.mkIf config.services.prometheus.alertmanager.enable {
+        url = "http://127.0.0.1:${toString alertmanagerPort}";
+        unit = "alertmanager.service";
       };
     };
 }
