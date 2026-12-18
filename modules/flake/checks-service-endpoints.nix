@@ -219,6 +219,10 @@ let
           enable = enableOption;
           settings = settingsOption;
         };
+        lidarr = {
+          enable = enableOption;
+          settings = settingsOption;
+        };
         radarr = {
           enable = enableOption;
           settings = settingsOption;
@@ -297,6 +301,10 @@ let
     sonarr = {
       module = nixos.sonarr;
       disable.services.sonarr.enable = lib.mkForce false;
+    };
+    lidarr = {
+      module = nixos.lidarr;
+      disable.services.lidarr.enable = lib.mkForce false;
     };
     radarr = {
       module = nixos.radarr;
