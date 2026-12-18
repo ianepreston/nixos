@@ -196,15 +196,19 @@ _: {
                 User = "postgres";
                 Group = "postgres";
               };
-              script = ''
-                set -euo pipefail
-                if [ ! -s "${secretPath}" ]; then
-                  echo "ERROR: sops secret ${secretPath} is empty — refusing to clear ${app.dbName} postgres password" >&2
-                  exit 1
-                fi
-                ${config.services.postgresql.package}/bin/psql -tAc \
-                  "ALTER USER ${app.dbName} WITH PASSWORD '$(cat ${secretPath})'"
-              '';
+              script =
+                builtins.replaceStrings
+                  [
+                    "@secretPath@"
+                    "@dbName@"
+                    "@postgresql@"
+                  ]
+                  [
+                    secretPath
+                    app.dbName
+                    (toString config.services.postgresql.package)
+                  ]
+                  (builtins.readFile ./_postgresql/db-password.sh);
             }
           ) apps;
 

@@ -212,17 +212,23 @@ _: {
               Type = "oneshot";
               RemainAfterExit = true;
             };
-            script = ''
-              ${pkgs.iproute2}/bin/ip link set iot up
-              if ! ${pkgs.podman}/bin/podman network exists iot-static; then
-                ${pkgs.podman}/bin/podman network create \
-                  --driver macvlan \
-                  --opt parent=iot \
-                  --subnet ${iotSubnet} \
-                  --route ${mgmtSubnet},${iotGateway} \
-                  iot-static
-              fi
-            '';
+            script =
+              builtins.replaceStrings
+                [
+                  "@iproute2@"
+                  "@podman@"
+                  "@iotSubnet@"
+                  "@mgmtSubnet@"
+                  "@iotGateway@"
+                ]
+                [
+                  (toString pkgs.iproute2)
+                  (toString pkgs.podman)
+                  iotSubnet
+                  mgmtSubnet
+                  iotGateway
+                ]
+                (builtins.readFile ./_bambuddy/network-iot-static.sh);
           };
 
           # Order bambuddy after the static vlan30 macvlan; the `requires`

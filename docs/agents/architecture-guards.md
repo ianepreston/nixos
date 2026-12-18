@@ -83,19 +83,20 @@ scoped to non-comment code in the renderers, with reviewed exceptions.
 
 ### Embedded-script size and branches (rule 5)
 
-**Deferred; no gate.** Scanning indented strings handed to
-`writeShellScript*`, `writeShellApplication`'s `text`, systemd `script` /
-`preStart`, firewall `extraCommands` and build phases finds 50; 16 meet rule
-5's trigger (a branch or loop, or more than ten executable lines). Four are
-false positives (Lua and `.bashrc` dotfile `text`, two flake-check test
-stubs) and three are four-line conditionals or a readiness `until` loop (two
-of them the permission sweeps #1280 owns); nine are clear extractions
-(largest 43 lines) with no owning issue. Every
-`writePython3` program already reads its source from a file. A gate would
-start with a 12-entry baseline and per-hit judgement about dotfile content
-and stubs. Revisit once the nine are extracted, scoped to the script builders
-and systemd `script` outside `modules/flake/checks-*.nix`, excluding
-`home.file`/`xdg.configFile` text.
+**Deferred; no gate yet, revisit condition met.** The `acbb214` scan of
+indented strings handed to `writeShellScript*`, `writeShellApplication`'s
+`text`, systemd `script` / `preStart`, firewall `extraCommands` and build
+phases finds 50; 16 meet rule 5's trigger (a branch or loop, or more than ten
+executable lines). Four are false positives (Lua and `.bashrc` dotfile
+`text`, two flake-check test stubs) and three are four-line conditionals or a
+readiness `until` loop (two of them the permission sweeps #1280 owns). The
+other nine (largest 43 lines) live in colocated `_<owner>/*.sh` files read
+with `builtins.readFile`, where the `shellcheck` and `shfmt` hooks lint them
+(#1449). Every `writePython3` program already reads its source from a file.
+A gate would start from a seven-entry baseline (the four false positives and
+the three short scripts). Next step: re-measure, then decide on a gate scoped
+to the script builders and systemd `script` outside
+`modules/flake/checks-*.nix`, excluding `home.file`/`xdg.configFile` text.
 
 ### Pull request template
 
