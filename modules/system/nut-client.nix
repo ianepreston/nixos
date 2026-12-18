@@ -3,7 +3,7 @@
 # #82):
 #
 #   UPS-A → Synology NAS (laconia) — DSM is the NUT master.
-#   UPS-B → pfSense router (192.168.10.1) — pfSense NUT package master.
+#   UPS-B → pfSense router (behemoth) — pfSense NUT package master.
 #   This host (and every other server) → both masters as secondary.
 #
 # Two MONITOR entries with powerValue=0 on the NAS line so its low-
@@ -35,6 +35,7 @@ _: {
   flake.modules.nixos.nut-client =
     {
       config,
+      hostSpec,
       inputs,
       lib,
       pkgs,
@@ -42,11 +43,11 @@ _: {
     }:
     let
       sopsFolder = "${inputs.nix-secrets}/sops";
-      nasHost = "laconia.ipreston.net";
+      nasHost = hostSpec.siteInventory.nas.address;
       nasUpsName = "ups";
       nasUser = "monuser";
 
-      routerHost = "192.168.10.1";
+      routerHost = hostSpec.siteInventory.router.address;
       routerUpsName = "UPSA";
       routerUser = "upsmon";
 

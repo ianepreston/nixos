@@ -17,7 +17,7 @@
 #   - host CPU / memory / disk for this server (the `widgets` block below)
 #   - live queue + library activity for jellyfin, lidarr, prowlarr, radarr,
 #     sabnzbd, seerr, sonarr (tiles that declare a `widget`)
-#   - the internal hostname map, including behemoth's admin URL on :10443
+#   - the internal hostname map, including behemoth's admin URL
 #
 # Anything added here is readable by anyone who can reach Caddy on this
 # host — which includes recipients of a tailnet node share, not just the
@@ -33,6 +33,7 @@ _: {
     let
       homepageHost = "homepage.${hostSpec.serverDomain}";
       homepagePort = 8082;
+      inherit (hostSpec.siteInventory) router nas;
       # Every declared reader; homepage renders the lot, since each one
       # exists precisely because some widget on this dashboard wants it.
       credentialNames = lib.attrNames config.myRuntimeCredentials.readers;
@@ -272,14 +273,14 @@ _: {
           pfsense = {
             group = "Infrastructure";
             displayName = "pfSense";
-            href = "https://behemoth.ipreston.net:10443";
+            href = router.webUrl;
             icon = "pfsense";
             description = "router";
           };
           laconia = {
             group = "Infrastructure";
             displayName = "Laconia";
-            href = "http://laconia.ipreston.net";
+            href = "http://${nas.address}";
             icon = "synology";
             description = "NAS";
           };
@@ -295,14 +296,14 @@ _: {
           laconia-home = {
             group = "Home";
             displayName = "Laconia";
-            href = "http://laconia.ipreston.net";
+            href = "http://${nas.address}";
             icon = "synology";
             description = "NAS";
           };
           synology-photos = {
             group = "Home";
             displayName = "Photos";
-            href = "http://photos.laconia.ipreston.net";
+            href = nas.photosUrl;
             icon = "synology-photos";
             description = "Photo library";
           };

@@ -806,7 +806,7 @@ _: {
                 # need different responses.
                 #
                 # We split them on `snmp_pfsense`, which we already
-                # scrape off behemoth (192.168.10.1) for interface
+                # scrape off behemoth for interface
                 # counters. If SNMP answers while the nut exporter
                 # can't read a thing, the router is up and it is NUT
                 # that is broken — a one-command fix, not an
