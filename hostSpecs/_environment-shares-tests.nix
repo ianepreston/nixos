@@ -9,6 +9,8 @@ let
       specialArgs = { inherit inputs; };
       modules = [
         ./_host-spec.nix
+        ./_site-inventory.nix
+        ./_site-home.nix
         {
           hostSpecs.fixture = {
             hostName = "fixture";

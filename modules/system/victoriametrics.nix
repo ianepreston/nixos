@@ -1294,17 +1294,18 @@ _: {
             ]
             # ========== External device SNMP ==========
             # Multi-target scrape: one snmp_exporter, many devices.
-            # Targets list device IPs/hostnames in `static_configs`,
-            # then relabel_configs rewrite __address__ to the local
-            # exporter and stash the original into __param_target.
-            # The `modules` query string (repeatable) selects which
-            # generator profiles to walk; `auth` picks the auth name
-            # from snmp.yml (the shipped `public_v2` slot, its
-            # community substituted by sops at activation).
-            #
-            # pfSense bsnmpd only exposes standard mibII (no UCD-SNMP),
-            # so we limit it to if_mib + system. Synology gets the
-            # dedicated synology module plus if_mib + system.
+            # One job per device role of the site inventory
+            # (`hostSpec.siteInventory.snmpTargets`, declared in
+            # hostSpecs/_site-home.nix): the role's SNMP-enabled devices
+            # are the job's `static_configs` targets, then
+            # relabel_configs rewrite __address__ to the local exporter
+            # and stash the original into __param_target. The `modules`
+            # query string (repeatable) selects which generator profiles
+            # to walk; `auth` picks the auth name from snmp.yml (see
+            # modules/system/snmp-exporter.nix). A role with no
+            # SNMP-enabled device renders no job. Job names and per-job
+            # scrape settings live here; device facts live in the
+            # inventory.
             #
             # Prod-only (#728). Every job below walks a device outside
             # this fleet, so running them on both servers polls the
@@ -1318,70 +1319,42 @@ _: {
             # `services.prometheus.exporters.snmp` enabled on both
             # hosts, so hpp-1 stays usable for ad-hoc walks while
             # walking nothing on a schedule.
-            ++ lib.optionals (hostSpec.serverEnvironment == "prod") [
-              {
-                job_name = "snmp_pfsense";
-                metrics_path = "/snmp";
-                params = {
-                  module = [
-                    "if_mib"
-                    "system"
-                  ];
-                  auth = [ "public_v2" ];
-                };
-                static_configs = [ { targets = [ "192.168.10.1" ]; } ];
-                relabel_configs = [
-                  {
-                    source_labels = [ "__address__" ];
-                    target_label = "__param_target";
-                  }
-                  {
-                    source_labels = [ "__param_target" ];
-                    target_label = "instance";
-                  }
-                  {
-                    target_label = "__address__";
-                    replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
-                  }
-                ];
-              }
-              {
-                job_name = "snmp_synology";
-                metrics_path = "/snmp";
-                params = {
-                  module = [
-                    "synology"
-                    "if_mib"
-                    "system"
-                    "ucd_la_table"
-                    "ucd_memory"
-                    "ucd_system_stats"
-                  ];
-                  auth = [ "public_v2" ];
-                };
-                static_configs = [ { targets = [ "laconia.ipreston.net" ]; } ];
-                relabel_configs = [
-                  {
-                    source_labels = [ "__address__" ];
-                    target_label = "__param_target";
-                  }
-                  {
-                    source_labels = [ "__param_target" ];
-                    target_label = "instance";
-                  }
-                  {
-                    target_label = "__address__";
-                    replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
-                  }
-                ];
-              }
-              # Omada switches and APs (SNMPv3 — see
-              # modules/system/snmp-exporter.nix for the single
-              # authPriv/SHA/AES auth both jobs use). SNMP is a
-              # site-level setting in the controller, pushed to every
-              # managed device; the controller itself is not an agent
-              # and has nothing to scrape.
-              #
+            ++ lib.optionals (hostSpec.serverEnvironment == "prod") (
+              let
+                inherit (hostSpec.siteInventory) snmpTargets;
+                snmpJob =
+                  role: job:
+                  let
+                    t = snmpTargets.${role};
+                  in
+                  lib.optional (t != null) (
+                    {
+                      metrics_path = "/snmp";
+                      params = {
+                        module = t.modules;
+                        auth = [ t.authProfile ];
+                      };
+                      static_configs = [ { inherit (t) targets; } ];
+                      relabel_configs = [
+                        {
+                          source_labels = [ "__address__" ];
+                          target_label = "__param_target";
+                        }
+                        {
+                          source_labels = [ "__param_target" ];
+                          target_label = "instance";
+                        }
+                        {
+                          target_label = "__address__";
+                          replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
+                        }
+                      ];
+                    }
+                    // job
+                  );
+              in
+              snmpJob "router" { job_name = "snmp_pfsense"; }
+              ++ snmpJob "nas" { job_name = "snmp_synology"; }
               # Switches: if_mib + system gets per-port counters,
               # errors, link state and uptime. PoE draw is behind a
               # TP-Link private MIB that upstream's generated snmp.yml
@@ -1393,43 +1366,13 @@ _: {
               # The if_mib walk is ~1,200 PDUs over v3 AuthPriv and
               # runs past the 10s default scrape_timeout, which cancels
               # every scrape (#629). 25s leaves headroom inside the 30s
-              # interval; solo walks measure 6.6s on 192.168.15.2 and
-              # 9.0s on 192.168.15.3. Size any future timeout change
-              # against a solo walk you measured, not a two-poller
+              # interval; solo walks of the two switches measure 6.6s
+              # and 9.0s. Size any future timeout change against a solo
+              # walk you measured, not a two-poller
               # scrape_duration_seconds.
-              {
+              ++ snmpJob "switch" {
                 job_name = "snmp_omada_switches";
-                metrics_path = "/snmp";
                 scrape_timeout = "25s";
-                params = {
-                  module = [
-                    "if_mib"
-                    "system"
-                  ];
-                  auth = [ "omada_v3" ];
-                };
-                static_configs = [
-                  {
-                    targets = [
-                      "192.168.15.2"
-                      "192.168.15.3"
-                    ];
-                  }
-                ];
-                relabel_configs = [
-                  {
-                    source_labels = [ "__address__" ];
-                    target_label = "__param_target";
-                  }
-                  {
-                    source_labels = [ "__param_target" ];
-                    target_label = "instance";
-                  }
-                  {
-                    target_label = "__address__";
-                    replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
-                  }
-                ];
               }
               # APs: the shipped `eap` module is TP-Link's private
               # enterprise tree (11863) and carries exactly one gauge,
@@ -1498,39 +1441,8 @@ _: {
               # series untouched. (`up` is synthesized by the scraper
               # and is not subject to metric_relabel_configs either
               # way, so InstanceDown is unaffected regardless.)
-              {
+              ++ snmpJob "ap" {
                 job_name = "snmp_omada_aps";
-                metrics_path = "/snmp";
-                params = {
-                  module = [
-                    "eap"
-                    "system"
-                    "if_mib"
-                  ];
-                  auth = [ "omada_v3" ];
-                };
-                static_configs = [
-                  {
-                    targets = [
-                      "omada-ap-basement.ipreston.net"
-                      "omada-ap-upstairs.ipreston.net"
-                    ];
-                  }
-                ];
-                relabel_configs = [
-                  {
-                    source_labels = [ "__address__" ];
-                    target_label = "__param_target";
-                  }
-                  {
-                    source_labels = [ "__param_target" ];
-                    target_label = "instance";
-                  }
-                  {
-                    target_label = "__address__";
-                    replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
-                  }
-                ];
                 metric_relabel_configs = [
                   {
                     source_labels = [ "ifDescr" ];
@@ -1539,7 +1451,7 @@ _: {
                   }
                 ];
               }
-            ];
+            );
           };
         };
 

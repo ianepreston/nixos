@@ -74,11 +74,8 @@ _: {
       );
 
       # pfSense's syslog `hostname`, normalised into `host` by the
-      # pfsense_enrich transform in ./vector.nix. Hardcoded rather
-      # than derived from hostSpec: there is exactly one router, it
-      # is the same one for every host in this flake, and the
-      # firewall rule in vector.nix already hardcodes its address.
-      routerHost = "behemoth.ipreston.net";
+      # pfsense_enrich transform in ./vector.nix.
+      routerHost = hostSpec.siteInventory.router.logHost;
 
       # Authentik writes structured JSON to stdout, which journald
       # (and therefore VictoriaLogs) stores as an opaque `_msg`

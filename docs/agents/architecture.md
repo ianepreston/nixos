@@ -129,6 +129,10 @@ surface is renamed, the same change sweeps every reference to the old one
 Each surviving engine-specific reference needs an actual engine-specific
 purpose; anything else reads the shared contract.
 
+The `option-refs` hook fails on a `my*` path in Markdown or a Taskfile that
+the option reference no longer documents; [architecture guards](architecture-guards.md)
+lists what it cannot see.
+
 ## Cross-cutting option surfaces
 
 Declared inline next to the service that consumes them (no separate platform
@@ -203,3 +207,31 @@ inference facts (checklist item 2): each publishing host's
 `myInference.published` plus its hostSpec `lanAddress`. The dependency runs
 from producer to fleet only; nothing that feeds `published` reads the fleet.
 See [the fleet view](../../modules/system/_inference/README.md#the-fleet-view).
+
+### Site inventory
+
+The router, NAS, switches and access points are site facts, not any one
+server's: `sites.<site>.devices.<name>` (schema `hostSpecs/_site-inventory.nix`,
+the home site's data `hostSpecs/_site-home.nix`) declares each device once,
+and a host selects its site with `hostSpecs.<host>.site` (default `home`).
+Consumers read `hostSpec.siteInventory`'s validated views — `router`, `nas`
+and `snmpTargets.<role>` — never a device literal:
+
+- `address` is what a client dials: the SNMP target and `instance` label,
+  the NFS server;
+- `ipv4` is the literal source address an address-matching rule needs
+  (Vector's syslog firewall accept and ICMP drop);
+- `logHost` is the hostname the device writes into its syslog, which log
+  selectors match as `host` (`log-alerts.nix`);
+- `smbHost` is the short server name in `//<smbHost>/<share>` CIFS sources.
+
+Keep the four apart even where two values coincide today, so changing one
+cannot move a label or resolution path. `snmp = { enable; modules;
+authProfile; }` places a device in its role's VictoriaMetrics job; every
+enabled device of a role shares `modules` and `authProfile`, and
+`authProfile` names an snmp.yml auth entry whose credentials sops supplies,
+never a credential. Job names, per-job scrape settings and the prod-only
+schedule stay in `victoriametrics.nix`, so adding or readdressing a device is
+one inventory edit. Exactly one `router` and one `nas` per site, the router's
+`ipv4` and `logHost`, the NAS's `smbHost`, and complete SNMP selections are
+checked when a view is read; `checks.site-inventory` holds the fixtures.

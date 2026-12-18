@@ -1,9 +1,11 @@
 {
   inputs,
   lib,
+  config,
   ...
 }:
 let
+  inherit (config) sites;
   environments = [
     "dev"
     "prod"
@@ -95,7 +97,19 @@ in
                   smbCredentialsSecret = "smb-secrets-prod";
                 };
               };
-              description = "Authoritative per-environment NAS share metadata, shared by all hosts. NFS and SMB mount consumers read this contract rather than maintaining private environment tables. NAS connection addresses belong to the site identity, separately from share selection.";
+              description = "Authoritative per-environment NAS share metadata, shared by all hosts. NFS and SMB mount consumers read this contract rather than maintaining private environment tables. The NAS server names they mount from come from `siteInventory.nas`, separately from share selection.";
+            };
+            site = lib.mkOption {
+              type = lib.types.enum (lib.attrNames sites);
+              default = "home";
+              description = "Which entry of the typed site inventory (`sites`, hostSpecs/_site-inventory.nix) this host lives at.";
+            };
+            siteInventory = lib.mkOption {
+              type = lib.types.raw;
+              readOnly = true;
+              default = sites.${config.site};
+              defaultText = lib.literalExpression "sites.\${config.site}";
+              description = "The selected site's inventory. Consumers read its validated views (`router`, `nas`, `snmpTargets`) for device addresses, log identity, SMB spelling and SNMP selections instead of copying a literal.";
             };
             otherServerEnvironment = lib.mkOption {
               type = lib.types.nullOr environmentType;

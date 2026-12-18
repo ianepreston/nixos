@@ -41,6 +41,7 @@ in
 
       fileSystems =
         let
+          nas = hostSpec.siteInventory.nas.smbHost;
           automount_options = "x-systemd.automount,noauto,x-systemd.idle-timeout=60,x-systemd.device-timeout=5s,x-systemd.mount-timeout=5s,user,users";
           useroptions = "uid=1000,gid=100";
           mkShare = device: credsFile: {
@@ -52,11 +53,11 @@ in
         lib.mapAttrs' (
           _: share:
           lib.nameValuePair share.smbMountPoint (
-            mkShare "//laconia/${share.content}" config.sops.secrets.${share.smbCredentialsSecret}.path
+            mkShare "//${nas}/${share.content}" config.sops.secrets.${share.smbCredentialsSecret}.path
           )
         ) hostSpec.environmentShares
         // {
-          "/mnt/laconiahome" = mkShare "//laconia/home" "/etc/nixos/smb-secrets";
+          "/mnt/laconiahome" = mkShare "//${nas}/home" "/etc/nixos/smb-secrets";
         };
     };
 }
