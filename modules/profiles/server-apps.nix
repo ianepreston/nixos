@@ -14,7 +14,6 @@
       commonApps = with inputs.self.modules.nixos; [
         actualbudget
         acb
-        audiobookshelf
         # bambuddy — code kept but dormant; proxy-mode printing is blocked on
         # an upstream bambuddy<->OrcaSlicer bind bug (#298). Re-add when fixed,
         # together with amos1's myBambuddy.virtualPrinter settings.

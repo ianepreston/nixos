@@ -16,7 +16,6 @@
       tileApps = lib.filterAttrs (_: app: app.homepage != null) base.config.myAuthentik.oidcApps;
       expectedApps = [
         "actualbudget"
-        "audiobookshelf"
         "bambuddy"
         "bindery"
         "bookorbit"

@@ -32,9 +32,8 @@ declared database into `/var/backup/sqlite/<app>/` immediately before each
 restic run. The staging root is added to the restic paths automatically, so each
 snapshot contains both the (hot, possibly torn) live file in the app's state
 directory and a guaranteed-consistent copy under `/var/backup/sqlite/<app>/`.
-Apps currently declaring it: audiobookshelf, bambuddy, bazarr, bindery, gatus,
-jellyfin, komga, lidarr, pinchflat, prowlarr, radarr, shelfmark, sonarr,
-wealthfolio. The enabled set depends on the host's module imports.
+Apps currently declaring it: bambuddy, bazarr, bindery, gatus, jellyfin, komga,
+lidarr, pinchflat, prowlarr, radarr, shelfmark, sonarr, wealthfolio. The enabled set depends on the host's module imports.
 
 Only server-local app state is in scope. NAS-resident media under `/mnt/content`
 is protected NAS-side via Synology snapshots / Hyper Backup, not by restic.

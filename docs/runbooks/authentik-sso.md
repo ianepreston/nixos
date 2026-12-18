@@ -45,7 +45,7 @@ client-secret env vars. Tandoor and Paperless-ngx instead set
 `clientCredsInAppEnv = false` and supply OIDC credentials in JSON settings
 through `extraEnvLines`; they still consume the rendered per-app env file.
 Tandoor remains a native env-file OIDC example. Apps that configure OIDC in
-their own DB/UI (BookOrbit, Audiobookshelf, Seerr) also set
+their own DB/UI (BookOrbit, Bindery, Seerr) also set
 `clientCredsInAppEnv = false`, with no OIDC env file consumed by the app.
 BookOrbit has a separate env template for its non-OIDC secrets.
 

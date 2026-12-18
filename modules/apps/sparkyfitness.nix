@@ -50,7 +50,7 @@
 # Login / account model. OIDC is configured entirely from the
 # environment — the backend upserts the provider into its own DB on
 # every boot (SparkyFitnessServer/utils/oidcEnvConfig.ts) — so unlike
-# audiobookshelf/bookorbit there is no UI step and no
+# bookorbit or bindery there is no UI step and no
 # clientCredsInAppEnv = false. Two traps:
 #
 #   * The provider slug is load-bearing. Changing
