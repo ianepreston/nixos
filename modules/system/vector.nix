@@ -90,6 +90,14 @@ _: {
       # Shared between the `-C` existence check and the `-A` add below, so
       # the guard cannot drift from the rule it is guarding.
       icmpDropRule = "OUTPUT -p icmp --icmp-type port-unreachable -d ${pfsenseAddress} -j DROP";
+
+      syslogAccept = (import ./_firewall/source-rules.nix { inherit lib; }).render [
+        {
+          protocol = "udp";
+          source = pfsenseAddress;
+          destinationPorts = [ syslogPort ];
+        }
+      ];
     in
     {
       # DynamicUser, so its StateDirectory (which holds the journald
@@ -396,9 +404,11 @@ _: {
       # IPv4-only (iptables, not ip46tables): the mgmt VLAN is v4 and
       # pfSense's `<ipproto>` is set to ipv4.
       #
-      # The second rule is what keeps a vector restart from detaching the
-      # router (see the hazard note at the top of this file). The accept
-      # rule above outlives the vector process — it is installed by
+      # The OUTPUT rule appended after the accept is what keeps a vector
+      # restart from detaching the router (see the hazard note at the top
+      # of this file). It stays here rather than in the source-rule helper
+      # because its lifecycle differs: it has no delete. The accept
+      # rule outlives the vector process — it is installed by
       # firewall.service, not by vector. Without it the packet would fall
       # through to `nixos-fw-refuse`, which DROPs
       # (`networking.firewall.rejectPackets` is false), so the ICMP is
@@ -435,13 +445,12 @@ _: {
       # brackets the stop/start pair with `INPUT -j nixos-drop`, so an
       # inbound datagram during a `nixos-rebuild switch` is dropped before
       # it can reach a closed port and no ICMP is generated at all.
-      networking.firewall.extraCommands = ''
-        iptables -A nixos-fw -p udp -s ${pfsenseAddress} --dport ${toString syslogPort} -j nixos-fw-accept
-        iptables -C ${icmpDropRule} 2>/dev/null || iptables -A ${icmpDropRule}
-      '';
-      networking.firewall.extraStopCommands = ''
-        iptables -D nixos-fw -p udp -s ${pfsenseAddress} --dport ${toString syslogPort} -j nixos-fw-accept || true
-      '';
+      networking.firewall = {
+        extraCommands = syslogAccept.extraCommands + ''
+          iptables -C ${icmpDropRule} 2>/dev/null || iptables -A ${icmpDropRule}
+        '';
+        inherit (syslogAccept) extraStopCommands;
+      };
 
       myServiceEndpoints.vector-metrics = lib.mkIf config.services.vector.enable {
         url = "http://127.0.0.1:${toString metricsPort}";

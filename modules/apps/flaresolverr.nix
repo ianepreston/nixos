@@ -26,6 +26,7 @@ _: {
     { config, lib, ... }:
     let
       inherit (config.services.flaresolverr) port;
+      sourceRules = import ../system/_firewall/source-rules.nix { inherit lib; };
     in
     {
       myObservability.monitoredSystemdUnits = [ "flaresolverr" ];
@@ -38,11 +39,12 @@ _: {
         unit = "flaresolverr.service";
       };
 
-      networking.firewall.extraCommands = ''
-        iptables -A nixos-fw -p tcp -s 192.168.10.0/24 --dport ${toString port} -j nixos-fw-accept
-      '';
-      networking.firewall.extraStopCommands = ''
-        iptables -D nixos-fw -p tcp -s 192.168.10.0/24 --dport ${toString port} -j nixos-fw-accept || true
-      '';
+      networking.firewall = sourceRules.render [
+        {
+          protocol = "tcp";
+          source = "192.168.10.0/24";
+          destinationPorts = [ port ];
+        }
+      ];
     };
 }

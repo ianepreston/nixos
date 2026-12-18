@@ -63,13 +63,14 @@ _: {
     let
       # Management HTTPS: the UI Caddy proxies to, and where adopted
       # devices pull firmware. Deliberately NOT in the flat allowlist;
-      # source-scoped in extraCommands below.
+      # source-scoped in networking.firewall below.
       manageHttpsPort = 8043;
       # Guest portal HTTPS. Not firewalled open: no guest portal is in use.
       portalHttpsPort = 8843;
       # Device-facing TCP range. 29811-29813 serve v4 firmware, 29814
       # v5, 29815/29816 v5.9+, 29817 v6.0+.
       deviceTcpPorts = lib.range 29811 29817;
+      sourceRules = import ../system/_firewall/source-rules.nix { inherit lib; };
     in
     {
       myObservability.monitoredSystemdUnits = [ "podman-omada" ];
@@ -221,7 +222,8 @@ _: {
         # before nixos-fw-log-refuse drops non-unicast traffic.
         allowedUDPPorts = [ 29810 ];
         allowedTCPPorts = deviceTcpPorts;
-
+      }
+      // sourceRules.render [
         # 8043 (firmware images): adopted devices fetch firmware from the
         # controller over the management port, not TP-Link's CDN (#584).
         # With it closed every upgrade stalls silently (logRefusedConnections
@@ -244,15 +246,17 @@ _: {
         #
         # 8044 (v6.3+ upgrade-ES listener) stays closed until a capture shows
         # devices need it.
-        extraCommands = ''
-          iptables -A nixos-fw -p tcp -s 192.168.15.0/24 --dport ${toString manageHttpsPort} -j nixos-fw-accept
-          iptables -A nixos-fw -p tcp -s 192.168.10.0/24 --dport ${toString manageHttpsPort} -j nixos-fw-accept
-        '';
-        extraStopCommands = ''
-          iptables -D nixos-fw -p tcp -s 192.168.15.0/24 --dport ${toString manageHttpsPort} -j nixos-fw-accept || true
-          iptables -D nixos-fw -p tcp -s 192.168.10.0/24 --dport ${toString manageHttpsPort} -j nixos-fw-accept || true
-        '';
-      };
+        {
+          protocol = "tcp";
+          source = "192.168.15.0/24";
+          destinationPorts = [ manageHttpsPort ];
+        }
+        {
+          protocol = "tcp";
+          source = "192.168.10.0/24";
+          destinationPorts = [ manageHttpsPort ];
+        }
+      ];
 
       myAuthentik.forwardAuthApps.omada = {
         port = manageHttpsPort;
