@@ -33,7 +33,14 @@ _: {
       # services.postgresqlBackup dump directory.
       pgDumpDir = "/var/backup/postgresql";
       backupPaths = config.services.restic.backups.server.paths or [ ];
-      excludes = config.services.restic.backups.server.exclude or [ ];
+      # E: the lines restic reads from the exclude list, split as its
+      # exclude-file reader splits them; only canonical ones are matched
+      # (non-canonical ones fail invariant 0).
+      excludeLines = lib.unique (
+        lib.concatMap resticPaths.excludeLines (config.services.restic.backups.server.exclude or [ ])
+      );
+      badExcludeLines = lib.filter (l: resticPaths.lineProblem l != null) excludeLines;
+      canonicalExcludes = lib.filter (l: resticPaths.lineProblem l == null) excludeLines;
       refName = ref: "${ref.kind}:${ref.name}";
       ownerOf = ref: "${if ref.kind == "native" then "myAppState" else "myContainerApp"}.${ref.name}";
 
@@ -119,7 +126,12 @@ _: {
       # explicit `paths`, the SQLite staging directory, the postgres dump
       # directory) and the complete exclusion set E (every line of
       # `services.restic.backups.server.exclude`: policy excludes, the shared
-      # container globs, anything hand-written):
+      # container globs, anything hand-written, each element split into the
+      # lines restic reads):
+      #   0. every line of E is one restic uses verbatim (`lineProblem`: no
+      #      `$`, `.`/`..`, `//`, trailing `/`, surrounding whitespace, control
+      #      character or comment), so the matcher sees what restic matches;
+      #      checked once for the host in `recoveryAssertions`;
       #   1. every path in R is an absolute literal path (no restic pattern
       #      syntax, whitespace, `.` or `..`) inside a restic backup path, so
       #      its `--include` selects exactly that data and the snapshot has it;
@@ -143,8 +155,9 @@ _: {
           derived = derivedPaths app;
           refNames = map refName app.stateRefs;
           restored = restoreSet name app;
-          acknowledged =
-            lib.concatMap (r: r.deletesExcluded) (resolved app) ++ config.myRecovery.deletableExcludes;
+          acknowledged = lib.concatMap resticPaths.excludeLines (
+            lib.concatMap (r: r.deletesExcluded) (resolved app) ++ config.myRecovery.deletableExcludes
+          );
         in
         lib.concatMap (
           ref:
@@ -207,7 +220,7 @@ _: {
             ++
               lib.optional (reach.under && !lib.elem e acknowledged)
                 "${at}: restic exclusion `${e}` may match below restore path `${r}`, so restic's `--delete` would remove that live data on restore. Declare it in the owning `myAppState.<name>.backup` policy, with `restoreSubset` (restore around it) or `restoreDeletesExcluded`."
-          ) excludes
+          ) canonicalExcludes
         ) (lib.filter resticPaths.isLiteralPath restored);
 
       manifest = lib.mapAttrs (name: app: {
@@ -233,7 +246,12 @@ _: {
       );
 
       recoveryAssertions =
-        lib.mapAttrsToList (name: app: {
+        # Invariant 0.
+        map (l: {
+          assertion = false;
+          message = "myRecovery: restic exclusion line `${l}` ${resticPaths.lineProblem l}; recovery can only check exclusions restic reads verbatim, so write it as one canonical line (no `$`, `.` or `..` components, `//`, trailing `/`, surrounding whitespace, control characters or comments).";
+        }) badExcludeLines
+        ++ lib.mapAttrsToList (name: app: {
           assertion =
             (app.kind == "postgres") == (app.database != null)
             && (app.kind != "sqlite" || builtins.hasAttr name sqliteApps);

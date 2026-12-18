@@ -136,8 +136,13 @@ Every entry must also satisfy the restore invariant written above
 `appProblems` in `modules/system/recovery.nix`, checked against everything
 the template passes to `restic restore --delete` (derived paths, subset,
 `paths`, SQLite staging, the postgres dump directory) and every restic
-exclusion:
+exclusion line (each list element split into the lines restic's exclude
+file holds):
 
+- every exclusion line is one restic uses verbatim: no `$` (environment
+  expansion), `.` or `..` components, `//`, trailing `/`, surrounding
+  whitespace, control characters or `#` comments, since recovery does not
+  emulate restic's trimming, expansion and path cleaning;
 - each restore path is a literal path (no restic pattern syntax `*?[\$`,
   whitespace, `.` or `..`) inside a restic backup path; policy subpaths are
   held to the same rule;

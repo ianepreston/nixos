@@ -11,10 +11,11 @@
 # the manifest skips system assertions) unless `manifestEvaluates` says the
 # failure touches no referenced state.
 #
-# `deleteModel` replays the restore template's `restic restore --delete` over
-# a live tree, with everything the exclusions reach missing from the
-# snapshot; an empty include list restores the whole snapshot, as the
-# template would. The jellyfin- and paperless-shaped cases use it to show the
+# `deleteModel` replays `restic restore --delete` over a live tree, with
+# everything the exclusion lines reach missing from the snapshot. It models
+# restic itself, so an empty include list restores the whole snapshot: the
+# case the manifest (invariant 2) and the template's `restic_restore` both
+# refuse. The jellyfin- and paperless-shaped cases use it to show the
 # excluded live artwork survives a subset restore and the paperless index is
 # removed only where the policy acknowledges it.
 { inputs, lib }:
@@ -110,7 +111,14 @@ let
       restored,
     }:
     let
-      snapshot = lib.filter (f: !lib.any (e: (resticPaths.reach e f).covers) excluded) live;
+      # The same line split and canonical form recovery.nix requires.
+      lines = lib.concatMap resticPaths.excludeLines excluded;
+      bad = lib.filter (l: resticPaths.lineProblem l != null) lines;
+      snapshot =
+        if bad != [ ] then
+          throw "deleteModel: non-canonical exclusion lines ${builtins.toJSON bad}"
+        else
+          lib.filter (f: !lib.any (e: (resticPaths.reach e f).covers) lines) live;
       isRestored = f: restored == [ ] || lib.any (resticPaths.within f) restored;
       after = lib.filter (f: !isRestored f) live ++ lib.filter isRestored snapshot;
     in
@@ -132,6 +140,19 @@ let
   emptyVolumeMsg =
     name:
     "${at name}: a volume entry must restore at least one path; with no `--include`, `restic restore --delete` restores the whole snapshot. Reference its state in `stateRefs` or list `paths`.";
+  lineMsg =
+    l: reason:
+    "myRecovery: restic exclusion line `${l}` ${reason}; recovery can only check exclusions restic reads verbatim, so write it as one canonical line (no `$`, `.` or `..` components, `//`, trailing `/`, surrounding whitespace, control characters or comments).";
+  dotReason = "has a `.` or `..` component, which restic cleans away";
+  dollarReason = "contains `$`, which restic expands from the environment";
+  spaceReason = "has leading or trailing whitespace, which restic's exclude-file reader trims";
+  controlReason = "contains a control character (tab, carriage return or similar)";
+  # server-backups.nix's shared container cache globs.
+  containerCacheGlobs = [
+    "/var/lib/containers/*/cache"
+    "/var/lib/containers/*/Cache"
+    "/var/lib/containers/*/tmp"
+  ];
   exactlyOneMsg =
     name:
     "myAppState.${name}.backup: `exclude` needs exactly one of `restoreSubset` (restore around the excluded data) or `restoreDeletesExcluded = true` (a whole restore removes it).";
@@ -164,6 +185,17 @@ in
         restored = [ "/var/lib/jellyfin/data" ];
       };
       deletes = [ ];
+    };
+    multi-line-element-excludes-each-line = {
+      args = {
+        live = jellyfinLive;
+        excluded = [ "/elsewhere\n/var/lib/jellyfin/metadata\r\n" ];
+        restored = [ "/var/lib/jellyfin" ];
+      };
+      deletes = [
+        "/var/lib/jellyfin/metadata/library/ab/poster.jpg"
+        "/var/lib/jellyfin/metadata/People/A/headshot.jpg"
+      ];
     };
     empty-include-restores-whole-snapshot = {
       args = {
@@ -529,7 +561,7 @@ in
         (coversMsg "app" "cache" "/srv/app")
         (underMsg "app" "cache" "/srv/app")
         (underMsg "app" "/srv/app/[c]ache" "/srv/app")
-        (underMsg "app" "/srv/app/$X" "/srv/app")
+        (lineMsg "/srv/app/$X" dollarReason)
       ];
     };
 
@@ -711,6 +743,145 @@ in
         paths = [ "/srv/extra" ];
       };
       fail = [ (outsideMsg "app" "/srv/extra") ];
+    };
+
+    # Exclusion lines restic would not read verbatim (trimmed, expanded,
+    # cleaned, comments, control characters) fail, negated ones included.
+    noncanonical-exclusion-lines-fail = {
+      module = {
+        myAppState.app.stateDir = "/srv/app";
+        services.restic.backups.server.exclude = [
+          "/srv/./app/cache"
+          "/srv/other/../app/cache"
+          "/$STATE/cache"
+          "/srv/$RESTIC_OPTIONAL_PREFIX/app"
+          " /srv/app/cache"
+          "/srv/app/cache "
+          "\t/srv/app"
+          "/srv/a\rpp"
+          "#/srv/app"
+          "//srv/app"
+          "/srv/app/"
+          "!"
+          "! /srv/app"
+          "!/srv/./app"
+        ];
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [
+        (lineMsg "/srv/./app/cache" dotReason)
+        (lineMsg "/srv/other/../app/cache" dotReason)
+        (lineMsg "/$STATE/cache" dollarReason)
+        (lineMsg "/srv/$RESTIC_OPTIONAL_PREFIX/app" dollarReason)
+        (lineMsg " /srv/app/cache" spaceReason)
+        (lineMsg "/srv/app/cache " spaceReason)
+        (lineMsg "\t/srv/app" controlReason)
+        (lineMsg "/srv/a\rpp" controlReason)
+        (lineMsg "#/srv/app" "is a comment line in restic's exclude file")
+        (lineMsg "//srv/app" "contains `//`, which restic cleans away")
+        (lineMsg "/srv/app/" "ends in `/`, which restic cleans away")
+        (lineMsg "!" "negates nothing usable")
+        (lineMsg "! /srv/app" "negates nothing usable")
+        (lineMsg "!/srv/./app" dotReason)
+      ];
+    };
+
+    # Each line of a multi-line element is its own exclusion, after a
+    # negation and across CRLF line endings too.
+    multi-line-exclusion-elements-split = {
+      module = {
+        myAppState.app.stateDir = "/srv/app";
+        services.restic.backups.server.exclude = [
+          "/elsewhere/path\n/srv/app/a"
+          "!/elsewhere/keep\n/srv/app/b"
+          "/elsewhere/crlf\r\n/srv/app/c\r\n"
+        ];
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      fail = [
+        (underMsg "app" "/srv/app/a" "/srv/app")
+        (underMsg "app" "/srv/app/b" "/srv/app")
+        (underMsg "app" "/srv/app/c" "/srv/app")
+      ];
+    };
+
+    canonical-negations-and-lines-elsewhere-pass = {
+      module = {
+        myAppState.app.stateDir = "/srv/app";
+        services.restic.backups.server.exclude = [
+          "!/srv/app/keep"
+          "/elsewhere/one\n!/srv/app/keep2\r\n/elsewhere/two"
+        ];
+      }
+      // entry 10 "app" { stateRefs = [ (native "app") ]; };
+      paths.app = [ "/srv/app" ];
+    };
+
+    # Every current host's exclusion list (hpp-1, amos1 and tests-server
+    # render the same five lines), with the shapes that restore beside it.
+    current-host-exclusions-pass = {
+      module =
+        lib.recursiveUpdate
+          {
+            myAppState = {
+              jellyfin = {
+                stateDir = "/var/lib/jellyfin";
+                backup = {
+                  exclude = [ "metadata" ];
+                  restoreSubset = [
+                    "data"
+                    "config"
+                    "plugins"
+                    "root"
+                  ];
+                };
+              };
+              paperless-ngx = {
+                stateDir = "/var/lib/paperless-ngx";
+                backup = {
+                  exclude = [ "llm_index" ];
+                  restoreDeletesExcluded = true;
+                };
+              };
+            };
+            myContainerApp.ct.stateDirs = [
+              "/var/lib/containers/ct"
+              "/var/lib/containers/ct/cache"
+            ];
+            myRecovery.deletableExcludes = containerCacheGlobs;
+            services.restic.backups.server = {
+              paths = [
+                "/var/backup/postgresql"
+                "/var/lib/containers/ct"
+              ];
+              exclude = containerCacheGlobs;
+            };
+          }
+          (
+            lib.foldl lib.recursiveUpdate { } [
+              (entry 10 "jellyfin" { stateRefs = [ (native "jellyfin") ]; })
+              (entry 20 "paperless-ngx" {
+                kind = "postgres";
+                database = "paperless_ngx";
+                stateRefs = [ (native "paperless-ngx") ];
+              })
+              (entry 30 "ct" { stateRefs = [ (container "ct") ]; })
+            ]
+          );
+      resticExclude = containerCacheGlobs ++ [
+        "/var/lib/jellyfin/metadata"
+        "/var/lib/paperless-ngx/llm_index"
+      ];
+      paths = {
+        jellyfin = [
+          "/var/lib/jellyfin/data"
+          "/var/lib/jellyfin/config"
+          "/var/lib/jellyfin/plugins"
+          "/var/lib/jellyfin/root"
+        ];
+        paperless-ngx = [ "/var/lib/paperless-ngx" ];
+        ct = [ "/var/lib/containers/ct" ];
+      };
     };
 
     backup-policy-ambiguities-fail = {

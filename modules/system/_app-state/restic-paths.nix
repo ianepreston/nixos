@@ -3,12 +3,19 @@
 # agrees on what restic treats as a literal path and what an exclusion can
 # reach.
 #
-# restic reads `services.restic.backups.server.exclude` from an exclude file:
-# each line is trimmed, expanded for `$VAR`, a leading `!` negates it, and
-# `*`, `?`, `[...]`, `\` and `**` are pattern syntax; a pattern without a
-# leading `/` matches at any depth. Restore `--include` arguments use the
-# same matcher. A restore or policy path is therefore only safe to compare
-# as a string when it contains none of that syntax.
+# restic reads `services.restic.backups.server.exclude` from an exclude file.
+# It splits the file into lines (dropping a line-ending `\r`), trims each,
+# skips empty and `#` lines, expands `$VAR`, treats a leading `!` as a
+# negation and `*`, `?`, `[...]`, `\` and `**` as pattern syntax, and cleans
+# the result like filepath.Clean (`.`, `..`, `//`, trailing `/`). A pattern
+# without a leading `/` matches at any depth. Restore `--include` arguments
+# use the same matcher.
+#
+# Nothing here emulates that pipeline. `excludeLines` splits list elements
+# into the lines restic reads, and `lineProblem` refuses any line whose
+# meaning depends on a step this matcher does not model (trimming,
+# comments, expansion, cleaning, control characters), so `reach` only ever
+# sees lines restic uses verbatim.
 { lib }:
 let
   components = p: lib.filter (c: c != "") (lib.splitString "/" p);
@@ -32,18 +39,52 @@ rec {
     && !lib.hasPrefix "!" p
     && lib.all plainComponent (components p);
 
-  # How exclusion pattern `e` can reach literal restore path `r`:
+  # The lines restic reads from one exclusion list element, a line-ending
+  # `\r` dropped as its line reader does. Empty lines are skipped by restic.
+  excludeLines = e: lib.filter (l: l != "") (map (lib.removeSuffix "\r") (lib.splitString "\n" e));
+
+  # Why restic would not use line `l` verbatim, or null when it does. A
+  # negated line is checked on what follows the `!`.
+  lineProblem =
+    l:
+    let
+      body = lib.removePrefix "!" l;
+      bodyComponents = lib.splitString "/" body;
+    in
+    if builtins.match ".*[[:cntrl:]].*" l != null then
+      "contains a control character (tab, carriage return or similar)"
+    else if builtins.match "[[:space:]].*|.*[[:space:]]" l != null then
+      "has leading or trailing whitespace, which restic's exclude-file reader trims"
+    else if lib.hasPrefix "#" l then
+      "is a comment line in restic's exclude file"
+    else if body == "" || builtins.match "[[:space:]].*" body != null then
+      "negates nothing usable"
+    else if lib.hasInfix "$" l then
+      "contains `$`, which restic expands from the environment"
+    else if lib.any (c: c == "." || c == "..") bodyComponents then
+      "has a `.` or `..` component, which restic cleans away"
+    else if lib.hasInfix "//" body then
+      "contains `//`, which restic cleans away"
+    else if body != "/" && lib.hasSuffix "/" body then
+      "ends in `/`, which restic cleans away"
+    else
+      null;
+
+  # How one canonical exclusion line `e` (`lineProblem e == null`) can
+  # reach literal restore path `r`:
   #   covers: `e` may match `r` or one of its ancestors, so the snapshot may
   #           lack `r` itself;
   #   under:  `e` may match something strictly below `r`, which `--delete`
   #           then removes from the live tree.
   # Conservative: a component with any pattern syntax matches every name, a
   # `**` matches any depth from there on, and a relative pattern matches
-  # anywhere. A negated (`!`) line only re-includes, so it reaches nothing.
+  # anywhere. A negated (`!`) line only puts back into the snapshot what an
+  # earlier line excluded; more data in the snapshot never makes `--delete`
+  # remove live data, so it reaches nothing.
   reach =
     e: r:
     let
-      pat = lib.trim e;
+      pat = e;
       pc = components pat;
       rc = components r;
       starstar = lib.lists.findFirstIndex (c: c == "**") null pc;
