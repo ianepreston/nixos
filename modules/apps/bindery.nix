@@ -212,9 +212,7 @@ _: {
 
       myCaddy.apps.bindery = {
         host = binderyHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
 
       # Single SQLite database in WAL mode holding the catalogue, monitored

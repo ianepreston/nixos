@@ -94,8 +94,9 @@ in the change, or an explicitly linked issue that owns it.
    `types.lines`, `attrsOf` with unspecified values (`attrs`, `anything`,
    `unspecified`), or `listOf attrs` needs a typed field for the common case,
    and its `description` states when the escape hatch is allowed instead. A
-   plain reverse proxy written as raw `myCaddy.apps.<app>.routeConfig` is
-   such a common case.
+   plain reverse proxy is such a common case: `myCaddy.apps.<app>.upstream`
+   declares it, and a raw `routeConfig` (or forward-auth `proxyConfig`) that
+   is only `reverse_proxy <target>` fails evaluation.
 2. **Copied literal.** For each host, port, CIDR, URL or unit name copied
    from another module or host, name the published contract it comes from
    (rule 4), or add the missing contract or an explicitly linked issue.

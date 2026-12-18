@@ -81,9 +81,7 @@ _: {
 
       myCaddy.apps.miniflux = {
         host = minifluxHost;
-        routeConfig = ''
-          reverse_proxy localhost:8089
-        '';
+        upstream.port = 8089;
       };
     };
 }

@@ -31,12 +31,14 @@ in
         host = acbHost;
         displayName = "ACB";
         authentikGroup = "Users";
-        staticRouteConfig = ''
-          encode zstd gzip
-          root * ${acbWeb}
-          try_files {path} {path}/ /index.html
-          file_server
-        '';
+        static = {
+          root = acbWeb;
+          spaFallback = true;
+          encodings = [
+            "zstd"
+            "gzip"
+          ];
+        };
         homepage = {
           group = "Home";
           icon = iconUrl;

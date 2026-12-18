@@ -225,9 +225,7 @@
       # blueprint is pinned to the value they produce.
       myCaddy.apps.shelfmark = {
         host = shelfmarkHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString hostPort}
-        '';
+        upstream.port = hostPort;
       };
 
       # The readers are declared in prowlarr.nix / sabnzbd.nix next to the

@@ -256,13 +256,11 @@ _: {
         # controller generates on first boot, hence `tls` +
         # `tls_insecure_skip_verify`. `versions 1.1` because the UI uses
         # websockets, which HTTP/2 upstream (Caddy's ALPN default) breaks.
-        proxyConfig = ''
-          transport http {
-            tls
-            tls_insecure_skip_verify
-            versions 1.1
-          }
-        '';
+        proxy.transport = {
+          tls = true;
+          insecureSkipVerify = true;
+          versions = [ "1.1" ];
+        };
         homepage = {
           group = "Infrastructure";
           icon = "omada";

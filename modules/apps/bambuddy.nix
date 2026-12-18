@@ -161,9 +161,7 @@ _: {
 
         myCaddy.apps.bambuddy = {
           host = bambuddyHost;
-          routeConfig = ''
-            reverse_proxy localhost:${toString hostPort}
-          '';
+          upstream.port = hostPort;
         };
 
         # Online .backup copy of the SQLite db into /var/backup/sqlite so

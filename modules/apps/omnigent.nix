@@ -149,11 +149,10 @@
           # Unbuffered so the UI's long-lived streaming (SSE) responses and the
           # /v1/* WebSocket tunnels are not held back. Caddy upgrades WebSockets
           # on its own.
-          routeConfig = ''
-            reverse_proxy ${server.listenUrl} {
-              flush_interval -1
-            }
-          '';
+          upstream = {
+            url = server.listenUrl;
+            flushInterval = "-1";
+          };
         };
       };
     };

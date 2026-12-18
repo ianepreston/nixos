@@ -1,0 +1,657 @@
+# Contract checks for typed Caddy route contributions
+# (modules/system/_caddy/routes.nix) and the forward-auth route generator
+# (modules/apps/_authentik/forward-auth-route.nix).
+#
+# `caddy-routes` needs no host, so it runs on every system. It evaluates the
+# caddy module on its own (`_module.check = false`, only the options it reads
+# declared) with fixture `myCaddy.apps`, and calls the forward-auth generator
+# on fixture entries, then compares:
+#   - the rendered `handle` body of each typed alternative with the exact
+#     text expected, so a rendering change shows up as a diff;
+#   - the complete set of `myCaddy.apps` assertion messages per case:
+#     exactly one of `upstream`, `static` and `routeConfig`; consistent TLS
+#     settings; the plain-reverse-proxy guard, which rejects a raw body that
+#     is only `reverse_proxy <target>` and accepts retained complex, header
+#     and transport bodies; and host ownership across alternatives;
+#   - the generator's route text (gate, bypass and bearer ordering) and its
+#     problems, including the same guard on `proxyConfig`;
+#   - that malformed typed values (header names, durations, URLs) fail
+#     evaluation.
+#
+# `caddy-routes-composition` extends tests-server with the route consumers
+# that no evaluated host enables (bambuddy is imported by no host, omada
+# only by prod, Omnigent is off until a host enables it), so profile gating
+# cannot hide a consumer from the guard: it fails on any `myCaddy.apps` or
+# `myAuthentik.forwardAuthApps` assertion, or if a dormant route is missing.
+# Like the registry-conflicts checks it evaluates a full host, so it exists
+# only for the system the servers run.
+{ inputs, ... }:
+{
+  perSystem =
+    {
+      pkgs,
+      lib,
+      system,
+      ...
+    }:
+    let
+      caddyRoutes = import ../system/_caddy/routes.nix { inherit lib; };
+      forwardAuthRoute = import ../apps/_authentik/forward-auth-route.nix { inherit lib caddyRoutes; };
+      domain = "fixture.example";
+
+      evalCaddy =
+        apps:
+        (lib.evalModules {
+          specialArgs = {
+            hostSpec = {
+              serverDomain = domain;
+              serverLanIp = "192.0.2.10";
+              email = { };
+            };
+            inputs.nix-secrets = "/nix-secrets-fixture";
+            inherit pkgs;
+          };
+          modules = [
+            inputs.self.modules.nixos.caddy
+            {
+              options = {
+                assertions = lib.mkOption {
+                  type = lib.types.listOf lib.types.unspecified;
+                  default = [ ];
+                };
+                # Read only for the rendered vhost.
+                services = lib.mkOption {
+                  type = lib.types.unspecified;
+                  default = { };
+                };
+              };
+              config = {
+                _module.check = false;
+                myCaddy.apps = apps;
+              };
+            }
+          ];
+        }).config;
+
+      # `assertion` first: the messages only evaluate when failing.
+      failures =
+        cfg:
+        lib.sort lib.lessThan (
+          lib.filter (lib.hasPrefix "myCaddy.apps") (
+            map (a: a.message) (lib.filter (a: !a.assertion) cfg.assertions)
+          )
+        );
+      vhost = cfg: cfg.services.caddy.virtualHosts."*.${domain}".extraConfig;
+      # The text `mkRoute` renders for one app with handle body `body`.
+      routeText = name: body: ''
+        @${name} host ${name}.${domain}
+        handle @${name} {
+          ${body}
+        }
+      '';
+
+      app = name: "myCaddy.apps.${name}";
+      exactlyOne =
+        name: n:
+        "${app name}: set exactly one of `upstream`, `static` and `routeConfig` (${toString n} set).";
+      bare =
+        name:
+        "${app name}.routeConfig: a body that is only `reverse_proxy <target>` is a plain reverse proxy; declare it with `${app name}.upstream` and keep `routeConfig` for routing the typed fields cannot express.";
+
+      sparkyLike = ''
+        request_body {
+          max_size 10MB
+        }
+        encode zstd gzip
+        handle /mcp* {
+          reverse_proxy localhost:3010 {
+            flush_interval -1
+          }
+        }
+        handle {
+          reverse_proxy localhost:3004
+        }
+      '';
+
+      # `render`: route name -> exact handle body; `fail`: every
+      # `myCaddy.apps` assertion message the case must produce.
+      cases = {
+        render-typed = {
+          apps = {
+            plain.upstream.port = 8080;
+            remote.upstream = {
+              host = "127.0.0.1";
+              port = 8083;
+            };
+            headers.upstream = {
+              port = 3214;
+              headerUp = [
+                {
+                  name = "X-Forwarded-Ssl";
+                  value = "on";
+                }
+                {
+                  name = "X-Forwarded-Host";
+                  value = "headers.${domain}";
+                }
+                {
+                  name = "X-Spaced";
+                  value = ''a "b" c'';
+                }
+              ];
+            };
+            streaming.upstream = {
+              url = "http://127.0.0.1:8400";
+              flushInterval = "-1";
+            };
+            tls.upstream = {
+              port = 8043;
+              transport = {
+                tls = true;
+                insecureSkipVerify = true;
+                versions = [ "1.1" ];
+              };
+            };
+            files.static = {
+              root = "/srv/fixture-web";
+              spaFallback = true;
+              encodings = [
+                "zstd"
+                "gzip"
+              ];
+            };
+            plainfiles.static.root = "/srv/fixture-plain";
+            raw.routeConfig = sparkyLike;
+          };
+          render = {
+            plain = "reverse_proxy localhost:8080\n";
+            remote = "reverse_proxy 127.0.0.1:8083\n";
+            headers = ''
+              reverse_proxy localhost:3214 {
+                header_up X-Forwarded-Ssl on
+                header_up X-Forwarded-Host headers.${domain}
+                header_up X-Spaced "a \"b\" c"
+              }
+            '';
+            streaming = ''
+              reverse_proxy http://127.0.0.1:8400 {
+                flush_interval -1
+              }
+            '';
+            tls = ''
+              reverse_proxy localhost:8043 {
+                transport http {
+                  tls
+                  tls_insecure_skip_verify
+                  versions 1.1
+                }
+              }
+            '';
+            files = ''
+              encode zstd gzip
+              root * /srv/fixture-web
+              try_files {path} {path}/ /index.html
+              file_server
+            '';
+            plainfiles = ''
+              root * /srv/fixture-plain
+              file_server
+            '';
+            raw = sparkyLike;
+          };
+        };
+
+        alternatives-exactly-one = {
+          apps = {
+            none = { };
+            both = {
+              upstream.port = 1;
+              routeConfig = "respond 204";
+            };
+            all = {
+              upstream.port = 1;
+              static.root = "/srv/x";
+              routeConfig = "respond 204";
+            };
+          };
+          fail = [
+            (exactlyOne "all" 3)
+            (exactlyOne "both" 2)
+            (exactlyOne "none" 0)
+          ];
+        };
+
+        upstream-address-and-tls = {
+          apps = {
+            neither.upstream = { };
+            twice.upstream = {
+              port = 1;
+              url = "http://127.0.0.1:1";
+            };
+            plaintls.upstream = {
+              url = "http://127.0.0.1:1";
+              transport.tls = true;
+            };
+            skiponly.upstream = {
+              port = 1;
+              transport.insecureSkipVerify = true;
+            };
+            h2ctls.upstream = {
+              port = 1;
+              transport = {
+                tls = true;
+                versions = [ "h2c" ];
+              };
+            };
+            h3plain.upstream = {
+              port = 1;
+              transport.versions = [ "3" ];
+            };
+            httpsurl.upstream = {
+              url = "https://127.0.0.1:1";
+              transport = {
+                tls = true;
+                insecureSkipVerify = true;
+              };
+            };
+          };
+          fail = [
+            "${app "h2ctls"}.upstream.transport.versions: `h2c` is cleartext HTTP/2 and cannot be combined with `${app "h2ctls"}.upstream.transport.tls`."
+            "${app "h3plain"}.upstream.transport.versions: `3` (HTTP/3) requires `${app "h3plain"}.upstream.transport.tls`."
+            "${app "neither"}.upstream: set exactly one of `port` (with `host`) and `url`."
+            "${app "plaintls"}.upstream.transport.tls: `http://127.0.0.1:1` names a cleartext scheme; use an `https://` URL or drop `tls`."
+            "${app "skiponly"}.upstream.transport.insecureSkipVerify requires `${app "skiponly"}.upstream.transport.tls`; without TLS there is no certificate to skip."
+            "${app "twice"}.upstream: set exactly one of `port` (with `host`) and `url`."
+          ];
+        };
+
+        # A plain reverse proxy is rejected however it is spelled; anything
+        # the typed fields cannot say, or that says more, is kept.
+        guard-rejects-bare-proxy = {
+          apps = {
+            bare.routeConfig = "reverse_proxy localhost:8080\n";
+            spaced.routeConfig = "\n  # the app\n    reverse_proxy\t   http://127.0.0.1:1   \n\n";
+            headerbody.routeConfig = ''
+              reverse_proxy localhost:1 {
+                header_up -X-Drop
+              }
+            '';
+            transportbody.routeConfig = ''
+              reverse_proxy localhost:1 {
+                transport http {
+                  tls
+                }
+              }
+            '';
+            twoupstreams.routeConfig = "reverse_proxy localhost:1 localhost:2";
+            complex.routeConfig = sparkyLike;
+            respond.routeConfig = "respond 204";
+          };
+          fail = [
+            (bare "bare")
+            (bare "spaced")
+          ];
+        };
+
+        # Host ownership is checked whichever alternative a route uses.
+        hosts-across-alternatives = {
+          apps = {
+            proxied = {
+              host = "shared.${domain}";
+              upstream.port = 1;
+            };
+            served = {
+              host = "shared.${domain}";
+              static.root = "/srv/x";
+            };
+            wild = {
+              host = "*.lab.${domain}";
+              routeConfig = "respond 204";
+            };
+            exact = {
+              host = "x.lab.${domain}";
+              upstream.port = 2;
+            };
+          };
+          fail = [
+            "myCaddy.apps: host `x.lab.${domain}` (myCaddy.apps.exact) overlaps host `*.lab.${domain}` (myCaddy.apps.wild); only one route per host can be served."
+            "myCaddy.apps: host `shared.${domain}` is claimed by myCaddy.apps.proxied, myCaddy.apps.served; only one route per host can be served."
+          ];
+        };
+      };
+
+      # Values the option types refuse outright.
+      typeErrors = {
+        header-name.upstream = {
+          port = 1;
+          headerUp = [
+            {
+              name = "X Bad";
+              value = "v";
+            }
+          ];
+        };
+        header-value-newline.upstream = {
+          port = 1;
+          headerUp = [
+            {
+              name = "X-Ok";
+              value = "a\nreverse_proxy evil:1";
+            }
+          ];
+        };
+        flush-interval.upstream = {
+          port = 1;
+          flushInterval = "soon";
+        };
+        url-with-path.upstream.url = "http://127.0.0.1:1/sub";
+        host-with-scheme.upstream = {
+          host = "http://x";
+          port = 1;
+        };
+        version.upstream = {
+          port = 1;
+          transport.versions = [ "1.0" ];
+        };
+        encoding.static = {
+          root = "/srv/x";
+          encodings = [ "br" ];
+        };
+      };
+
+      caseReport =
+        name: c:
+        let
+          cfg = evalCaddy c.apps;
+          got = failures cfg;
+          want = lib.sort lib.lessThan (c.fail or [ ]);
+          text = vhost cfg;
+          show = ls: lib.concatMapStrings (l: "\n    ${l}") ls;
+          missing = lib.filterAttrs (r: body: !(lib.hasInfix (routeText r body) text)) (c.render or { });
+        in
+        lib.optional (got != want) ''
+          ${name}: assertion messages differ
+            want:${show want}
+            got:${show got}''
+        ++ lib.mapAttrsToList (
+          r: body: "${name}: route `${r}` does not render as\n${routeText r body}\nvhost:\n${text}"
+        ) missing;
+
+      typeErrorReport =
+        name: apps:
+        let
+          r = builtins.tryEval (builtins.deepSeq (evalCaddy { ${name} = apps; }).myCaddy.apps true);
+        in
+        lib.optional r.success "type-error ${name}: evaluated without an error";
+
+      # Forward-auth entries as the option declarations default them.
+      proxyDefaults =
+        p:
+        (lib.evalModules {
+          modules = [
+            {
+              options = caddyRoutes.proxyOptions;
+              config = p;
+            }
+          ];
+        }).config;
+      staticValue =
+        s:
+        (lib.evalModules {
+          modules = [
+            {
+              options = caddyRoutes.staticOptions;
+              config = s;
+            }
+          ];
+        }).config;
+      fwApp =
+        a:
+        {
+          port = null;
+          upstreamHost = "localhost";
+          proxyConfig = "";
+          staticRouteConfig = null;
+          bypassAuthPaths = [ ];
+          upstreamBearerEnvVar = null;
+          bypassBearerEnvVars = [ ];
+        }
+        // removeAttrs a [
+          "proxy"
+          "static"
+        ]
+        // {
+          proxy = proxyDefaults (a.proxy or { });
+          static = if a ? static then staticValue a.static else null;
+        };
+      fw = name: "myAuthentik.forwardAuthApps.${name}";
+      fwStaticMessage = name: ''
+        ${fw name}: set exactly one of `port`,
+        `static` or `staticRouteConfig`; static routes cannot use
+        upstream proxy settings, bypass paths, or an upstream bearer
+        token.
+      '';
+      omadaTransport.transport = {
+        tls = true;
+        insecureSkipVerify = true;
+        versions = [ "1.1" ];
+      };
+
+      # `route`: the exact generated `routeConfig`; `fail`: its problems.
+      fwCases = {
+        gated = {
+          app.port = 1;
+          route = ''
+            import authentik_forward_auth
+            reverse_proxy localhost:1
+          '';
+        };
+
+        # The typed transport renders the body omada's hand-written
+        # proxyConfig did, byte for byte.
+        gated-transport = {
+          app = {
+            port = 8043;
+            proxy = omadaTransport;
+          };
+          route = "import authentik_forward_auth\nreverse_proxy localhost:8043 {\n  transport http {\n  tls\n  tls_insecure_skip_verify\n  versions 1.1\n}\n\n}\n";
+        };
+
+        bypass = {
+          app = {
+            port = 1;
+            bypassAuthPaths = [
+              "/api/*"
+              "/ping"
+            ];
+          };
+          route = "@bypass_auth path /api/* /ping\nhandle @bypass_auth {\n  reverse_proxy localhost:1\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy localhost:1\n\n}\n";
+        };
+
+        # Typed backend settings reach both branches; proxyConfig only the
+        # gated one, after them.
+        bypass-transport = {
+          app = {
+            port = 2;
+            bypassAuthPaths = [ "/api/*" ];
+            proxy = omadaTransport;
+            proxyConfig = "header_up Remote-User {http.reverse_proxy.header.X-authentik-username}";
+          };
+          route = "@bypass_auth path /api/*\nhandle @bypass_auth {\n  reverse_proxy localhost:2 {\n    transport http {\n  tls\n  tls_insecure_skip_verify\n  versions 1.1\n}\n\n  }\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy localhost:2 {\n  transport http {\n  tls\n  tls_insecure_skip_verify\n  versions 1.1\n}\n\nheader_up Remote-User {http.reverse_proxy.header.X-authentik-username}\n}\n\n}\n";
+        };
+
+        # Bypass needs a client Authorization header; caddy checks the
+        # client tokens, swaps in the upstream's, and refuses any other.
+        bearer = {
+          app = {
+            port = 3;
+            upstreamHost = "192.0.2.20";
+            bypassAuthPaths = [ "/v1/*" ];
+            upstreamBearerEnvVar = "UPSTREAM_KEY";
+            bypassBearerEnvVars = [
+              "CLIENT_A"
+              "CLIENT_B"
+            ];
+          };
+          route = "@bypass_auth {\n  path /v1/*\n  header Authorization \"Bearer {env.CLIENT_A}\"\nheader Authorization \"Bearer {env.CLIENT_B}\"\n}\nhandle @bypass_auth {\n  reverse_proxy 192.0.2.20:3 {\n    header_up Authorization \"Bearer {env.UPSTREAM_KEY}\"\n  }\n}\n@bypass_refused {\n  path /v1/*\n  header Authorization *\n}\nhandle @bypass_refused {\n  respond \"invalid API key\" 401\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy 192.0.2.20:3 {\n  header_up Authorization \"Bearer {env.UPSTREAM_KEY}\"\n}\n\n}\n";
+        };
+
+        bearer-bypass-header-only = {
+          app = {
+            port = 4;
+            bypassAuthPaths = [ "/v1/*" ];
+            upstreamBearerEnvVar = "UPSTREAM_KEY";
+          };
+          route = "@bypass_auth {\n  path /v1/*\n  header Authorization *\n}\nhandle @bypass_auth {\n  reverse_proxy localhost:4\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy localhost:4 {\n  header_up Authorization \"Bearer {env.UPSTREAM_KEY}\"\n}\n\n}\n";
+        };
+
+        # The typed static root renders acb's hand-written block.
+        static = {
+          app.static = {
+            root = "/srv/fixture-web";
+            spaFallback = true;
+            encodings = [
+              "zstd"
+              "gzip"
+            ];
+          };
+          route = "import authentik_forward_auth\nencode zstd gzip\nroot * /srv/fixture-web\ntry_files {path} {path}/ /index.html\nfile_server\n\n";
+        };
+
+        raw-static = {
+          app.staticRouteConfig = "root * /srv/x\nfile_server\n";
+          route = "import authentik_forward_auth\nroot * /srv/x\nfile_server\n\n";
+        };
+
+        bare-proxy-config = {
+          app = {
+            port = 5;
+            proxyConfig = "  reverse_proxy   localhost:5\n";
+          };
+          fail = [
+            "${fw "bare-proxy-config"}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; set `port` (and `upstreamHost`) for the upstream and `proxy` for its settings."
+          ];
+        };
+
+        header-proxy-config = {
+          app = {
+            port = 6;
+            proxyConfig = "header_up -X-authentik-meta\n";
+          };
+        };
+
+        static-with-bypass = {
+          app = {
+            static.root = "/srv/x";
+            bypassAuthPaths = [ "/api/*" ];
+          };
+          fail = [ (fwStaticMessage "static-with-bypass") ];
+        };
+
+        static-with-proxy = {
+          app = {
+            static.root = "/srv/x";
+            proxy.flushInterval = "-1";
+          };
+          fail = [ (fwStaticMessage "static-with-proxy") ];
+        };
+
+        port-and-static = {
+          app = {
+            port = 7;
+            staticRouteConfig = "file_server\n";
+          };
+          fail = [ (fwStaticMessage "port-and-static") ];
+        };
+
+        no-backend = {
+          app = { };
+          fail = [ (fwStaticMessage "no-backend") ];
+        };
+
+        skip-verify-without-tls = {
+          app = {
+            port = 8;
+            proxy.transport.insecureSkipVerify = true;
+          };
+          fail = [
+            "${fw "skip-verify-without-tls"}.proxy.transport.insecureSkipVerify requires `${fw "skip-verify-without-tls"}.proxy.transport.tls`; without TLS there is no certificate to skip."
+          ];
+        };
+      };
+
+      fwReport =
+        name: c:
+        let
+          a = fwApp c.app;
+          got = lib.sort lib.lessThan (forwardAuthRoute.problems name a);
+          want = lib.sort lib.lessThan (c.fail or [ ]);
+          show = ls: lib.concatMapStrings (l: "\n    ${l}") ls;
+          route = forwardAuthRoute.routeConfig a;
+        in
+        lib.optional (got != want) ''
+          forward-auth ${name}: problems differ
+            want:${show want}
+            got:${show got}''
+        ++
+          lib.optional (c ? route && route != c.route)
+            "forward-auth ${name}: route differs\n  want: ${builtins.toJSON c.route}\n  got:  ${builtins.toJSON route}";
+
+      report = lib.concatStringsSep "\n" (
+        lib.concatLists (lib.mapAttrsToList caseReport cases)
+        ++ lib.concatLists (lib.mapAttrsToList typeErrorReport typeErrors)
+        ++ lib.concatLists (lib.mapAttrsToList fwReport fwCases)
+      );
+
+      reportCheck =
+        name: summary: report:
+        pkgs.runCommand name
+          {
+            passAsFile = [ "report" ];
+            inherit report;
+          }
+          ''
+            ${if report == "" then "echo ${lib.escapeShellArg summary}" else ''cat "$reportPath"; exit 1''}
+            touch "$out"
+          '';
+
+      # Composition: tests-server plus every route consumer it leaves dormant.
+      dormantRoutes = [
+        "bambuddy"
+        "omada"
+        "omnigent"
+      ];
+      composed =
+        (inputs.self.nixosConfigurations.tests-server.extendModules {
+          modules = [
+            inputs.self.modules.nixos.bambuddy
+            inputs.self.modules.nixos.omada
+            { myOmnigent.enable = true; }
+          ];
+        }).config;
+      composedFailures = lib.filter (
+        m: lib.hasPrefix "myCaddy.apps" m || lib.hasPrefix "myAuthentik.forwardAuthApps" m
+      ) (map (a: a.message) (lib.filter (a: !a.assertion) composed.assertions));
+      composedMissing = lib.subtractLists (lib.attrNames composed.myCaddy.apps) dormantRoutes;
+      compositionReport = lib.concatStringsSep "\n" (
+        map (m: "composition: ${m}") composedFailures
+        ++ lib.optional (
+          composedMissing != [ ]
+        ) "composition: dormant routes not rendered: ${toString composedMissing}"
+      );
+    in
+    {
+      checks = {
+        caddy-routes =
+          reportCheck "caddy-routes"
+            "caddy-routes: ${toString (lib.length (lib.attrNames cases))} route cases, ${toString (lib.length (lib.attrNames typeErrors))} type errors, ${toString (lib.length (lib.attrNames fwCases))} forward-auth cases passed"
+            report;
+      }
+      // lib.optionalAttrs (system == "x86_64-linux") {
+        caddy-routes-composition =
+          reportCheck "caddy-routes-composition"
+            "caddy-routes-composition: ${toString (lib.length (lib.attrNames composed.myCaddy.apps))} routes on tests-server with ${toString dormantRoutes} composed passed"
+            compositionReport;
+      };
+    };
+}

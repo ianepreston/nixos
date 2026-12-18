@@ -60,9 +60,7 @@ _: {
 
       myCaddy.apps.actualbudget = {
         host = actualHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
     };
 }

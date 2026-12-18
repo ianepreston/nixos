@@ -38,12 +38,33 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
   ```
   The contract publishes the default network Podman renders; it doesn't pin it
   (see [architecture.md](agents/architecture.md#cross-cutting-option-surfaces)).
-- **Reverse proxy:** add a `myCaddy.apps.<name>` entry inside the same module —
-  `host` defaults to `<name>.${hostSpec.serverDomain}` and `routeConfig` is the
-  body of the `handle` block (typically a `reverse_proxy localhost:<port>`
-  directive). The wildcard vhost in `modules/system/caddy.nix` folds these into
-  one matcher per app, so one wildcard cert (DNS-01 via Cloudflare) covers them
-  all.
+- **Reverse proxy:** add a `myCaddy.apps.<name>` entry inside the same module.
+  `host` defaults to `<name>.${hostSpec.serverDomain}`; the route body is
+  exactly one of:
+  - `upstream` for a reverse proxy, the common case:
+    ```nix
+    myCaddy.apps.example.upstream.port = port;  # localhost:<port>
+    myCaddy.apps.other.upstream = {
+      url = server.listenUrl;          # the app's own service, as a URL
+      flushInterval = "-1";            # streamed responses
+      headerUp = [ { name = "X-Forwarded-Port"; value = "443"; } ];
+    };
+    ```
+    `transport = { tls; insecureSkipVerify; versions; }` covers a TLS
+    upstream; inconsistent combinations fail evaluation.
+  - `static` (`root`, `spaFallback`, `encodings`) for files Caddy serves
+    itself;
+  - raw `routeConfig` only for routing the typed fields can't express: several
+    `handle` blocks or upstreams on one host, request-body limits (see
+    `modules/apps/sparkyfitness.nix`). A `routeConfig` that is only
+    `reverse_proxy <target>` fails evaluation.
+
+  An app that doesn't speak OIDC registers through
+  `myAuthentik.forwardAuthApps.<name>` instead, with `port` (and `upstreamHost`)
+  for the backend, the same typed fields under `proxy`, or `static`; see the
+  [Authentik runbook](runbooks/authentik-sso.md#forward-auth-via-caddy). The
+  wildcard vhost in `modules/system/caddy.nix` folds every route into one
+  matcher per app, so one wildcard cert (DNS-01 via Cloudflare) covers them all.
 - **Image versions:** pin the tag in the module and put a renovate annotation
   above it so updates are automated:
   ```nix

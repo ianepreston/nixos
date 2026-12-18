@@ -190,9 +190,7 @@ _: {
 
       myCaddy.apps.bookorbit = {
         host = bookorbitHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
 
       # Published so other apps link to the library through its route,

@@ -194,9 +194,7 @@ _: {
       # Public status host: same backend, no forward auth.
       myCaddy.apps.status = {
         host = statusHost;
-        routeConfig = ''
-          reverse_proxy localhost:${toString port}
-        '';
+        upstream.port = port;
       };
 
       myHomepage.tiles.Status = {
