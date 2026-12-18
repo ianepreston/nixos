@@ -62,7 +62,12 @@
 # poll left off.
 _: {
   flake.modules.nixos.vector =
-    { config, lib, ... }:
+    {
+      config,
+      hostSpec,
+      lib,
+      ...
+    }:
     let
       # The local VictoriaLogs every sink writes to. The empty fallback
       # leaves the diagnostic to the assertion below.
@@ -77,11 +82,10 @@ _: {
       # GUI takes the target as `IP[:port]`, so the receiver meets it
       # there rather than the other way round.
       syslogPort = 514;
-      # behemoth's "Default" (mgmt VLAN) interface address. pfSense is
-      # configured with this as its syslog Source Address, so every
-      # message provably arrives from exactly this IP — which is what
+      # The router's syslog Source Address (its site-inventory `ipv4`), so
+      # every message provably arrives from exactly this IP — which is what
       # makes the single-source firewall rule below sufficient.
-      pfsenseAddress = "192.168.10.1";
+      pfsenseAddress = hostSpec.siteInventory.router.ipv4;
 
       # Shared between the `-C` existence check and the `-A` add below, so
       # the guard cannot drift from the rule it is guarding.

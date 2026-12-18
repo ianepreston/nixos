@@ -93,7 +93,11 @@ over the module as well. Checklist:
       `monitoredSystemdUnits`, alert `metricRuleGroups` / `logRuleGroups`,
       and `redisScrapeTargets` for an app-owned Redis with a TCP port
       ([observability options](../../docs/agents/architecture.md#cross-cutting-option-surfaces)).
-      Never edit `victoriametrics.nix` or `log-alerts.nix` to register an app
+      Never edit `victoriametrics.nix` or `log-alerts.nix` to register an app.
+      Router, NAS, switch or AP facts (addresses, syslog host, SMB name, SNMP
+      selections) come from the
+      [site inventory](../../docs/agents/architecture.md#site-inventory)
+      (`hostSpec.siteInventory`), never a copied literal
 - [ ] sops ordering edge on any unit that reads a sops file but isn't in an
       aggregator list
 - [ ] Header comment explaining non-obvious departures from module defaults

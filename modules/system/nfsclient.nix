@@ -9,7 +9,7 @@
   flake.modules.nixos.nfsclient =
     { hostSpec, ... }:
     let
-      nasHost = "laconia.ipreston.net";
+      nasHost = hostSpec.siteInventory.nas.address;
 
       env = hostSpec.serverEnvironment;
       shares = hostSpec.environmentShares;

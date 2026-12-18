@@ -14,6 +14,8 @@ in
 {
   imports = [
     ./_host-spec.nix
+    ./_site-inventory.nix
+    ./_site-home.nix
     ./_minimal-configuration.nix
   ]
   ++ autoDiscovered;
