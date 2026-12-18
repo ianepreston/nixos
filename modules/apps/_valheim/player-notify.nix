@@ -130,19 +130,25 @@ in
         ];
       };
 
-      script = ''
-        rundir=${playerNotifyRuntimeDir}
-        roster=${playerRoster}
-        ready=${playerRosterReady}
-        cursorfile="$rundir/cursor"
-        webhook="$(cat ${config.sops.secrets."valheim/player_webhook".path})"
-        server=${config.virtualisation.oci-containers.containers.valheim.environment.SERVER_NAME}
+      # The values player-notify.sh reads besides the webhook. Its offline
+      # test (../../flake/checks-valheim-player-notify.nix) sets the same
+      # names.
+      environment = {
+        roster = playerRoster;
+        ready = playerRosterReady;
+        cursorfile = "${playerNotifyRuntimeDir}/cursor";
+        server = config.virtualisation.oci-containers.containers.valheim.environment.SERVER_NAME;
+        awk = "${pkgs.gawk}/bin/awk";
+        curl = "${pkgs.curl}/bin/curl";
+        jq = "${pkgs.jq}/bin/jq";
+        journalctl = "${pkgs.systemd}/bin/journalctl";
+        sed = "${pkgs.gnused}/bin/sed";
+      };
 
-        awk=${pkgs.gawk}/bin/awk
-        curl=${pkgs.curl}/bin/curl
-        jq=${pkgs.jq}/bin/jq
-        journalctl=${pkgs.systemd}/bin/journalctl
-        sed=${pkgs.gnused}/bin/sed
+      # The webhook is read from its secret file at start and kept a
+      # shell variable, so it is never exported to the script's children.
+      script = ''
+        webhook="$(cat ${config.sops.secrets."valheim/player_webhook".path})"
 
         ${builtins.readFile ./player-notify.sh}
       '';

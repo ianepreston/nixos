@@ -383,69 +383,17 @@ _: {
                   }"
                 ];
               };
-              script = ''
-                set -euo pipefail
-
-                work=$(mktemp -d)
-                trap 'rm -rf "$work"' EXIT
-
-                # Removal candidates: images built more than the retention
-                # window ago. `until` filters on the build timestamp baked
-                # into the image manifest, not on when this host pulled it,
-                # so it is a "how much upstream release history to keep"
-                # knob and nothing more. It is emphatically not a safety
-                # net — when #570 was written, 8 of the 15 images backing
-                # hpp-1's running apps had been built more than 14 days ago.
-                podman images --filter "until=${toString retentionHours}h" --format '{{.ID}}' \
-                  | sed 's/^sha256://' | cut -c1-12 | sort -u >"$work/candidates"
-
-                {
-                  # Every image the current generation declares. Refs are
-                  # resolved to IDs because one image can carry several tags
-                  # and a re-pull can move a tag off the image we still run
-                  # (digest-pinned apps show up as <none> in `podman
-                  # images`). A ref that was never pulled contributes
-                  # nothing, and says so on stderr.
-                  while read -r ref; do
-                    [ -n "$ref" ] || continue
-                    if ! podman image inspect --format '{{.Id}}' "$ref" 2>/dev/null; then
-                      # Not fatal — an app that has never started has never
-                      # pulled its image — but this is the one way the prune
-                      # could drop something it should have kept, so say so
-                      # rather than swallowing it.
-                      echo "podman-image-prune: declared image $ref is not in the local store" >&2
-                    fi
-                  done <${declaredImagesFile}
-
-                  # Backstop, not the primary guard: anything with a
-                  # container object attached right now. Covers images pulled
-                  # by hand outside the configuration; contributes nothing
-                  # for a stopped app, per the note above.
-                  podman ps -a --no-trunc --format '{{.ImageID}}'
-                } | sed 's/^sha256://' | cut -c1-12 | sort -u >"$work/keep"
-
-                comm -23 "$work/candidates" "$work/keep" >"$work/remove"
-
-                removed=0
-                skipped=0
-                while read -r id; do
-                  [ -n "$id" ] || continue
-                  if podman rmi "$id" >/dev/null 2>&1; then
-                    removed=$((removed + 1))
-                  else
-                    # Unforced on purpose: `podman rmi` refuses an image a
-                    # container picked up between the snapshot above and
-                    # now. Log and carry on rather than failing the unit —
-                    # the next run retries, and PodmanImageStoreLarge
-                    # (modules/system/victoriametrics.nix) is the backstop if
-                    # removals stop working outright.
-                    echo "podman-image-prune: could not remove $id, leaving it in place" >&2
-                    skipped=$((skipped + 1))
-                  fi
-                done <"$work/remove"
-
-                echo "podman-image-prune: removed $removed image(s), skipped $skipped"
-              '';
+              script =
+                builtins.replaceStrings
+                  [
+                    "@retentionHours@"
+                    "@declaredImagesFile@"
+                  ]
+                  [
+                    (toString retentionHours)
+                    (toString declaredImagesFile)
+                  ]
+                  (builtins.readFile ./_oci-containers/podman-image-prune.sh);
             };
 
             timers.podman-image-prune = {
@@ -489,48 +437,9 @@ _: {
                   }"
                 ];
               };
-              script = ''
-                set -eu
-                out=${textfileDir}/podman-images.prom
-                mkdir -p "$(dirname "$out")"
-
-                # `podman system df` reports sizes podman already tracks
-                # (~0.4s on a 125-image store); `du` over the overlay tree
-                # takes ~13s and is not worth putting on a timer. It is
-                # podman's own accounting, not a byte count of the
-                # directory — RawSize sums per-image sizes (a shared layer
-                # counted once per image) while the tree also holds
-                # container rw layers and metadata it does not report.
-                # Post-prune on hpp-1: RawSize 15 GB against 26 GB of
-                # /var/lib/containers/storage. Good for attribution and
-                # trend, not for exact space.
-                stats=$(podman system df --format json \
-                  | jq -r '.[] | select(.Type == "Images") | "\(.Total) \(.Active) \(.RawSize) \(.RawReclaimable)"')
-                if [ -z "$stats" ]; then
-                  echo "podman-image-metrics: podman system df reported no Images row" >&2
-                  exit 1
-                fi
-                # shellcheck disable=SC2086
-                set -- $stats
-
-                tmp=$(mktemp -p "$(dirname "$out")" .podman-images.prom.XXXXXX)
-                {
-                  echo "# HELP podman_images_total Images present in the local podman store."
-                  echo "# TYPE podman_images_total gauge"
-                  echo "podman_images_total $1"
-                  echo "# HELP podman_images_active Images currently attached to a container."
-                  echo "# TYPE podman_images_active gauge"
-                  echo "podman_images_active $2"
-                  echo "# HELP podman_image_store_bytes Summed size of images in the local podman store (shared layers counted per image)."
-                  echo "# TYPE podman_image_store_bytes gauge"
-                  echo "podman_image_store_bytes $3"
-                  echo "# HELP podman_image_store_reclaimable_bytes Portion of podman_image_store_bytes podman considers unused."
-                  echo "# TYPE podman_image_store_reclaimable_bytes gauge"
-                  echo "podman_image_store_reclaimable_bytes $4"
-                } > "$tmp"
-                chmod 0644 "$tmp"
-                mv "$tmp" "$out"
-              '';
+              script = builtins.replaceStrings [ "@textfileDir@" ] [ textfileDir ] (
+                builtins.readFile ./_oci-containers/podman-image-metrics.sh
+              );
             };
 
             timers.podman-image-metrics = {
