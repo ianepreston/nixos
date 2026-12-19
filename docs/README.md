@@ -39,6 +39,7 @@ restating it.
 | ------- | ------ |
 | [Backups and restore](runbooks/backup-restore.md) | backup layout, catastrophic rebuild, per-app restore recipes, cross-host recovery testing |
 | [PostgreSQL major-version upgrades](runbooks/postgresql-upgrade.md) | `pg_upgrade` procedure and rollback |
+| [PostgreSQL collation mismatches](runbooks/postgresql-collation.md) | reindex after a glibc bump: `task maintenance:pg-collation-fix` |
 | [Activating a host](runbooks/activation.md) | what `scripts/activate-nixos.sh` asserts, preflight probes, SSH multiplexing |
 | [Bootstrapping a new host](runbooks/bootstrap.md) | nixos-anywhere install, secrets setup, reinstall, VM testing |
 | [Recovering from a sops decryption failure](runbooks/sops-recovery.md) | re-running decryption and role-password units |

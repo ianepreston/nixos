@@ -116,6 +116,9 @@ restore mechanics behind the `task recovery:*` entry points in
 and `recovery:all` runs enabled entries sorted by their `order`. Don't add a
 Taskfile registry entry or an aggregate list. An app that is preserved and
 backed up but has no `myRecovery.apps` entry is restorable only by hand.
+`task maintenance:pg-collation-fix` reads the same manifest. A `kind =
+"postgres"` entry's `units` are the writers it stops before reindexing the
+entry's `database`, so list every unit that writes to it.
 
 Restore paths derive from the state owner. `stateRefs` has no default, so
 every entry names what it restores:
