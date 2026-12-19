@@ -141,12 +141,14 @@ in
               }"
             ];
           };
-          script = ''
-            set -eu
-            [ -d "$DIR" ] || exit 0
-            find "$DIR" -type d ! -perm -0555 -exec chmod a+rx {} + || true
-            find "$DIR" -type f ! -perm -0444 -exec chmod a+r {} + || true
-          '';
+          # _media-perms/readable-sweep.sh shares the identical find/chmod body
+          # between lidarr-music-perms and mylar3-comics-perms so their permission
+          # semantics have one source. Each caller owns DIR, PATH, User/Group,
+          # mount ordering and its timer; the mount requirements deliberately
+          # apply only to Lidarr. A unit-building helper needs policy parameters
+          # for only two callers with differing unit policy, adding indirection
+          # without enough shared wiring to justify it.
+          script = builtins.readFile ./_media-perms/readable-sweep.sh;
         };
 
         timers.lidarr-music-perms = {
