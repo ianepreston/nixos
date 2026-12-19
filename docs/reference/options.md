@@ -3326,10 +3326,11 @@ Encrypted sops file holding the key.
 ### `myLlmGateway.routes`
 
 The front door generated for each backend, keyed by backend
-host: its forward-auth app `name`, the OpenAI API base `url`,
-and the backend's evaluated `aliases` with their
-`contextTokens` and `modalities`. Each backend's aliases are its
-own; two hosts may serve one alias name with different models.
+host: its forward-auth app `name`, its public `host` name, the
+OpenAI API base `url`, and the backend's evaluated `aliases`
+with their `contextTokens` and `modalities`. Each backend's
+aliases are its own; two hosts may serve one alias name with
+different models.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** one entry per `backends` host
@@ -3360,6 +3361,14 @@ Input modalities the alias accepts.
 - **Default:** `[ ]`
 - **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
 
+### `myLlmGateway.routes.<name>.host`
+
+Public host name of the route, `<name>.<serverDomain>`, for a client that allowlists by domain.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
 ### `myLlmGateway.routes.<name>.name`
 
 The `myAuthentik.forwardAuthApps` entry and host label of the route.
@@ -3370,7 +3379,7 @@ The `myAuthentik.forwardAuthApps` entry and host label of the route.
 
 ### `myLlmGateway.routes.<name>.url`
 
-OpenAI API base URL, `https://<name>.<serverDomain>/v1`.
+OpenAI API base URL, `https://<host>/v1`.
 
 - **Type:** `string`
 - **Default:** none (required)

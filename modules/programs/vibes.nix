@@ -160,16 +160,14 @@ _: {
         basalt = "Basalt";
       };
 
-      # Clients reach every fleet host through amos1's Caddy, terra included
-      # (see the header): `llm` is amos1's own server, `llm-<host>` the
-      # route to another host, as modules/apps/llm-gateway.nix names them
-      # (`myLlmGateway.routes`).
-      gateway = {
-        host = "amos1";
-        domain = "amos.ipreston.net";
-      };
+      # Clients reach every fleet host through amos1's gateway, terra
+      # included (see the header): the routes and credential it publishes
+      # (modules/apps/llm-gateway.nix).
+      gateway = inputs.self.nixosConfigurations.amos1.config.myLlmGateway;
       routeUrl =
-        host: "https://${if host == gateway.host then "llm" else "llm-${host}"}.${gateway.domain}/v1";
+        host:
+        gateway.routes.${host}.url
+          or (throw "vibes: amos1's gateway publishes no route for inference host ${host}; add it to amos1's myLlmGateway.backends.");
 
       localProviders = lib.mapAttrs (host: entry: {
         name = "${
@@ -257,15 +255,14 @@ _: {
         }) provider.models;
       };
 
-      # llm.yaml because that is where `myLlamaCpp` and `myBasalt` read the
-      # same key from — one token covers both hosts' servers and caddy's
-      # upstream injection (see modules/apps/llm-gateway.nix). Decrypted
-      # with the host-derived age identity that modules/system/sops.nix
-      # writes to ~/.config/sops/age/host.txt, so the host must be a
-      # llm.yaml recipient.
+      # The gateway's credential, the one token both hosts' servers and
+      # caddy's upstream injection share (see modules/apps/llm-gateway.nix).
+      # Decrypted with the host-derived age identity that
+      # modules/system/sops.nix writes to ~/.config/sops/age/host.txt, so
+      # the host must be a recipient of the credential's sops file.
       localInference = {
-        sops.secrets."llama-cpp/api_key" = {
-          sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+        sops.secrets.${gateway.credential.key} = {
+          inherit (gateway.credential) sopsFile;
           path = llamaKeyPath;
         };
 

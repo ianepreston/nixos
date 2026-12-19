@@ -74,14 +74,12 @@
 # 1278, 2089, 2816, 2930). That is an SSRF guard — the URL is
 # user-supplied — so opting in is deliberate rather than a tuning knob.
 #
-# The value is derived from this host's own llama-server front doors
-# rather than spelled out, so hpp-1 (terra's route only) and amos1 (its
-# own, plus terra's) each allow exactly what they can reach and a third
-# route needs no edit here. The filter is
-# `upstreamBearerEnvVar == "LLAMA_API_KEY"`, which is precisely what
-# makes a forward-auth route a llama-server one — see
-# modules/apps/llm-gateway.nix. A host with no such route (tests-server)
-# gets an empty string, which is upstream's default: AI stays off.
+# The value is this host's own LLM front doors, `myLlmGateway.routes`
+# (modules/apps/llm-gateway.nix), rather than spelled out, so hpp-1
+# (terra's route only) and amos1 (its own, plus terra's) each allow exactly
+# what they can reach and a third route needs no edit here. A host without
+# the gateway (tests-server) gets an empty string, which is upstream's
+# default: AI stays off.
 #
 # Membership is an **exact string match** against whatever was typed into
 # the UI field, so both the slashed and unslashed spelling of each base
@@ -179,21 +177,12 @@ _: {
       unit = "tandoor-recipes.service";
       pg = config.myPostgresApp.tandoor;
 
-      # Every llama-server front door this host carries, in both
-      # spellings Tandoor might be handed. See the header.
-      llmBaseUrls =
-        lib.concatMap
-          (host: [
-            "https://${host}/v1"
-            "https://${host}/v1/"
-          ])
-          (
-            lib.mapAttrsToList (_: app: app.host) (
-              lib.filterAttrs (
-                _: app: app.upstreamBearerEnvVar == "LLAMA_API_KEY"
-              ) config.myAuthentik.forwardAuthApps
-            )
-          );
+      # Every LLM front door this host carries, in both spellings Tandoor
+      # might be handed. See the header.
+      llmBaseUrls = lib.concatMap (route: [
+        route.url
+        "${route.url}/"
+      ]) (lib.attrValues (config.myLlmGateway.routes or { }));
     in
     {
       myObservability.monitoredSystemdUnits = [ "tandoor-recipes" ];

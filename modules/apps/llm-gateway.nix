@@ -163,17 +163,25 @@ in
 
         routes = lib.mkOption {
           readOnly = true;
-          default = lib.mapAttrs (_: door: {
-            inherit (door) name aliases;
-            url = "https://${config.myAuthentik.forwardAuthApps.${door.name}.host}/v1";
-          }) frontDoors;
+          default = lib.mapAttrs (
+            _: door:
+            let
+              inherit (config.myAuthentik.forwardAuthApps.${door.name}) host;
+            in
+            {
+              inherit (door) name aliases;
+              inherit host;
+              url = "https://${host}/v1";
+            }
+          ) frontDoors;
           defaultText = lib.literalMD "one entry per `backends` host";
           description = ''
             The front door generated for each backend, keyed by backend
-            host: its forward-auth app `name`, the OpenAI API base `url`,
-            and the backend's evaluated `aliases` with their
-            `contextTokens` and `modalities`. Each backend's aliases are its
-            own; two hosts may serve one alias name with different models.
+            host: its forward-auth app `name`, its public `host` name, the
+            OpenAI API base `url`, and the backend's evaluated `aliases`
+            with their `contextTokens` and `modalities`. Each backend's
+            aliases are its own; two hosts may serve one alias name with
+            different models.
           '';
           type = lib.types.attrsOf (
             lib.types.submodule {
@@ -182,9 +190,13 @@ in
                   type = lib.types.str;
                   description = "The `myAuthentik.forwardAuthApps` entry and host label of the route.";
                 };
+                host = lib.mkOption {
+                  type = lib.types.str;
+                  description = "Public host name of the route, `<name>.<serverDomain>`, for a client that allowlists by domain.";
+                };
                 url = lib.mkOption {
                   type = lib.types.str;
-                  description = "OpenAI API base URL, `https://<name>.<serverDomain>/v1`.";
+                  description = "OpenAI API base URL, `https://<host>/v1`.";
                 };
                 aliases = lib.mkOption {
                   type = lib.types.attrsOf (

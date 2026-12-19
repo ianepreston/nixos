@@ -26,7 +26,7 @@
 # (`<dataDir>/hf_cache`) live in the preserved stateDir; backups exclude the
 # index but keep the cache — see the `myAppState` backup policy and
 # PAPERLESS_LLM_INDEX_TASK_CRON below.
-{ inputs, hostSpecs, ... }:
+{ inputs, ... }:
 {
   flake.modules.nixos.paperless-ngx =
     {
@@ -55,6 +55,15 @@
       ];
       pg = config.myPostgresApp.paperless-ngx;
 
+      # Both LLM backends are chosen here by host, never by URL: vision OCR
+      # uses amos1's always-on `vision` through amos1's gateway, and
+      # classification uses terra's `text` directly (see the AI block in
+      # `settings`). Both hosts' servers enforce the key amos1's gateway
+      # publishes as its credential (modules/apps/llm-gateway.nix).
+      amos1Gateway = inputs.self.nixosConfigurations.amos1.config.myLlmGateway;
+      llmCredential = amos1Gateway.credential;
+      terraBackend = inputs.self.lib.inferenceFleet.terra;
+
       # Post-consume hook (#986): when tesseract's text reads poorly
       # (handwriting, phone photos), append a vision-model transcription.
       # Logic and calibration are in _paperless-ngx/vision-ocr.py.
@@ -63,13 +72,11 @@
       # through the REST API, which would need an API token, a user and a
       # secret for a script that already runs as the paperless user.
       #
-      # Uses amos1's always-on `vision` alias from both servers, through
-      # amos1's HTTPS route so hpp-1 can use the same URL. A /v1/* request
-      # with an Authorization header bypasses forward-auth
-      # (modules/apps/authentik.nix), so PAPERLESS_AI_LLM_API_KEY must be the
-      # `llama-cpp/api_key` amos1's llama-server enforces. `myServiceEndpoints`
-      # is host-local, so the URL is built from amos1's hostSpec plus
-      # the `llm.` route name llm-gateway.nix gives a host's own backend.
+      # Uses amos1's always-on `vision` alias from both servers, through the
+      # route amos1's gateway publishes for its own backend, so hpp-1 calls
+      # the same URL. A /v1/* request with an Authorization header bypasses
+      # forward-auth (modules/apps/authentik.nix), so PAPERLESS_AI_LLM_API_KEY
+      # must be the gateway's credential, which amos1's llama-server enforces.
       #
       # The package is `config.services.paperless.package`, not
       # `paperlessPackage`: the upstream module's `apply` re-overrides
@@ -78,7 +85,7 @@
         name = "paperless-vision-ocr";
         runtimeInputs = [ pkgs.poppler-utils ];
         text = ''
-          export VISION_OCR_ENDPOINT=https://llm.${hostSpecs.amos1.serverDomain}/v1
+          export VISION_OCR_ENDPOINT=${amos1Gateway.routes.amos1.url}
           export VISION_OCR_MODEL=vision
           export VISION_OCR_WORDLIST=${pkgs.scowl}/share/dict/wcanadian.60
           exec ${config.services.paperless.package}/bin/paperless-ngx shell \
@@ -121,12 +128,11 @@
         # from extraEnvLines below), which already carries them.
         secrets."paperless-ngx/secret_key".sopsFile = hostSpec.sopsFile;
 
-        # The fleet-wide LLM bearer token (llm.yaml), which amos1's
-        # llama-server and terra's Basalt both enforce
-        # (modules/system/_llama-cpp, modules/system/_basalt). Also
-        # declared identically by modules/apps/llm-gateway.nix; the
-        # module system merges them.
-        secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+        # The LLM bearer token, declared from the credential reference the
+        # gateway publishes; a host whose own gateway declares it too gets
+        # one merged secret. No restartUnits: it is read only through
+        # templates."paperless-ngx.env", which carries them.
+        secrets.${llmCredential.key}.sopsFile = llmCredential.sopsFile;
 
         # `paperless-manage` runs `runuser --user=paperless` and then
         # sources environmentFile in bash, so the service user must be
@@ -145,7 +151,7 @@
         extraEnvLines = ''
           PAPERLESS_DBPASS=${config.sops.placeholder.${pg.secretName}}
           PAPERLESS_SECRET_KEY=${config.sops.placeholder."paperless-ngx/secret_key"}
-          PAPERLESS_AI_LLM_API_KEY=${config.sops.placeholder."llama-cpp/api_key"}
+          PAPERLESS_AI_LLM_API_KEY=${config.sops.placeholder.${llmCredential.key}}
           PAPERLESS_SOCIALACCOUNT_PROVIDERS='{"openid_connect":{"OAUTH_PKCE_ENABLED":true,"APPS":[{"provider_id":"authentik","name":"Authentik","client_id":"${
             config.sops.placeholder."paperless-ngx/oidc_client_id"
           }","secret":"${
@@ -220,23 +226,22 @@
           # terra's server directly over the LAN, not the llm-terra HTTPS
           # route: `PinnedHostHTTPTransport` resolves the endpoint once and
           # pins the address, so this must be a name that resolves to
-          # terra's LAN IP from a server (a tailnet name would not). terra's
-          # firewall allows both servers. Both servers use terra rather than
-          # amos1's own `text` alias because terra's RTX 5080 runs the
-          # better model. Paperless's SSRF guard
+          # terra's LAN IP from a server (a tailnet name would not): its
+          # published `lanAddress`. terra's firewall allows both servers.
+          # Both servers use terra rather than amos1's own `text` alias
+          # because terra's RTX 5080 runs the better model. Paperless's SSRF guard
           # (PAPERLESS_AI_LLM_ALLOW_INTERNAL_ENDPOINTS) allows private
           # addresses by default.
-          PAPERLESS_AI_LLM_ENDPOINT = "http://terra.ipreston.net:8080/v1";
+          PAPERLESS_AI_LLM_ENDPOINT = "http://${terraBackend.lanAddress}:${toString terraBackend.operator.port}/v1";
 
           # The role alias, not the model name (`myBasalt.models` on terra),
           # so swapping models stays a change to modules/hosts/terra.nix.
           PAPERLESS_AI_LLM_MODEL = "text";
 
-          # Default is 8192; terra's `text` serves 131072. Safe to match
-          # the served context exactly: llama-index's PromptHelper
-          # reserves 512 tokens for the reply before it truncates
-          # document content to fit.
-          PAPERLESS_AI_LLM_CONTEXT_SIZE = 131072;
+          # Default is 8192; this is the context terra's `text` serves. Safe
+          # to match it exactly: llama-index's PromptHelper reserves 512
+          # tokens for the reply before it truncates document content to fit.
+          PAPERLESS_AI_LLM_CONTEXT_SIZE = terraBackend.evalTargets.targets.text.contextTokens;
 
           # Embeddings, and with them the RAG index (#557). There is no
           # separate index switch: `AIConfig.llm_index_enabled` is just

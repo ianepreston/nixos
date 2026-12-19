@@ -97,8 +97,7 @@
 # terra runs Basalt instead (`engine = "basalt"`), whose counters
 # live in its router process and persist across unloads in its totals
 # file, so for it the numbers are cumulative and complete.
-{ inputs, ... }:
-{
+_: {
   flake.modules.nixos.llm-metrics =
     {
       config,
@@ -108,6 +107,9 @@
     }:
     let
       cfg = config.myLlmMetrics;
+      # The key every gateway route accepts, which the routers enforce on
+      # the metrics paths too. llm-gateway.nix imports this module.
+      credential = config.myLlmGateway.credential;
 
       # Shared node_exporter textfile-collector drop dir; see
       # modules/system/observability-options.nix.
@@ -196,15 +198,11 @@
           }
         ];
 
-        # Same key the routers enforce, from llm.yaml — see
-        # modules/system/llama-cpp.nix for why one key covers the
-        # fleet. Read directly by the oneshot (which runs as root)
-        # rather than through a template: there is no env file to
-        # render and no unit to restart on rotation, since the next
-        # timer firing picks up the new value on its own.
-        sops.secrets."llama-cpp/api_key" = {
-          sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
-        };
+        # Read directly by the oneshot (which runs as root) rather than
+        # through a template: there is no env file to render and no unit
+        # to restart on rotation, since the next timer firing picks up the
+        # new value on its own.
+        sops.secrets.${credential.key}.sopsFile = credential.sopsFile;
 
         # The collector's per-model memory (see the header). Not
         # preserved; see myAppStateAudit in modules/system/app-state.nix.
@@ -225,7 +223,7 @@
             Environment = [
               "TEXTFILE_OUT=${textfileDir}/llama.prom"
               "ENDPOINTS_FILE=${endpointsFile}"
-              "API_KEY_FILE=${config.sops.secrets."llama-cpp/api_key".path}"
+              "API_KEY_FILE=${config.sops.secrets.${credential.key}.path}"
             ];
           };
         };
