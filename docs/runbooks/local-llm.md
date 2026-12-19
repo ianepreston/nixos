@@ -429,8 +429,9 @@ Rather than replicate that stack onto a desktop, the servers proxy to it.
 Every LLM front door comes from the gateway, `modules/apps/llm-gateway.nix`: a
 server lists the inference hosts it fronts in `myLlmGateway.backends`, and for
 each the gateway generates the `myAuthentik.forwardAuthApps` route, its bearer
-handling, the `myLlmMetrics.endpoints` entry and the homepage tile from the
-host's `flake.lib.inferenceFleet` entry. Never hand-write a `forwardAuthApps`
+handling and the homepage tile from the host's `flake.lib.inferenceFleet`
+entry, plus a `myLlmMetrics.endpoints` entry for each backend the server polls
+([Metrics polling](#metrics-polling)). Never hand-write a `forwardAuthApps`
 entry for an inference backend; add the host to `backends`.
 
 | | backend on this server | another host |
@@ -479,6 +480,37 @@ What follows from proxying to another host:
   ([terra: Basalt](#terra-basalt)). Basalt keys `/v1/models` as llama-server
   does, and its `/` is a stats page rather than a chat UI, so the bypass
   below applies to it unchanged.
+
+### Metrics polling
+
+Exactly one server polls each backend's metrics (`llama-metrics`,
+`modules/apps/llm-metrics.nix`). Its back-off treats any read of an awake
+llama.cpp child as traffic and re-reads a backed-off child once it has stayed
+`loaded` for `sleepIdleSeconds` + 90 s, so a second collector's reads would
+keep the child awake for the first. Ownership is declared per server in
+`myLlmGateway.pollMetrics`, a subset of its `backends`:
+
+| Server | Fronts (`backends`) | Polls (`pollMetrics`) |
+| --- | --- | --- |
+| amos1 (prod) | `amos1`, `terra` | `amos1`, `terra` |
+| hpp-1 (dev) | `terra` | nothing |
+
+- **The default is the server's own backend only.** Fronting another host's
+  backend adds no poller; list the host in `pollMetrics` on the one server
+  that should own it. An assertion in the gateway fails evaluation when two
+  configurations in `nixosConfigurations` poll the same backend.
+- **hpp-1 runs no LLM poller.** It has no `llama-metrics` collector and no
+  `LlamaMetricsStale` rule, so nothing on hpp-1 measures a backend. Its Grafana
+  LLM dashboard shows earlier samples within retention, and the frozen values
+  of a leftover `llama.prom` until that file is cleared (next bullet); neither
+  reflects current usage. Read terra's and amos1's on amos1's dashboard. To
+  validate a collector change on hpp-1, move the backend's entry from amos1's
+  `pollMetrics` to hpp-1's in the same change rather than adding it, which the
+  assertion enforces.
+- **Turning polling off leaves the last `llama.prom`.** node_exporter keeps
+  publishing its frozen values until the file goes. It lives in
+  `/var/lib/node-exporter-textfile-collector` on the rolled-back root, so the
+  next boot removes it; delete it by hand to drop the series sooner.
 
 ## Why the `/v1/*` bypass is conditional
 

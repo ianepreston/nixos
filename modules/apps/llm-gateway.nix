@@ -4,9 +4,10 @@
 # each must publish `myInference.published` (so it appears in
 # `flake.lib.inferenceFleet`). For each backend this module generates one
 # `myAuthentik.forwardAuthApps` route (with its authentik application and
-# homepage tile), the bearer handling below and a `myLlmMetrics.endpoints`
-# entry, and publishes the result as `myLlmGateway.routes` plus the
-# consumer credential `myLlmGateway.credential`. Route only: the daemons
+# homepage tile) and the bearer handling below, and publishes the result as
+# `myLlmGateway.routes` plus the consumer credential
+# `myLlmGateway.credential`. For each backend in `myLlmGateway.pollMetrics`
+# it also generates a `myLlmMetrics.endpoints` entry. Route only: the daemons
 # come from the engine adapters (modules/system/_llama-cpp,
 # modules/system/_basalt), which also own their state. Nothing here is in
 # restic, hence no `recovery:` dispatcher.
@@ -21,6 +22,18 @@
 # alias names with different models and context (terra's `text` holds
 # 131072 tokens, amos1's 32768), so a merged `text` would silently change
 # what a client gets.
+#
+# ## One metrics poller per backend
+#
+# Fronting a backend and polling its metrics are separate decisions, and
+# exactly one configuration in the fleet polls each backend. The collector's
+# back-off (modules/apps/llm-metrics.nix) treats any read of an awake
+# llama.cpp child as traffic, and two collectors share no state, so each
+# one's reads would keep the child awake for the other. Hence
+# `pollMetrics` defaults to this host's own backend only: no other host can
+# front that one as `local`, and adding a front door to another host's
+# backend adds no poller unless the host is listed explicitly. An assertion
+# checks the whole of `nixosConfigurations` for a backend listed twice.
 #
 # ## Fronting another host
 #
@@ -111,6 +124,18 @@ in
       fleet = inputs.self.lib.inferenceFleet;
       isLocal = host: host == hostSpec.hostName;
 
+      # Every other configuration polling one of this host's polled
+      # backends. Reading another configuration's `pollMetrics` is no
+      # cycle: it depends only on that host's `backends` and hostSpec.
+      pollConflicts = lib.concatLists (
+        lib.mapAttrsToList (
+          other: configuration:
+          map (backend: "${backend} is also polled by ${other}") (
+            lib.intersectLists cfg.pollMetrics (configuration.config.myLlmGateway.pollMetrics or [ ])
+          )
+        ) (removeAttrs inputs.self.nixosConfigurations [ hostSpec.hostName ])
+      );
+
       backendProblems = lib.concatMap (
         host:
         if !(fleet ? ${host}) then
@@ -158,6 +183,24 @@ in
             Inference hosts this server fronts, by `flake.lib.inferenceFleet`
             name. Each gets one route: `llm` when it is this host, otherwise
             `llm-<host>` proxied to its `lanAddress`.
+          '';
+        };
+
+        pollMetrics = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = lib.filter isLocal cfg.backends;
+          defaultText = lib.literalMD "this host's own backend, when `backends` lists it";
+          example = [
+            "server"
+            "workstation"
+          ];
+          description = ''
+            The `backends` hosts whose metrics this server polls, each
+            becoming one `myLlmMetrics.endpoints` entry. Exactly one
+            configuration in the fleet may poll a backend: the collector's
+            back-off assumes it is the only reader. A front door to
+            another host's backend therefore polls nothing unless that
+            host is listed here.
           '';
         };
 
@@ -265,6 +308,14 @@ in
             assertion = lib.allUnique cfg.backends;
             message = "myLlmGateway.backends lists a host twice: ${lib.concatStringsSep ", " cfg.backends}.";
           }
+          {
+            assertion = lib.subtractLists cfg.backends cfg.pollMetrics == [ ];
+            message = "myLlmGateway.pollMetrics lists ${lib.concatStringsSep ", " (lib.subtractLists cfg.backends cfg.pollMetrics)}, which myLlmGateway.backends does not front.";
+          }
+          {
+            assertion = pollConflicts == [ ];
+            message = "myLlmGateway.pollMetrics: ${lib.concatStringsSep "; " pollConflicts}. Exactly one configuration may poll a backend.";
+          }
         ];
 
         myLlmMetrics.endpoints = lib.mapAttrs' (
@@ -274,7 +325,7 @@ in
             host = if door.address == null then "127.0.0.1" else door.address;
             inherit (door) port engine;
           }
-        ) frontDoors;
+        ) (lib.getAttrs (lib.intersectLists cfg.pollMetrics cfg.backends) frontDoors);
 
         myAuthentik.forwardAuthApps = lib.mapAttrs' (
           _: door:

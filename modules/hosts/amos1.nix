@@ -105,6 +105,12 @@
             "amos1"
             "terra"
           ];
+          # The fleet's one poller for both, beside prod's LLM dashboard and
+          # alerts; hpp-1 fronts terra without polling it.
+          myLlmGateway.pollMetrics = [
+            "amos1"
+            "terra"
+          ];
 
           # Always-on RTX 3070 inference; the fleet's only model while terra is off.
           # One model serves text and vision, so switching aliases never evicts/reloads it.

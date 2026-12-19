@@ -2,9 +2,10 @@
 #
 # Answers "which model aliases actually earn their keep": per-model
 # load state, prompt/generation tokens, throughput and observed context
-# high-water, for every inference backend this host can reach.
+# high-water, for every inference backend this host polls.
 # modules/apps/llm-gateway.nix imports it and contributes one endpoint per
-# backend it fronts.
+# backend in `myLlmGateway.pollMetrics`; a gateway that polls nothing
+# runs no collector and has no LlamaMetricsStale rule.
 #
 # ## Why this is a textfile collector and not a scrape target
 #
@@ -49,12 +50,13 @@
 # the router reports it asleep, replaced (a new child port in
 # `status.args`), or gone. A model therefore sleeps at most about two
 # timer ticks later than `sleepIdleSeconds` after its last request. One
-# exception: a backed-off child still `loaded` more than twice its own
+# exception: a backed-off child still `loaded` more than its own
 # `--sleep-idle-seconds` + 90 s after the pause can only be awake
 # because clients keep using it, so it is read again then — otherwise a
-# steadily busy model's counters would freeze until it finally slept.
-# (Twice, so that terra's two collectors can't keep each other's
-# re-reads going; see WAKE_MARGIN in the collector.) The
+# steadily busy model's counters would freeze until it finally slept
+# (WAKE_MARGIN in the collector). That inference holds only while this
+# collector is the child's sole reader, which is why each backend has
+# exactly one poller fleet-wide (`myLlmGateway.pollMetrics`). The
 # per-model memory this needs lives in the unit's StateDirectory; it is
 # disposable (losing it costs one or two extra reads), so it is neither
 # preserved nor backed up.
@@ -169,7 +171,7 @@ _: {
           llama-server routers this host should publish metrics for,
           keyed by the name that lands in the `llama_server` label.
           Contributed by modules/apps/llm-gateway.nix, one per
-          `myLlmGateway.backends` host.
+          `myLlmGateway.pollMetrics` host.
 
           Reachability is the only requirement: nothing here has to
           run locally, and an endpoint that is down publishes
