@@ -29,6 +29,7 @@ _: {
       config,
       hostSpec,
       lib,
+      observabilityComposition,
       pkgs,
       ...
     }:
@@ -53,7 +54,6 @@ _: {
       requiredEndpoints = [
         "alertmanager"
         "caddy-metrics"
-        "gatus"
         "vector-metrics"
       ];
       endpoints = lib.genAttrs requiredEndpoints (
@@ -97,10 +97,6 @@ _: {
       # it, and building it off a temperature band
       # instead needs a baseline this host has no history for yet.
       cpuFanRpm = ''max by (instance) (node_hwmon_fan_rpm{chip=~"platform_it87.*",sensor="fan1"})'';
-
-      metricRuleGroups = lib.concatMap (contribution: contribution.groups) (
-        lib.attrValues config.myObservability.metricRuleGroups
-      );
 
       # Prometheus rule YAML, which vmalert accepts verbatim. Watchdog
       # stays in its own group so the route in alertmanager.nix
@@ -448,16 +444,6 @@ _: {
                 annotations = {
                   summary = "Unit {{ $labels.name }} restart-looping on {{ $labels.instance }}";
                   description = "Unit {{ $labels.name }} on {{ $labels.instance }} has been restarted {{ $value }} times by systemd in the last 15m.";
-                };
-              }
-              {
-                alert = "GatusEndpointDown";
-                expr = "gatus_results_endpoint_success == 0";
-                for = "3m";
-                labels.severity = "warning";
-                annotations = {
-                  summary = "Gatus probe failing: {{ $labels.name }} ({{ $labels.group }})";
-                  description = "Endpoint {{ $labels.name }} in group {{ $labels.group }} has been failing its gatus probe for 3m.";
                 };
               }
               {
@@ -875,115 +861,10 @@ _: {
             ];
           }
           {
-            # The metrics half of the security rule set. The other
-            # half is log-derived (authentik / sudo / pfSense) and
-            # lives in ./log-alerts.nix, on its own vmalert
-            # instance pointed at VictoriaLogs — vmalert's
-            # `-datasource.url` is process-wide, so the two cannot
-            # share an evaluator. Both emit into the same
-            # alertmanager and the same Discord receiver.
+            # Stable group slot for contributed security rules. Empty slots
+            # are omitted, so disabling their contributors leaves no group.
             name = "security";
-            rules = [
-              {
-                # Certificate expiry (audit checklist §5). gatus is
-                # the only cert-expiry source on the host: it probes
-                # our certificate over TLS and exports the remaining
-                # lifetime it saw on the wire, which measures what
-                # clients actually get rather than what is on disk.
-                #
-                # Scoped to `group="certs"` — certificates we renew —
-                # the same selector CertificateMetricAbsent guards
-                # below, so the absent check covers exactly the series
-                # this rule depends on. A third party's certificate
-                # is not ours to act on: one under 21d re-posts to
-                # Discord every 4h with nothing to do but wait (#770). With
-                # public CA lifetimes heading for 47d, a threshold on
-                # someone else's renewal habits would fire every
-                # cycle. An actually-invalid third-party cert still
-                # fails that dependency's own probe in the TLS
-                # handshake, which GatusEndpointDown reports.
-                #
-                # Scoped to `type="TLS"` — the label gatus puts on a
-                # `tls://` endpoint — and that is load-bearing, not
-                # cosmetic. Gatus publishes this same gauge for every
-                # HTTPS response as well, and on an HTTP probe the
-                # value comes from whenever the pooled keep-alive
-                # connection was established, so it can track a
-                # certificate that was retired weeks ago (#758).
-                # Those series are dropped at scrape time (see the
-                # gatus job below); the selector is what keeps this
-                # rule correct on its own reading if that ever
-                # changes.
-                #
-                # Alerted per endpoint: with one `tls://` endpoint per
-                # certificate there is one series per cert, and `name`
-                # names the certificate.
-                #
-                # 21d threshold, sitting in a deliberate gap: Caddy
-                # renews a 90d Let's Encrypt cert at ~30d
-                # remaining, and the `certs` endpoint's own
-                # `[CERTIFICATE_EXPIRATION] > 336h` condition (see
-                # ../apps/gatus.nix) trips at 14d. So 21d means
-                # renewal has been failing for about nine days and
-                # there is still a week of lead time — which is the
-                # warning the checklist asks for, rather than a
-                # notification that it is already too late.
-                alert = "CertificateExpiringSoon";
-                expr = ''gatus_results_certificate_expiration_seconds{group="certs",type="TLS"} < 21 * 24 * 3600'';
-                for = "1h";
-                labels.severity = "warning";
-                annotations = {
-                  summary = "TLS certificate for {{ $labels.name }} expiring in {{ $value | humanizeDuration }}";
-                  description = "The certificate gatus sees on {{ $labels.name }} expires in {{ $value | humanizeDuration }}, below the 21d warning threshold. This is our own wildcard: Caddy should have auto-renewed at ~30d remaining, so check `journalctl -u caddy | grep -i certificate` for ACME failures, and note it additionally fails its own gatus probe at 14d.";
-                };
-              }
-              {
-                # The companion to CertificateExpiringSoon above, which
-                # depends on a *single* series per certificate, so losing
-                # that series must be loud.
-                #
-                # Three ways the signal can vanish silently, none of
-                # which fails anything at build or scrape time:
-                #   * the endpoint's URL loses its `tls://` prefix, so
-                #     the series comes back as `type="HTTP"` and the
-                #     scrape-time drop (see the gatus job below) eats
-                #     it;
-                #   * the `certs` group or the endpoint is renamed away;
-                #   * a gatus version bump changes the `type` label's
-                #     value.
-                # In every case `< 21 * 24 * 3600` evaluates over an
-                # empty vector and never fires — the failure direction
-                # is silence, which is the one an expiry warning cannot
-                # afford. Same shape as PfsenseLogsAbsent above: a
-                # signal whose absence means the monitoring broke, not
-                # that the thing is healthy.
-                #
-                # The matcher is `{group="certs",type="TLS"}` — exactly
-                # the threshold rule's own selector — rather than
-                # `group` alone, so that all three cases
-                # trip it. On `group` alone the third would not: the
-                # series would still exist under the new `type` value,
-                # `absent()` would stay quiet, and the threshold rule
-                # would go blind anyway. The guard has to require the
-                # exact series the rule it guards depends on.
-                #
-                # `and on() sum(up{job="gatus"}) == 1` so a gatus that
-                # is simply down reports as InstanceDown /
-                # SystemdUnitFailed rather than also as this. 15m rides
-                # out the restart a deploy causes without firing;
-                # scraping is 60s and the probe interval is 60s, so a
-                # healthy host re-publishes the series within two
-                # minutes of coming back.
-                alert = "CertificateMetricAbsent";
-                expr = ''absent(gatus_results_certificate_expiration_seconds{group="certs",type="TLS"}) and on() sum(up{job="gatus"}) == 1'';
-                for = "15m";
-                labels.severity = "warning";
-                annotations = {
-                  summary = "gatus publishes no certificate-expiry metric for our own certs";
-                  description = "gatus is up but no `gatus_results_certificate_expiration_seconds{group=\"certs\",type=\"TLS\"}` series has existed for 15m, so CertificateExpiringSoon is evaluating an empty vector and cannot warn about our own wildcard expiring. This is a monitoring failure, not a certificate problem. Check that the `certs` endpoint in ../apps/gatus.nix still has a `tls://` URL — an `https://` one is published as `type=\"HTTP\"` and dropped at scrape time — and that gatus still labels TLS endpoints `type=\"TLS\"`. `curl -s localhost:8084/metrics | grep certificate_expiration` on the host shows what gatus is actually publishing.";
-                };
-              }
-            ];
+            rules = [ ];
           }
         ];
       };
@@ -1186,272 +1067,243 @@ _: {
             # in ./grafana.nix so Grafana picks a compatible
             # $__rate_interval floor.
             global.scrape_interval = "30s";
-            scrape_configs = [
-              {
-                job_name = "victoriametrics";
-                static_configs = [ { targets = [ "127.0.0.1:${toString vmPort}" ]; } ];
-              }
-              {
-                job_name = "vmalert";
-                static_configs = [ { targets = [ "127.0.0.1:${toString vmalertPort}" ]; } ];
-              }
-              {
-                job_name = "node";
-                static_configs = [
-                  { targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.node.port}" ]; }
-                ];
-              }
-              {
-                job_name = "postgres";
-                static_configs = [
-                  { targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.postgres.port}" ]; }
-                ];
-              }
-              {
-                job_name = "mysqld";
-                static_configs = [
-                  { targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.mysqld.port}" ]; }
-                ];
-              }
-              # Multi-target scrape: one redis_exporter, many redis
-              # instances, one per `myObservability.redisScrapeTargets`
-              # entry the Redis-owning app contributes. Unix-socket-only
-              # instances aren't reachable from the exporter's user, so an
-              # app that wants metrics opens a loopback port (see
-              # modules/apps/paperless-ngx.nix for the pattern).
-              #
-              # `redis_instance` carries the contributed stable label; the
-              # `instance` label ends up as the redis URL so per-target
-              # alerts (RedisDown) differentiate cleanly.
-              {
-                job_name = "redis";
-                metrics_path = "/scrape";
-                static_configs = lib.mapAttrsToList (_: target: {
-                  targets = [ target.url ];
-                  labels.redis_instance = target.instanceLabel;
-                }) redisScrapeTargets;
-                relabel_configs = [
-                  {
-                    source_labels = [ "__address__" ];
-                    target_label = "__param_target";
-                  }
-                  {
-                    source_labels = [ "__param_target" ];
-                    target_label = "instance";
-                  }
-                  {
-                    target_label = "__address__";
-                    replacement = "127.0.0.1:${toString config.services.prometheus.exporters.redis.port}";
-                  }
-                ];
-              }
-              {
-                job_name = "caddy";
-                static_configs = [ { targets = [ endpoints.caddy-metrics.authority ]; } ];
-              }
-              {
-                job_name = "cadvisor";
-                static_configs = [ { targets = [ "127.0.0.1:${toString cadvisorPort}" ]; } ];
-              }
-              {
-                job_name = "gatus";
-                static_configs = [ { targets = [ endpoints.gatus.authority ]; } ];
-                # Drop the cert-expiry gauge gatus publishes off its
-                # HTTP probes. Gatus sets it for any HTTPS response,
-                # independently of the endpoint's conditions, and on a
-                # reused keep-alive connection it reports the
-                # certificate from the original handshake — a value
-                # that can be weeks out of date and counts down 1s/s
-                # regardless (#758). The `certs` group's `tls://`
-                # endpoints are the honest source; these series exist
-                # only to be misread, so they do not reach storage.
-                # Nothing else from the job is touched — in
-                # particular `gatus_results_endpoint_success`, which
-                # GatusEndpointDown reads, is unaffected.
+            scrape_configs = observabilityComposition.scrapeJobs (
+              [
+                {
+                  job_name = "victoriametrics";
+                  static_configs = [ { targets = [ "127.0.0.1:${toString vmPort}" ]; } ];
+                }
+                {
+                  job_name = "vmalert";
+                  static_configs = [ { targets = [ "127.0.0.1:${toString vmalertPort}" ]; } ];
+                }
+                {
+                  job_name = "node";
+                  static_configs = [
+                    { targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.node.port}" ]; }
+                  ];
+                }
+                {
+                  job_name = "postgres";
+                  static_configs = [
+                    { targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.postgres.port}" ]; }
+                  ];
+                }
+                {
+                  job_name = "mysqld";
+                  static_configs = [
+                    { targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.mysqld.port}" ]; }
+                  ];
+                }
+                # Multi-target scrape: one redis_exporter, many redis
+                # instances, one per `myObservability.redisScrapeTargets`
+                # entry the Redis-owning app contributes. Unix-socket-only
+                # instances aren't reachable from the exporter's user, so an
+                # app that wants metrics opens a loopback port (see
+                # modules/apps/paperless-ngx.nix for the pattern).
                 #
-                # Deny-list the one lying producer by name rather than
-                # keeping type="TLS": a `keep` here would apply to
-                # every metric in the job, and only the HTTP and
-                # STARTTLS/TLS code paths set a certificate at all.
-                metric_relabel_configs = [
-                  {
-                    source_labels = [
-                      "__name__"
-                      "type"
-                    ];
-                    regex = "gatus_results_certificate_expiration_seconds;HTTP";
-                    action = "drop";
-                  }
-                ];
-              }
-              {
-                # Vector's internal telemetry. Scraped mainly so the
-                # pfSense syslog feed can be alerted on when it goes
-                # silent — see PfsenseLogsAbsent below.
-                job_name = "vector";
-                static_configs = [ { targets = [ endpoints.vector-metrics.authority ]; } ];
-              }
-            ]
-            # ========== External device SNMP ==========
-            # Multi-target scrape: one snmp_exporter, many devices.
-            # One job per device role of the site inventory
-            # (`hostSpec.siteInventory.snmpTargets`, declared in
-            # hostSpecs/_site-home.nix): the role's SNMP-enabled devices
-            # are the job's `static_configs` targets, then
-            # relabel_configs rewrite __address__ to the local exporter
-            # and stash the original into __param_target. The `modules`
-            # query string (repeatable) selects which generator profiles
-            # to walk; `auth` picks the auth name from snmp.yml (see
-            # modules/system/snmp-exporter.nix). A role with no
-            # SNMP-enabled device renders no job. Job names and per-job
-            # scrape settings live here; device facts live in the
-            # inventory.
-            #
-            # Prod-only (#728). Every job below walks a device outside
-            # this fleet, so running them on both servers polls the
-            # same agent twice for no redundancy — the dev host's
-            # alerts are not the notification path. On the Omada
-            # switches it is harmful: their SNMP agent serializes
-            # concurrent walks, so two pollers double every walk and
-            # leave too little headroom under the 25s `scrape_timeout`
-            # for one more SNMP client on the network, which then
-            # drops `up` to 0 and pages InstanceDown. Gating here keeps
-            # `services.prometheus.exporters.snmp` enabled on both
-            # hosts, so hpp-1 stays usable for ad-hoc walks while
-            # walking nothing on a schedule.
-            ++ lib.optionals (hostSpec.serverEnvironment == "prod") (
-              let
-                inherit (hostSpec.siteInventory) snmpTargets;
-                snmpJob =
-                  role: job:
-                  let
-                    t = snmpTargets.${role};
-                  in
-                  lib.optional (t != null) (
+                # `redis_instance` carries the contributed stable label; the
+                # `instance` label ends up as the redis URL so per-target
+                # alerts (RedisDown) differentiate cleanly.
+                {
+                  job_name = "redis";
+                  metrics_path = "/scrape";
+                  static_configs = lib.mapAttrsToList (_: target: {
+                    targets = [ target.url ];
+                    labels.redis_instance = target.instanceLabel;
+                  }) redisScrapeTargets;
+                  relabel_configs = [
                     {
-                      metrics_path = "/snmp";
-                      params = {
-                        module = t.modules;
-                        auth = [ t.authProfile ];
-                      };
-                      static_configs = [ { inherit (t) targets; } ];
-                      relabel_configs = [
-                        {
-                          source_labels = [ "__address__" ];
-                          target_label = "__param_target";
-                        }
-                        {
-                          source_labels = [ "__param_target" ];
-                          target_label = "instance";
-                        }
-                        {
-                          target_label = "__address__";
-                          replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
-                        }
-                      ];
+                      source_labels = [ "__address__" ];
+                      target_label = "__param_target";
                     }
-                    // job
-                  );
-              in
-              snmpJob "router" { job_name = "snmp_pfsense"; }
-              ++ snmpJob "nas" { job_name = "snmp_synology"; }
-              # Switches: if_mib + system gets per-port counters,
-              # errors, link state and uptime. PoE draw is behind a
-              # TP-Link private MIB that upstream's generated snmp.yml
-              # does not carry, so it is not available over SNMP — it
-              # reaches us from the controller's Open API instead, as
-              # omada_device_poe_watts / _budget_watts (#586, see
-              # modules/apps/omada-metrics.nix).
+                    {
+                      source_labels = [ "__param_target" ];
+                      target_label = "instance";
+                    }
+                    {
+                      target_label = "__address__";
+                      replacement = "127.0.0.1:${toString config.services.prometheus.exporters.redis.port}";
+                    }
+                  ];
+                }
+                {
+                  job_name = "caddy";
+                  static_configs = [ { targets = [ endpoints.caddy-metrics.authority ]; } ];
+                }
+                {
+                  job_name = "cadvisor";
+                  static_configs = [ { targets = [ "127.0.0.1:${toString cadvisorPort}" ]; } ];
+                }
+                {
+                  # Vector's internal telemetry. Scraped mainly so the
+                  # pfSense syslog feed can be alerted on when it goes
+                  # silent — see PfsenseLogsAbsent below.
+                  job_name = "vector";
+                  static_configs = [ { targets = [ endpoints.vector-metrics.authority ]; } ];
+                }
+              ]
+              # ========== External device SNMP ==========
+              # Multi-target scrape: one snmp_exporter, many devices.
+              # One job per device role of the site inventory
+              # (`hostSpec.siteInventory.snmpTargets`, declared in
+              # hostSpecs/_site-home.nix): the role's SNMP-enabled devices
+              # are the job's `static_configs` targets, then
+              # relabel_configs rewrite __address__ to the local exporter
+              # and stash the original into __param_target. The `modules`
+              # query string (repeatable) selects which generator profiles
+              # to walk; `auth` picks the auth name from snmp.yml (see
+              # modules/system/snmp-exporter.nix). A role with no
+              # SNMP-enabled device renders no job. Job names and per-job
+              # scrape settings live here; device facts live in the
+              # inventory.
               #
-              # The if_mib walk is ~1,200 PDUs over v3 AuthPriv and
-              # runs past the 10s default scrape_timeout, which cancels
-              # every scrape (#629). 25s leaves headroom inside the 30s
-              # interval; solo walks of the two switches measure 6.6s
-              # and 9.0s. Size any future timeout change against a solo
-              # walk you measured, not a two-poller
-              # scrape_duration_seconds.
-              ++ snmpJob "switch" {
-                job_name = "snmp_omada_switches";
-                scrape_timeout = "25s";
-              }
-              # APs: the shipped `eap` module is TP-Link's private
-              # enterprise tree (11863) and carries exactly one gauge,
-              # `clientCount` — per-AP associated clients, which is the
-              # number the coverage/band-steering work keeps needing.
-              # `system` supplies sysName/sysUpTime so the two APs are
-              # distinguishable in a dashboard.
-              #
-              # if_mib is verified served by AP firmware 1.4.3 Build
-              # 20260818 (#693). A solo walk is 37ms, 463 PDUs, 447 series per
-              # AP — three orders of magnitude off the switches above,
-              # so the 10s default scrape_timeout is ample.
-              #
-              # Two properties of the EAP if_mib tree to know before
-              # writing a query against it:
-              #
-              #   - No 64-bit counters. `ifHC*` is entirely absent (0
-              #     series, against 232 on a switch walk), so every
-              #     octet counter is 32-bit and wraps at 4.295e9.
-              #     rate() reads a wrap as a reset-to-zero, so it does
-              #     not spike — it silently undercounts. Treat every AP
-              #     octet rate as a floor, not a measurement, and lean
-              #     on packets, errors, discards and ifOperStatus for
-              #     anything load-bearing. This applies to what is kept
-              #     below as much as to what is dropped.
-              #   - `ifName` and `ifAlias` are empty on every AP
-              #     interface; only `ifDescr` is populated, so ifDescr
-              #     is the only label to name an AP interface by. It
-              #     does not join the two jobs, though: on the switches
-              #     ifDescr is the port name ("two-gigabitEthernet
-              #     1/0/23") and the AP identity lives in ifAlias
-              #     ("AP1"), so the two sides share no value.
-              #     Correlating an AP's radios with its switch port
-              #     means `instance` here and `ifAlias` there.
-              #
-              # The deny-list below trims 21 interfaces to 8, keeping
-              # only what the switch cannot see: the per-radio
-              # aggregates (wifi0/1/2 = 2.4/5/6GHz) and the per-BSSID
-              # vaps (ath*). What goes, and why:
-              #
-              #   - Ten permanently-zero interfaces — the GRE/ERSPAN
-              #     stubs, the SoC pseudo-devices, an unused bond, a
-              #     tunnelled-vap stub, and mld-wifi0, plausibly a
-              #     Wi-Fi 7 multi-link pseudo-device these EAP77x
-              #     would populate if MLO were enabled. Re-check that
-              #     one after a firmware bump.
-              #   - `lo`, which is not zero but is loopback: 5.7 kB
-              #     over the life of the AP.
-              #   - `eth0`, the uplink, already measured from the
-              #     switch side where ports AP1/AP2 expose 64-bit
-              #     counters — strictly better for the same bytes.
-              #   - `br0`, which looks like the bridged-client-traffic
-              #     total and is not. Client traffic is bridged in
-              #     hardware and never reaches it: measured on both
-              #     APs it sits at a flat ~443 B/s and ~94 MB
-              #     lifetime, against 2.5-3.1 GB on the radios over
-              #     the same uptime. It counts the AP's own management
-              #     plane, so keeping it would mostly serve to invite
-              #     a "total AP traffic" panel reading ~27x low.
-              #
-              # Deny-list with `drop`, not allow-list with `keep`:
-              # ifNumber and the exporter's own snmp_scrape_* series
-              # carry no ifDescr label at all, so a `keep` regex on
-              # ifDescr would match them against the empty string and
-              # discard them. A `drop` deny-list leaves label-less
-              # series untouched. (`up` is synthesized by the scraper
-              # and is not subject to metric_relabel_configs either
-              # way, so InstanceDown is unaffected regardless.)
-              ++ snmpJob "ap" {
-                job_name = "snmp_omada_aps";
-                metric_relabel_configs = [
-                  {
-                    source_labels = [ "ifDescr" ];
-                    regex = "lo|eth0|br0|bond0|br_gre|erspan0|gre0|gretap0|miireg|mld-wifi0|soc[0-9]+|txvap[0-9]+";
-                    action = "drop";
-                  }
-                ];
-              }
-            );
+              # Prod-only (#728). Every job below walks a device outside
+              # this fleet, so running them on both servers polls the
+              # same agent twice for no redundancy — the dev host's
+              # alerts are not the notification path. On the Omada
+              # switches it is harmful: their SNMP agent serializes
+              # concurrent walks, so two pollers double every walk and
+              # leave too little headroom under the 25s `scrape_timeout`
+              # for one more SNMP client on the network, which then
+              # drops `up` to 0 and pages InstanceDown. Gating here keeps
+              # `services.prometheus.exporters.snmp` enabled on both
+              # hosts, so hpp-1 stays usable for ad-hoc walks while
+              # walking nothing on a schedule.
+              ++ lib.optionals (hostSpec.serverEnvironment == "prod") (
+                let
+                  inherit (hostSpec.siteInventory) snmpTargets;
+                  snmpJob =
+                    role: job:
+                    let
+                      t = snmpTargets.${role};
+                    in
+                    lib.optional (t != null) (
+                      {
+                        metrics_path = "/snmp";
+                        params = {
+                          module = t.modules;
+                          auth = [ t.authProfile ];
+                        };
+                        static_configs = [ { inherit (t) targets; } ];
+                        relabel_configs = [
+                          {
+                            source_labels = [ "__address__" ];
+                            target_label = "__param_target";
+                          }
+                          {
+                            source_labels = [ "__param_target" ];
+                            target_label = "instance";
+                          }
+                          {
+                            target_label = "__address__";
+                            replacement = "127.0.0.1:${toString config.services.prometheus.exporters.snmp.port}";
+                          }
+                        ];
+                      }
+                      // job
+                    );
+                in
+                snmpJob "router" { job_name = "snmp_pfsense"; }
+                ++ snmpJob "nas" { job_name = "snmp_synology"; }
+                # Switches: if_mib + system gets per-port counters,
+                # errors, link state and uptime. PoE draw is behind a
+                # TP-Link private MIB that upstream's generated snmp.yml
+                # does not carry, so it is not available over SNMP — it
+                # reaches us from the controller's Open API instead, as
+                # omada_device_poe_watts / _budget_watts (#586, see
+                # modules/apps/omada-metrics.nix).
+                #
+                # The if_mib walk is ~1,200 PDUs over v3 AuthPriv and
+                # runs past the 10s default scrape_timeout, which cancels
+                # every scrape (#629). 25s leaves headroom inside the 30s
+                # interval; solo walks of the two switches measure 6.6s
+                # and 9.0s. Size any future timeout change against a solo
+                # walk you measured, not a two-poller
+                # scrape_duration_seconds.
+                ++ snmpJob "switch" {
+                  job_name = "snmp_omada_switches";
+                  scrape_timeout = "25s";
+                }
+                # APs: the shipped `eap` module is TP-Link's private
+                # enterprise tree (11863) and carries exactly one gauge,
+                # `clientCount` — per-AP associated clients, which is the
+                # number the coverage/band-steering work keeps needing.
+                # `system` supplies sysName/sysUpTime so the two APs are
+                # distinguishable in a dashboard.
+                #
+                # if_mib is verified served by AP firmware 1.4.3 Build
+                # 20260818 (#693). A solo walk is 37ms, 463 PDUs, 447 series per
+                # AP — three orders of magnitude off the switches above,
+                # so the 10s default scrape_timeout is ample.
+                #
+                # Two properties of the EAP if_mib tree to know before
+                # writing a query against it:
+                #
+                #   - No 64-bit counters. `ifHC*` is entirely absent (0
+                #     series, against 232 on a switch walk), so every
+                #     octet counter is 32-bit and wraps at 4.295e9.
+                #     rate() reads a wrap as a reset-to-zero, so it does
+                #     not spike — it silently undercounts. Treat every AP
+                #     octet rate as a floor, not a measurement, and lean
+                #     on packets, errors, discards and ifOperStatus for
+                #     anything load-bearing. This applies to what is kept
+                #     below as much as to what is dropped.
+                #   - `ifName` and `ifAlias` are empty on every AP
+                #     interface; only `ifDescr` is populated, so ifDescr
+                #     is the only label to name an AP interface by. It
+                #     does not join the two jobs, though: on the switches
+                #     ifDescr is the port name ("two-gigabitEthernet
+                #     1/0/23") and the AP identity lives in ifAlias
+                #     ("AP1"), so the two sides share no value.
+                #     Correlating an AP's radios with its switch port
+                #     means `instance` here and `ifAlias` there.
+                #
+                # The deny-list below trims 21 interfaces to 8, keeping
+                # only what the switch cannot see: the per-radio
+                # aggregates (wifi0/1/2 = 2.4/5/6GHz) and the per-BSSID
+                # vaps (ath*). What goes, and why:
+                #
+                #   - Ten permanently-zero interfaces — the GRE/ERSPAN
+                #     stubs, the SoC pseudo-devices, an unused bond, a
+                #     tunnelled-vap stub, and mld-wifi0, plausibly a
+                #     Wi-Fi 7 multi-link pseudo-device these EAP77x
+                #     would populate if MLO were enabled. Re-check that
+                #     one after a firmware bump.
+                #   - `lo`, which is not zero but is loopback: 5.7 kB
+                #     over the life of the AP.
+                #   - `eth0`, the uplink, already measured from the
+                #     switch side where ports AP1/AP2 expose 64-bit
+                #     counters — strictly better for the same bytes.
+                #   - `br0`, which looks like the bridged-client-traffic
+                #     total and is not. Client traffic is bridged in
+                #     hardware and never reaches it: measured on both
+                #     APs it sits at a flat ~443 B/s and ~94 MB
+                #     lifetime, against 2.5-3.1 GB on the radios over
+                #     the same uptime. It counts the AP's own management
+                #     plane, so keeping it would mostly serve to invite
+                #     a "total AP traffic" panel reading ~27x low.
+                #
+                # Deny-list with `drop`, not allow-list with `keep`:
+                # ifNumber and the exporter's own snmp_scrape_* series
+                # carry no ifDescr label at all, so a `keep` regex on
+                # ifDescr would match them against the empty string and
+                # discard them. A `drop` deny-list leaves label-less
+                # series untouched. (`up` is synthesized by the scraper
+                # and is not subject to metric_relabel_configs either
+                # way, so InstanceDown is unaffected regardless.)
+                ++ snmpJob "ap" {
+                  job_name = "snmp_omada_aps";
+                  metric_relabel_configs = [
+                    {
+                      source_labels = [ "ifDescr" ];
+                      regex = "lo|eth0|br0|bond0|br_gre|erspan0|gre0|gretap0|miireg|mld-wifi0|soc[0-9]+|txvap[0-9]+";
+                      action = "drop";
+                    }
+                  ];
+                }
+              )
+            ) config.myObservability.scrapeJobs;
           };
         };
 
@@ -1463,9 +1315,9 @@ _: {
         # superset.
         vmalert.instances.main = {
           enable = true;
-          rules = ruleGroups // {
-            groups = ruleGroups.groups ++ metricRuleGroups;
-          };
+          rules.groups =
+            observabilityComposition.ruleGroups "metricRuleGroups" ruleGroups.groups
+              config.myObservability.metricRuleGroups;
           settings = {
             "datasource.url" = "http://127.0.0.1:${toString vmPort}";
             "notifier.url" = [ endpoints.alertmanager.url ];

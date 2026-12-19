@@ -18,9 +18,10 @@ multi-context NixOS/HM [aspects](../../README.md#module-system) in `ssh.nix` /
 2. **Platforms aggregate additive, typed contributions.** When several apps
    feed one platform — alerts and monitored units into observability
    (`myObservability.metricRuleGroups` / `logRuleGroups` /
-   `monitoredSystemdUnits` / `redisScrapeTargets`), routes into caddy, tiles
-   into homepage — the platform declares a narrow typed option beside the code
-   that renders it and each app fills it in. Never add a central app-specific list or regex.
+   `monitoredSystemdUnits` / `scrapeJobs` / `redisScrapeTargets`), routes into
+   caddy, tiles into homepage — the platform declares a narrow typed option
+   beside the code that renders it and each app fills it in. Never add a
+   central app-specific list or regex.
 3. **One authoritative declaration.** State, backup, preservation, recovery,
    and similar metadata are declared once beside the service and rendered for
    every consumer. `myAppState` renders the preservation entry, restic path,
@@ -153,6 +154,51 @@ Prometheus durations, left out of the YAML when unset. Labels and annotations
 take further string keys. An unknown key, a missing field or a wrong type fails
 evaluation with the contributor's option path. The option reference has the
 schema; `checks.observability-rule-groups` holds its fixtures.
+
+Group names have one owner. To preserve an existing platform group's identity
+and position, contribute a group of the same name with `extend = { }` and
+matching interval and datasource type. Its rules append to that group;
+`extend.beforeRule = "PlatformAlert"` inserts them before that platform alert.
+An unknown group or anchor, mismatched metadata, a second group owner, or
+duplicate alert identities (name, expression and labels) within the composed
+group fails evaluation naming the contributor. Rules may share a name when
+their expressions or labels differ. Extensions follow contributor-key order,
+then list order; they cannot anchor to another extension. Empty platform group
+slots are omitted.
+Keep names, intervals and rule order stable during organization-only changes
+because vmalert uses group and rule identity to retain alert state.
+
+An app contributes `myObservability.scrapeJobs.<job>` beside its service,
+gated on the service's enable flag. The key is the rendered job name, with one
+definition and no collision with platform job names. `targets` uses an owned
+listener value or `myServiceEndpoints.<name>.authority`; never copy another
+module's port. Optional scrape settings inherit global defaults when unset.
+`relabelConfigs` and `metricRelabelConfigs` use typed camelCase fields
+(`sourceLabels`, `targetLabel`, `regex`, `action`, `replacement`, `separator`,
+`modulus`); the renderer supplies Prometheus field names and preserves step
+order. Jobs append in key order unless `before` names a platform job, which
+keeps an existing scrape's position stable. A missing anchor fails evaluation.
+For example, an app-local contribution can drop an unwanted metric family:
+
+```nix
+myObservability.scrapeJobs.example = lib.mkIf config.services.example.enable {
+  targets = [ config.myServiceEndpoints.example.authority ];
+  metricRelabelConfigs = [
+    {
+      sourceLabels = [ "__name__" ];
+      regex = "example_debug_.*";
+      action = "drop";
+    }
+  ];
+};
+```
+
+Gate rule contributions on the same enable flag. The focused
+`checks.observability-composition` fixtures cover the typed scrape schema,
+ordering and collision failures; `checks.app-owned-observability-<host>`
+compares full scrape and rule compositions with each app disabled. Refactors
+also compare the enabled hosts' full rendered scrape YAML and both vmalert
+rule files against the base revision.
 
 An app contributes `myObservability.monitoredSystemdUnits` beside its service,
 gated by the service's enable flag so a disabled app adds no alternatives.

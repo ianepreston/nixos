@@ -101,10 +101,10 @@ values must not reappear as literals elsewhere), not a broad literal regex.
 match 226 times as words under `modules/system/`: 62 are the generic word
 `llm`, 39 the deliberate `myAuthentik` co-location, about 93 comments, and the
 rest option-description examples or app-specific code. The code is the known
-debt: Gatus rules and scrape job in `victoriametrics.nix` (#1271), the Gatus
-access-log filter in `caddy.nix` (#1284), the Omada SNMP module and AP targets
-(#1274). After those merge, seed a deny-list with only the migrated names,
-scoped to non-comment code in the renderers, with reviewed exceptions.
+debt: the Gatus access-log filter in `caddy.nix` (#1284), the Omada SNMP
+module and AP targets (#1274). After those merge, seed a deny-list with only
+the migrated names, scoped to non-comment code in the renderers, with reviewed
+exceptions.
 
 ### Embedded-script size and branches (rule 5)
 

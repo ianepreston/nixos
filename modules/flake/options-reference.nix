@@ -139,7 +139,7 @@ let
     {
       title = "Observability";
       roots = [ "myObservability" ];
-      intro = "Alert rules, monitored units and exporter drop directories that apps contribute to the platform.";
+      intro = "Alert rules, scrape jobs and relabel policy, monitored units and exporter drop directories that apps contribute to the platform.";
     }
     {
       title = "Coding-sandbox SSH observation";

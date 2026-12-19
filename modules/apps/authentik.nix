@@ -57,6 +57,16 @@
     let
       authentikHost = "authentik.${hostSpec.serverDomain}";
       authentikPort = 9000;
+
+      # Journald stores Authentik's JSON as opaque _msg text. Parse only
+      # the keys these rules need after selective word filters; indexing
+      # every Authentik field at ingest would widen the log schema for two
+      # queries. Unknown usernames use invalid_identifier, wrong passwords
+      # use login_failed; action is the deciding field in both cases.
+      authentikLoginFailures = ''
+        unit:="authentik.service" ("login_failed" or "invalid_login")
+          | unpack_json fields (action, client_ip)
+          | filter action:in("login_failed", "invalid_identifier")'';
       sopsSecretNames = [
         "secret_key"
         "bootstrap_email"
@@ -819,6 +829,53 @@
             directories = [ "/var/lib/redis" ];
             disposition = "pending";
             reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+          };
+
+          myObservability.logRuleGroups.authentik = lib.mkIf config.services.authentik.enable {
+            groups = [
+              {
+                name = "security-auth";
+                type = "vlogs";
+                interval = "5m";
+                extend.beforeRule = "HostAuthenticationFailure";
+                rules = [
+                  {
+                    # Ten failures per source leaves room for human retries
+                    # while detecting a sustained credential-stuffing run;
+                    # the observed 30-day baseline is zero. Tighten this
+                    # threshold once MFA is enforced and the rule stops
+                    # carrying the brute-force load on its own.
+                    alert = "AuthentikRepeatedLoginFailures";
+                    expr = ''
+                      ${authentikLoginFailures}
+                        | stats by (client_ip) count() as failures
+                        | filter failures:>10
+                    '';
+                    labels.severity = "warning";
+                    annotations = {
+                      summary = "{{ $value }} failed authentik logins from {{ $labels.client_ip }}";
+                      description = "authentik rejected {{ $value }} login attempts from {{ $labels.client_ip }} in 5 minutes (unknown username or wrong password). Every user is still single-factor, so treat a sustained run as a credential-stuffing attempt: check Events → Logins in the authentik UI for which accounts were targeted.";
+                    };
+                  }
+                  {
+                    # Distinct sources catches distributed attempts that stay
+                    # under the per-source threshold. Human retries normally
+                    # come from at most one or two addresses.
+                    alert = "AuthentikDistributedLoginFailures";
+                    expr = ''
+                      ${authentikLoginFailures}
+                        | stats count_uniq(client_ip) as sources
+                        | filter sources:>5
+                    '';
+                    labels.severity = "critical";
+                    annotations = {
+                      summary = "Failed authentik logins from {{ $value }} distinct sources";
+                      description = "authentik rejected logins from {{ $value }} distinct client IPs in 5 minutes. Spread across sources rather than concentrated, which is the shape of credential stuffing rather than one wrong password. Check Events → Logins in the authentik UI.";
+                    };
+                  }
+                ];
+              }
+            ];
           };
 
           myObservability.monitoredSystemdUnits = lib.mkIf config.services.authentik.enable [
