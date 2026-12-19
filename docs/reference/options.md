@@ -3323,6 +3323,27 @@ Encrypted sops file holding the key.
 - **Default:** none (required)
 - **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
 
+### `myLlmGateway.pollMetrics`
+
+The `backends` hosts whose metrics this server polls, each
+becoming one `myLlmMetrics.endpoints` entry. Exactly one
+configuration in the fleet may poll a backend: the collector's
+back-off assumes it is the only reader. A front door to
+another host's backend therefore polls nothing unless that
+host is listed here.
+
+- **Type:** `list of string`
+- **Default:** this host's own backend, when `backends` lists it
+- **Example:**
+
+  ```nix
+  [
+    "server"
+    "workstation"
+  ]
+  ```
+- **Declared in:** [`modules/apps/llm-gateway.nix`](../../modules/apps/llm-gateway.nix)
+
 ### `myLlmGateway.routes`
 
 The front door generated for each backend, keyed by backend
@@ -3390,7 +3411,7 @@ OpenAI API base URL, `https://<host>/v1`.
 llama-server routers this host should publish metrics for,
 keyed by the name that lands in the `llama_server` label.
 Contributed by modules/apps/llm-gateway.nix, one per
-`myLlmGateway.backends` host.
+`myLlmGateway.pollMetrics` host.
 
 Reachability is the only requirement: nothing here has to
 run locally, and an endpoint that is down publishes

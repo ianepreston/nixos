@@ -48,6 +48,10 @@
         myGithubRunner.instances = 3;
 
         # `llm-terra`, terra's front door (modules/apps/llm-gateway.nix).
+        # amos1 polls terra's metrics; `pollMetrics` stays at its default,
+        # which polls only a host's own backend, so hpp-1 runs no LLM poller
+        # (what its LLM dashboard still shows: docs/runbooks/local-llm.md,
+        # "Metrics polling").
         myLlmGateway.backends = [ "terra" ];
 
         # NetworkManager keeps its DHCP leases and the secret_key behind
