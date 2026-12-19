@@ -78,3 +78,37 @@ passed on from them. Every publishing host must publish the same contract
 there. The check proves the guard by a producer reading the fleet through
 each of those routes, which must fail it, and proves own-entry reads by
 probes on every route outside `published`, which must evaluate.
+
+## The workstation gateway
+
+`flake.lib.workstationLlmGateway` is the gateway server the workstations'
+agents (`modules/programs/vibes.nix`), the coding sandbox's `llm` session
+secret (`modules/programs/coding-sandbox.nix`) and `task llm:agent-eval`
+reach every backend through. `modules/flake/lib.nix` names that server once
+(`workstationGatewayHost`); `workstation-gateway.nix` builds the view:
+
+- **`host`** is the selected server, for diagnostics and docs.
+- **`routes.<backend>`** has one entry per `inferenceFleet` host, each the
+  server's `myLlmGateway.routes.<backend>` unchanged (route name, public
+  host, `/v1` URL, aliases). Reading a backend the server does not front
+  fails naming the server.
+- **`credential`** is the server's `myLlmGateway.credential`: references
+  (`envVar`, `sopsFile`, `key`), never the value.
+
+An unknown server, one without the gateway module and one fronting nothing
+fail evaluation. The gateway server and the backend are separate choices: a
+consumer picks a backend by its `inferenceFleet` host name and reaches it
+through this one server. Modules read `inputs.self.lib.workstationLlmGateway`;
+tasks read `nix eval --json .#lib.workstationLlmGateway`. Server apps choose
+their own gateway (their own `config.myLlmGateway`, or a named server's) and
+do not read this view.
+
+The view reads the server's `myLlmGateway` and the fleet's host names only,
+so the dependency runs from producer to fleet to gateway to this view to
+clients; nothing feeding `myInference.published` or `myLlmGateway` may read
+it. The `workstation-llm-gateway` flake check forces the view, proves it is
+the selected server's publication, exercises other selections with
+synthetic configurations and with hpp-1 (which fronts only part of the
+fleet), proves luna's and terra's providers follow a replaced view, terra's
+own backend included, and guards producers with a rebuild that replaces
+the view by a throw.
