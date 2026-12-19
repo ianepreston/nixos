@@ -18,11 +18,9 @@
 # next to `vmalert-main.service`, same notifier, same alertmanager,
 # same Discord receiver, same Watchdog guarantee.
 #
-# Where related metrics rules live: `CertificateExpiringSoon` reads
-# gatus's `gatus_results_certificate_expiration_seconds`, so it sits
-# in the `security` rule group in ./victoriametrics.nix. Anything
-# that can be expressed as a metric belongs there, not here — this
-# file is for signals that only ever exist as text.
+# Signals expressible as metrics belong in victoriametrics.nix or an app's
+# myObservability.metricRuleGroups contribution. This evaluator is for
+# signals that only exist as text.
 #
 # vlogs group semantics, which drive how these rules are written:
 #   * vmalert prepends `_time:<group interval>` to every expression,
@@ -52,6 +50,7 @@ _: {
       config,
       hostSpec,
       lib,
+      observabilityComposition,
       ...
     }:
     let
@@ -76,27 +75,6 @@ _: {
       # pfSense's syslog `hostname`, normalised into `host` by the
       # pfsense_enrich transform in ./vector.nix.
       routerHost = hostSpec.siteInventory.router.logHost;
-
-      # Authentik writes structured JSON to stdout, which journald
-      # (and therefore VictoriaLogs) stores as an opaque `_msg`
-      # string — the fields are not indexed. `unpack_json fields
-      # (...)` parses just the two keys these rules need, at query
-      # time, over the handful of lines the preceding word filters
-      # already selected. Parsing at ingest in vector.nix would widen
-      # every authentik log line's column set to serve two alert rules.
-      #
-      # Two distinct failures reach this filter, confirmed by
-      # driving both against a live authentik:
-      #   unknown username  -> {"event": "invalid_login",
-      #                         "action": "invalid_identifier"}
-      #   wrong password    -> {"event": "Created Event",
-      #                         "action": "login_failed"}
-      # The leading word filters are pure selectivity — `action`
-      # is what actually decides.
-      authentikLoginFailures = ''
-        unit:="authentik.service" ("login_failed" or "invalid_login")
-          | unpack_json fields (action, client_ip)
-          | filter action:in("login_failed", "invalid_identifier")'';
     in
     {
       assertions = map (name: {
@@ -124,62 +102,14 @@ _: {
           "remoteRead.url" = endpoints.victoriametrics.url;
         };
 
-        rules.groups = [
+        rules.groups = observabilityComposition.ruleGroups "logRuleGroups" [
           {
             name = "security-auth";
             type = "vlogs";
-            # 5m detection window. Short enough that a brute-force
-            # run is caught while it is still running, long enough
-            # that the per-IP threshold below is well clear of a
-            # human retrying a password.
+            # The interval is the detection window for log queries,
+            # including app contributions to this group.
             interval = "5m";
             rules = [
-              {
-                # Authentik is the front door for ~30 services and
-                # is single-factor for every user until MFA lands,
-                # so this is the highest-value rule in the file.
-                #
-                # >10 in 5m per source: a person mistyping a
-                # password gives up well before ten attempts, and
-                # the observed baseline over 30d is zero. Tighten
-                # once MFA is enforced and this stops carrying the
-                # brute-force load on its own.
-                alert = "AuthentikRepeatedLoginFailures";
-                expr = ''
-                  ${authentikLoginFailures}
-                    | stats by (client_ip) count() as failures
-                    | filter failures:>10
-                '';
-                labels.severity = "warning";
-                annotations = {
-                  summary = "{{ $value }} failed authentik logins from {{ $labels.client_ip }}";
-                  description = "authentik rejected {{ $value }} login attempts from {{ $labels.client_ip }} in 5 minutes (unknown username or wrong password). Every user is still single-factor, so treat a sustained run as a credential-stuffing attempt: check Events → Logins in the authentik UI for which accounts were targeted.";
-                };
-              }
-              {
-                # The per-source rule above cannot see a
-                # credential-stuffing run that spreads a few
-                # attempts across many addresses — each source
-                # stays under the threshold. Counting *distinct*
-                # sources instead of attempts is the signal that
-                # is specific to that shape, so the two rules
-                # don't double-fire on the same event.
-                #
-                # >5 sources in 5m: normal operation produces
-                # failures from at most one or two addresses (a
-                # person, on one or two devices).
-                alert = "AuthentikDistributedLoginFailures";
-                expr = ''
-                  ${authentikLoginFailures}
-                    | stats count_uniq(client_ip) as sources
-                    | filter sources:>5
-                '';
-                labels.severity = "critical";
-                annotations = {
-                  summary = "Failed authentik logins from {{ $value }} distinct sources";
-                  description = "authentik rejected logins from {{ $value }} distinct client IPs in 5 minutes. Spread across sources rather than concentrated, which is the shape of credential stuffing rather than one wrong password. Check Events → Logins in the authentik UI.";
-                };
-              }
               {
                 # Shell-level auth failure on the servers
                 # themselves. Both halves of this are events that
@@ -273,10 +203,7 @@ _: {
               }
             ];
           }
-        ]
-        ++ lib.concatMap (contribution: contribution.groups) (
-          lib.attrValues config.myObservability.logRuleGroups
-        );
+        ] config.myObservability.logRuleGroups;
       };
     };
 }

@@ -2059,7 +2059,7 @@ See https://gethomepage.dev/widgets/.
 
 ## Observability
 
-Alert rules, monitored units and exporter drop directories that apps contribute to the platform.
+Alert rules, scrape jobs and relabel policy, monitored units and exporter drop directories that apps contribute to the platform.
 
 ### `myObservability.logRuleGroups`
 
@@ -2069,7 +2069,13 @@ security and configuration-change groups. A log group also sets
 `type = "vlogs"`.
 
 Each group is `{ name; interval ? null; rules; }` and each rule is
-`{ alert; expr; for ? null; labels; annotations; }`. `interval` and
+`{ alert; expr; for ? null; labels; annotations; }`. A group may also set
+`extend = { beforeRule = "PlatformAlert"; }` to insert its rules into an
+existing platform group, or `extend = { }` to append them. This metadata
+is not rendered. Without extend, a group name has exactly one owner.
+Extensions must match the platform interval and datasource type, and
+alert identities (name, expression and labels) within the resulting
+group must be unique. `interval` and
 `for` are Prometheus durations (`5m`, `1h30m`), and a null one is left
 out of the rendered rule YAML. `labels.severity` is `warning` or
 `critical`; `annotations` needs `summary` and `description`. Both maps
@@ -2087,6 +2093,28 @@ VictoriaLogs/vmalert rule groups contributed by one application.
 
 - **Type:** `list of (submodule)`
 - **Default:** `[ ]`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.extend`
+
+Explicitly extend a platform group of the same name, preserving its
+position and metadata. Null creates a new group instead. An extension
+must repeat the platform group's interval and datasource type exactly;
+its optional beforeRule must name an alert in that platform group.
+Empty platform groups are omitted after composition. Duplicate group
+owners or alert identities (name, expression and labels) within a
+group fail evaluation.
+
+- **Type:** `null or (submodule)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.logRuleGroups.<name>.groups.*.extend.beforeRule`
+
+Insert these rules before this platform alert; null appends them to the group.
+
+- **Type:** `null or non-empty string`
+- **Default:** `null`
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
 
 ### `myObservability.logRuleGroups.<name>.groups.*.interval`
@@ -2192,7 +2220,13 @@ contributing module. The platform combines these with its host,
 hardware, power, and security groups when configuring vmalert.
 
 Each group is `{ name; interval ? null; rules; }` and each rule is
-`{ alert; expr; for ? null; labels; annotations; }`. `interval` and
+`{ alert; expr; for ? null; labels; annotations; }`. A group may also set
+`extend = { beforeRule = "PlatformAlert"; }` to insert its rules into an
+existing platform group, or `extend = { }` to append them. This metadata
+is not rendered. Without extend, a group name has exactly one owner.
+Extensions must match the platform interval and datasource type, and
+alert identities (name, expression and labels) within the resulting
+group must be unique. `interval` and
 `for` are Prometheus durations (`5m`, `1h30m`), and a null one is left
 out of the rendered rule YAML. `labels.severity` is `warning` or
 `critical`; `annotations` needs `summary` and `description`. Both maps
@@ -2210,6 +2244,28 @@ VictoriaMetrics/vmalert rule groups contributed by one application.
 
 - **Type:** `list of (submodule)`
 - **Default:** `[ ]`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.extend`
+
+Explicitly extend a platform group of the same name, preserving its
+position and metadata. Null creates a new group instead. An extension
+must repeat the platform group's interval and datasource type exactly;
+its optional beforeRule must name an alert in that platform group.
+Empty platform groups are omitted after composition. Duplicate group
+owners or alert identities (name, expression and labels) within a
+group fail evaluation.
+
+- **Type:** `null or (submodule)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.metricRuleGroups.<name>.groups.*.extend.beforeRule`
+
+Insert these rules before this platform alert; null appends them to the group.
+
+- **Type:** `null or non-empty string`
+- **Default:** `null`
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
 
 ### `myObservability.metricRuleGroups.<name>.groups.*.interval`
@@ -2400,6 +2456,218 @@ while these are literal command authorizations.
     "nixos-upgrade.service"
   ]
   ```
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs`
+
+Additive application-owned scrape jobs, keyed by the rendered job
+name. Gate a contribution on its app's enable flag, and consume an
+owned value or a published endpoint instead of copying a port. Each
+key has one definition; collision with another app or a platform job
+fails evaluation. Unknown fields and wrong types fail at the option
+path. Optional keys and empty relabel lists are omitted from YAML;
+the platform's global scrape defaults remain in effect.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Example:**
+
+  ```nix
+  {
+    example = lib.mkIf config.services.example.enable {
+      targets = [ config.myServiceEndpoints.example.authority ];
+      metricRelabelConfigs = [ {
+        sourceLabels = [ "__name__" ];
+        regex = "example_debug_.*";
+        action = "drop";
+      } ];
+    };
+  }
+  ```
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.before`
+
+Insert before this platform scrape job, preserving job order; null appends after platform jobs.
+
+- **Type:** `null or non-empty string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.labels`
+
+Static target labels shared by this job's targets.
+
+- **Type:** `attribute set of string`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs`
+
+Ordered metric relabeling steps applied before storage, using the same fields as relabelConfigs.
+
+- **Type:** `list of (submodule)`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.action`
+
+Prometheus relabeling action. Null uses the scraper's default.
+
+- **Type:** `null or one of "replace", "keep", "drop", "hashmod", "labelmap", "labeldrop", "labelkeep", "lowercase", "uppercase", "keepequal", "dropequal"`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.modulus`
+
+Modulus for the hashmod action.
+
+- **Type:** `null or (unsigned integer, meaning >=0)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.regex`
+
+Regular expression matched against the joined source labels.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.replacement`
+
+Replacement value, including any regular-expression capture references.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.separator`
+
+Separator between source label values.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.sourceLabels`
+
+Input metric labels, joined by separator.
+
+- **Type:** `null or (list of string matching the pattern [a-zA-Z_][a-zA-Z0-9_]*)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricRelabelConfigs.*.targetLabel`
+
+Destination label for a relabeling action.
+
+- **Type:** `null or non-empty string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.metricsPath`
+
+Metrics path; null uses the scraper's /metrics default without adding a YAML key.
+
+- **Type:** `null or string matching the pattern /.*`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs`
+
+Ordered target relabeling steps, using camelCase sourceLabels and targetLabel fields.
+
+- **Type:** `list of (submodule)`
+- **Default:** `[ ]`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.action`
+
+Prometheus relabeling action. Null uses the scraper's default.
+
+- **Type:** `null or one of "replace", "keep", "drop", "hashmod", "labelmap", "labeldrop", "labelkeep", "lowercase", "uppercase", "keepequal", "dropequal"`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.modulus`
+
+Modulus for the hashmod action.
+
+- **Type:** `null or (unsigned integer, meaning >=0)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.regex`
+
+Regular expression matched against the joined source labels.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.replacement`
+
+Replacement value, including any regular-expression capture references.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.separator`
+
+Separator between source label values.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.sourceLabels`
+
+Input metric labels, joined by separator.
+
+- **Type:** `null or (list of string matching the pattern [a-zA-Z_][a-zA-Z0-9_]*)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.relabelConfigs.*.targetLabel`
+
+Destination label for a relabeling action.
+
+- **Type:** `null or non-empty string`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.scheme`
+
+Scrape scheme; null uses the scraper's HTTP default.
+
+- **Type:** `null or one of "http", "https"`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.scrapeInterval`
+
+Per-job scrape interval; null inherits the global interval.
+
+- **Type:** `null or string matching the pattern ([0-9]+(ms|[smhdwy]))+`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.scrapeTimeout`
+
+Per-job scrape timeout; null inherits the global timeout.
+
+- **Type:** `null or string matching the pattern ([0-9]+(ms|[smhdwy]))+`
+- **Default:** `null`
+- **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
+
+### `myObservability.scrapeJobs.<name>.targets`
+
+Host:port scrape targets, normally read from an owned myServiceEndpoints entry's authority.
+
+- **Type:** `non-empty (list of string matching the pattern [^/[:space:]]+:[0-9]+)`
+- **Default:** none (required)
 - **Declared in:** [`modules/system/observability-options.nix`](../../modules/system/observability-options.nix)
 
 ## Coding-sandbox SSH observation

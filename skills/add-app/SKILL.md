@@ -116,9 +116,13 @@ over the module as well. Checklist:
       ([app-state.md](../../docs/agents/app-state.md#recovery-metadata-declare-it-beside-the-app))
 - [ ] Monitoring through `myObservability.*` only:
       `monitoredSystemdUnits`, alert `metricRuleGroups` / `logRuleGroups`,
-      and `redisScrapeTargets` for an app-owned Redis with a TCP port
+      `scrapeJobs` for app-owned metrics and relabel policy, and
+      `redisScrapeTargets` for an app-owned Redis with a TCP port. Gate
+      contributions on the app's enable flag, consume published endpoints,
+      and preserve existing group identity/order when extending a group
       ([observability options](../../docs/agents/architecture.md#cross-cutting-option-surfaces)).
       Never edit `victoriametrics.nix` or `log-alerts.nix` to register an app.
+      Generic renderer maintenance belongs in infrastructure.
       Router, NAS, switch or AP facts (addresses, syslog host, SMB name, SNMP
       selections) come from the
       [site inventory](../../docs/agents/architecture.md#site-inventory)
