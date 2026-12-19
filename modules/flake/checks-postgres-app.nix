@@ -13,7 +13,10 @@
 # oneshots against it: extensions are created idempotently, the grants
 # oneshot sets CREATEROLE and schema ownership, leaves the backend-created
 # role alone before it exists and rotates it afterwards, and both password
-# oneshots refuse an empty secret without touching the stored password.
+# oneshots refuse an empty secret without touching the stored password. They
+# also set quote- and injection-shaped values exactly, exit non-zero when the
+# ALTER or the secret read fails, and keep every password off psql's and
+# cat's argv and out of a server log that records statements on every path.
 { inputs, ... }:
 {
   perSystem =
@@ -198,7 +201,7 @@
           want = [
             "ALTER ROLE provisioned WITH CREATEROLE;"
             "ALTER SCHEMA public OWNER TO provisioned;"
-            "  printf '%s\\n' \"ALTER ROLE \\\"provisioned_app\\\" WITH PASSWORD :'passwd';\" |"
+            "ALTER ROLE \"provisioned_app\" WITH PASSWORD :'passwd';"
           ];
           got = lib.filter (l: lib.hasInfix "ALTER " l) (
             lib.splitString "\n" units.provisioned-db-grants.script
