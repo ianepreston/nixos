@@ -305,11 +305,12 @@ tasks:
         args+=(--agent "{{.AGENT}}")
         case "{{.SANDBOX}}" in
           1)
-            # HOST's router as the sandbox reaches it: the route amos1's
-            # gateway publishes for HOST, the one vibes.nix gives pi on the
-            # workstations and the sandbox's `llm` session secret is for.
-            endpoint=$(nix eval --raw .#nixosConfigurations.amos1.config.myLlmGateway.routes --apply \
-              'routes: "https://${(routes."{{.HOST}}" or (throw "amos1 publishes no gateway route for {{.HOST}}")).host}"')
+            # HOST's router as the sandbox reaches it: the workstation
+            # gateway's route for HOST (flake.lib.workstationLlmGateway), the
+            # one vibes.nix gives pi on the workstations and the sandbox's
+            # `llm` session secret is for.
+            endpoint=$(nix eval --raw .#lib.workstationLlmGateway --apply \
+              'gateway: "https://${(gateway.routes."{{.HOST}}" or (throw "{{.HOST}} is not an inferenceFleet host, so the workstation gateway ${gateway.host} has no route for it")).host}"')
             args+=(--sandbox --sandbox-endpoint "$endpoint")
             ;;
           0)
