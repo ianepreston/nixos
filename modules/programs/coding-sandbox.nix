@@ -139,10 +139,11 @@ in
           # and coding-sandbox.yaml (the GitHub App key) excludes servers.
           sopsFile = "llm.yaml";
           key = "llama-cpp/sandbox_api_key";
-          domains = [
-            "llm.amos.ipreston.net"
-            "llm-terra.amos.ipreston.net"
-          ];
+          # Every route amos1's gateway publishes: the front doors the
+          # workstations' agents use (vibes.nix).
+          domains = lib.mapAttrsToList (
+            _: route: route.host
+          ) inputs.self.nixosConfigurations.amos1.config.myLlmGateway.routes;
         };
       };
       sessionSecretName = name: "coding-sandbox/session_secrets/${name}";

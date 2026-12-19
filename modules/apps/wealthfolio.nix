@@ -13,9 +13,9 @@
 #
 # The assistant talks to the fleet's llama-server router, configured in the UI
 # rather than here: the catalog has no OpenAI-compatible provider, so it is
-# the `openai` provider with a custom base URL (`https://llm-<host>.<domain>/v1`
-# or `https://llm.<domain>/v1`) and the `llama-cpp/api_key` from
-# sops/shared.yaml as its key. The app stores the key in its secret store,
+# the `openai` provider with one of this host's `myLlmGateway.routes` URLs
+# as its custom base URL and the key `myLlmGateway.credential` names
+# (modules/apps/llm-gateway.nix). The app stores the key in its secret store,
 # encrypted under `secret_key` above. The catalog only knows OpenAI's own
 # models, so a router model has no capabilities until it is ticked as
 # tool-capable in the provider settings; without that it chats with no tools.

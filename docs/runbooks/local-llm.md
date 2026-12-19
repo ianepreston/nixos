@@ -444,9 +444,23 @@ both `llm-terra.dnix.ipreston.net` and `llm-terra.amos.ipreston.net`; TLS
 terminates on each server's existing wildcard cert. Each backend keeps its own
 route: hosts serve the same alias names with different models and context, so
 the gateway never merges them. Consumers read `myLlmGateway.routes.<host>`
-(route name, `/v1` URL, aliases with their context) and
-`myLlmGateway.credential` (the key's env var name, sops file and key) instead
-of retyping either.
+(route name, host name, `/v1` URL, aliases with their context) and
+`myLlmGateway.credential` (the key's env var name, sops file and key, which
+the consumer declares its `sops.secrets` entry from) instead of retyping
+either. Which backend a consumer uses stays an explicit choice in that
+consumer, by backend host name:
+
+- A server app on a host with the gateway reads its own
+  `config.myLlmGateway`, as Tandoor's allowlist does.
+- A client of another host's gateway reads that server's published values,
+  `inputs.self.nixosConfigurations.<server>.config.myLlmGateway`. The
+  workstations' agents (`vibes.nix`), the coding sandbox's `llm` secret and
+  `task llm:agent-eval` use amos1's, the front door the workstations reach;
+  paperless-ngx's vision OCR uses amos1's route from both servers.
+- A client that bypasses the gateway to call a backend directly reads the
+  backend's `flake.lib.inferenceFleet` entry (`lanAddress`, `operator.port`,
+  `evalTargets.targets.<alias>.contextTokens`), as paperless-ngx's
+  classification call to terra does.
 
 What follows from proxying to another host:
 
@@ -1040,11 +1054,9 @@ defaults to empty and that every provider URL is checked against before the
 call is made. It is Tandoor's SSRF guard, since the URL is user-supplied, and
 without it the feature cannot run at all.
 
-Its value is derived from the host's own `myAuthentik.forwardAuthApps` entries
-— the ones carrying `upstreamBearerEnvVar = "LLAMA_API_KEY"`, which is what
-identifies a route as an LLM one — so hpp-1 allows terra's route,
-amos1 allows its own and terra's, and a host with neither (tests-server) gets
-an empty string and no AI. Both the slashed and unslashed spelling of each
+Its value is the host's own gateway routes, `myLlmGateway.routes`, so hpp-1
+allows terra's route, amos1 allows its own and terra's, and a host without
+the gateway (tests-server) gets an empty string and no AI. Both the slashed and unslashed spelling of each
 base URL are listed, because the check is an exact string match against a
 field a human types and LiteLLM treats the two identically.
 
