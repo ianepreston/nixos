@@ -160,14 +160,12 @@ _: {
         basalt = "Basalt";
       };
 
-      # Clients reach every fleet host through amos1's gateway, terra
-      # included (see the header): the routes and credential it publishes
-      # (modules/apps/llm-gateway.nix).
-      gateway = inputs.self.nixosConfigurations.amos1.config.myLlmGateway;
-      routeUrl =
-        host:
-        gateway.routes.${host}.url
-          or (throw "vibes: amos1's gateway publishes no route for inference host ${host}; add it to amos1's myLlmGateway.backends.");
+      # Clients reach every fleet host through the workstation gateway,
+      # terra included (see the header): the routes and credential its
+      # server publishes, by flake.lib.workstationLlmGateway. A backend the
+      # server does not front fails there, naming the server.
+      gateway = inputs.self.lib.workstationLlmGateway;
+      routeUrl = host: gateway.routes.${host}.url;
 
       localProviders = lib.mapAttrs (host: entry: {
         name = "${

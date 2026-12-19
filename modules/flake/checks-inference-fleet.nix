@@ -84,7 +84,11 @@ let
               (inputs.import-tree ../../modules)
             ]
             ++ lib.optional (fleetOverride != null) {
-              # mkNixosHost and fleetSshKeys read no flake output.
+              # The other exports stay the original flake's.
+              # workstationLlmGateway reads the fleet only through its
+              # server's gateway routes, so a producer reading it would
+              # cycle in the flake itself; the workstation-llm-gateway
+              # check guards it with its own rebuild.
               flake.lib = lib.mkForce (inputs.self.lib // { inferenceFleet = fleetOverride.fleet; });
             }
             ++ extraModules;

@@ -449,6 +449,7 @@ API key for an internal service. The grant is visible, non-secret policy:
 grants = ["llm"]
 
 [network]
+# Example: amos1's own route, while amos1 is the workstation gateway.
 internal_domains = ["llm.amos.ipreston.net"]
 ```
 
@@ -459,7 +460,7 @@ variable. Each catalog entry sets one environment variable:
 
 | Name | Variable | For |
 | --- | --- | --- |
-| `llm` | `LLAMA_API_KEY` | the LLM endpoints `llm.amos.ipreston.net` (amos1's llama.cpp) and `llm-terra.amos.ipreston.net` (terra's Basalt) |
+| `llm` | `LLAMA_API_KEY` | every route of the [workstation LLM gateway](../modules/system/_inference/README.md#the-workstation-gateway), one per inference backend |
 
 `sandbox plan` lists each grant with its variable and its domains, and
 reports whether the project's network policy reaches each domain (`granted`,

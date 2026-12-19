@@ -1091,7 +1091,7 @@ esac
         """The shape coding-sandbox.nix renders into SANDBOX_SECRET_CATALOG."""
         return {
             "llm": {
-                "description": "llama.cpp API key",
+                "description": "LLM gateway API key",
                 "env": "LLAMA_API_KEY",
                 "domains": ["llm.example.internal", "llm-two.example.internal"],
                 "file": file,
@@ -1340,7 +1340,7 @@ esac
             check=True,
         ).stdout
         self.assertNotIn(sentinel, plan)
-        self.assertIn("llm: LLAMA_API_KEY - llama.cpp API key", plan)
+        self.assertIn("llm: LLAMA_API_KEY - LLM gateway API key", plan)
         self.assertIn("llm.example.internal (NOT GRANTED", plan)
         self.assertNotIn("NOT READY", plan)
 

@@ -129,7 +129,7 @@ in
       # every entry reports unavailable.
       sessionSecrets = {
         llm = {
-          description = "llama.cpp API key for the fleet's LLM endpoints";
+          description = "LLM gateway API key for the fleet's LLM endpoints";
           env = "LLAMA_API_KEY";
           # A sandbox-only key beside the primary one: amos1's llama-server
           # accepts it itself (modules/system/_llama-cpp/nixos.nix), and the
@@ -139,11 +139,10 @@ in
           # and coding-sandbox.yaml (the GitHub App key) excludes servers.
           sopsFile = "llm.yaml";
           key = "llama-cpp/sandbox_api_key";
-          # Every route amos1's gateway publishes: the front doors the
+          # Every route of the workstation gateway
+          # (flake.lib.workstationLlmGateway): the front doors the
           # workstations' agents use (vibes.nix).
-          domains = lib.mapAttrsToList (
-            _: route: route.host
-          ) inputs.self.nixosConfigurations.amos1.config.myLlmGateway.routes;
+          domains = lib.mapAttrsToList (_: route: route.host) inputs.self.lib.workstationLlmGateway.routes;
         };
       };
       sessionSecretName = name: "coding-sandbox/session_secrets/${name}";

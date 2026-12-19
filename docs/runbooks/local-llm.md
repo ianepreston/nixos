@@ -453,11 +453,16 @@ consumer, by backend host name:
 
 - A server app on a host with the gateway reads its own
   `config.myLlmGateway`, as Tandoor's allowlist does.
-- A client of another host's gateway reads that server's published values,
-  `inputs.self.nixosConfigurations.<server>.config.myLlmGateway`. The
-  workstations' agents (`vibes.nix`), the coding sandbox's `llm` secret and
-  `task llm:agent-eval` use amos1's, the front door the workstations reach;
-  paperless-ngx's vision OCR uses amos1's route from both servers.
+- The workstations' agents (`vibes.nix`), the coding sandbox's `llm` secret
+  and `task llm:agent-eval` read the workstation gateway,
+  `inputs.self.lib.workstationLlmGateway` (`nix eval --json
+  .#lib.workstationLlmGateway` in a task): one server, chosen once, with its
+  routes and credential
+  ([contract](../../modules/system/_inference/README.md#the-workstation-gateway)).
+  It selects the server; the backend is still the consumer's choice.
+- A server app using another host's gateway names that server explicitly and
+  reads `inputs.self.nixosConfigurations.<server>.config.myLlmGateway`, as
+  paperless-ngx's vision OCR does with amos1's route from both servers.
 - A client that bypasses the gateway to call a backend directly reads the
   backend's `flake.lib.inferenceFleet` entry (`lanAddress`, `operator.port`,
   `evalTargets.targets.<alias>.contextTokens`), as paperless-ngx's
@@ -639,10 +644,11 @@ name, `UD-` prefix included, or a `myBasalt.models` pack name):
     machine you invoke it from (#1190), one VM per invocation, destroyed when
     it ends however it ends. The guest has no host home, credentials or SSH
     agent, and its agent account has no sudo. Its network is `restricted`:
-    the only internal destination is `HOST`'s server, through its caddy
-    route (`llm-terra.amos.ipreston.net` for terra) with the sandbox's own
-    key, `llama-cpp/sandbox_api_key`, from the sandbox's `llm` session
-    secret. Revoking that key never touches the fleet's key.
+    the only internal destination is `HOST`'s server, through the
+    workstation gateway's route for `HOST` (`.#lib.workstationLlmGateway`;
+    with amos1 selected, `llm-terra.amos.ipreston.net` for terra) with the
+    sandbox's own key, `llama-cpp/sandbox_api_key`, from the sandbox's
+    `llm` session secret. Revoking that key never touches the fleet's key.
   - The VM sees only the cell being run: the host seeds each workspace into
     the one mounted directory, then stages, diffs and grades it once the
     agent exits, and removes it before the next cell. A cell's timeout is
@@ -967,11 +973,12 @@ model is burning its window on preamble. On Basalt, a request that names no
 effort gets the template's default; Gemma 4 (`vision` on terra) thinks by
 default.
 
-Both providers point at caddy, including on terra itself, so terra's own
-requests loop out to amos1 and back rather than hitting its loopback port. That
-buys one identical file on every host in exchange for a hop on a wired segment.
-A provider's base URL is its host's route there: `llm` for amos1's own server,
-`llm-<host>` for another host's.
+Both providers point at the workstation gateway's caddy, including on terra
+itself, so terra's own requests loop out to that server and back rather than
+hitting its loopback port. That buys one identical file on every host in
+exchange for a hop on a wired segment. A provider's base URL is the `url` the
+gateway publishes for its host
+([workstation gateway](../../modules/system/_inference/README.md#the-workstation-gateway)).
 `terra` 502s whenever that desktop is off; pick an `amos1` model instead.
 
 Two things stay unmanaged on purpose. pi's `settings.json` is written by pi
