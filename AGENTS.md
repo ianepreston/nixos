@@ -45,6 +45,8 @@ is unavailable, read the relevant `SKILL.md` directly.
   against the incumbent for one alias on one host: `skills/llm-eval/SKILL.md`.
 - **model-radar** — when asked to review local-LLM leaderboard leads and publish
   human-approved candidate evaluation issues: `skills/model-radar/SKILL.md`.
+- **pg-collation-fix** — when a host or app reports a PostgreSQL collation
+  version mismatch: `skills/pg-collation-fix/SKILL.md`.
 - **resolve-issue** — when explicitly asked to resolve, fix, implement or work
   a GitHub issue by number: `skills/resolve-issue/SKILL.md`.
 - **software-factory** — when asked to supervise a bounded GitHub issue queue
