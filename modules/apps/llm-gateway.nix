@@ -331,7 +331,11 @@ in
           _: door:
           lib.nameValuePair door.name (
             {
-              inherit (door) port displayName;
+              inherit (door) displayName;
+              upstream = {
+                inherit (door) port;
+              }
+              // lib.optionalAttrs (door.address != null) { host = door.address; };
               # dashboard-icons has no llama.cpp or Basalt entry; ollama is
               # the closest local-inference icon in the set.
               iconUrl = "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/ollama.png";
@@ -343,7 +347,6 @@ in
                 inherit (door) description;
               };
             }
-            // lib.optionalAttrs (door.address != null) { upstreamHost = door.address; }
             // lib.optionalAttrs (!door.acceptsMultipleKeys) {
               bypassBearerEnvVars = [
                 credential.envVar

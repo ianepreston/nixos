@@ -61,8 +61,8 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
 
   A host Authentik gates registers through
   `myAuthentik.forwardAuthApps.<name>` instead (see the route-ownership rule in
-  [authentik.md](agents/authentik.md)), with `port` (and `upstreamHost`)
-  for the backend, the same typed fields under `proxy`, or `static`; see the
+  [authentik.md](agents/authentik.md)), with the same typed `upstream` or
+  `static` for the backend; see the
   [Authentik runbook](runbooks/authentik-sso.md#forward-auth-via-caddy). The
   wildcard vhost in `modules/system/caddy.nix` folds every route into one
   matcher per app, so one wildcard cert (DNS-01 via Cloudflare) covers them all.

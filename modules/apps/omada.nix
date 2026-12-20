@@ -259,16 +259,18 @@ _: {
       ];
 
       myAuthentik.forwardAuthApps.omada = {
-        port = manageHttpsPort;
         displayName = "Omada";
         # The management port is HTTPS-only with a self-signed cert the
         # controller generates on first boot, hence `tls` +
         # `tls_insecure_skip_verify`. `versions 1.1` because the UI uses
         # websockets, which HTTP/2 upstream (Caddy's ALPN default) breaks.
-        proxy.transport = {
-          tls = true;
-          insecureSkipVerify = true;
-          versions = [ "1.1" ];
+        upstream = {
+          port = manageHttpsPort;
+          transport = {
+            tls = true;
+            insecureSkipVerify = true;
+            versions = [ "1.1" ];
+          };
         };
         homepage = {
           group = "Infrastructure";

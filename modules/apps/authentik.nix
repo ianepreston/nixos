@@ -343,31 +343,48 @@
                     type = lib.types.str;
                     default = "${name}.${hostSpec.serverDomain}";
                     defaultText = lib.literalExpression ''"<name>.''${hostSpec.serverDomain}"'';
-                    description = "External hostname Caddy matches and authentik enforces.";
-                  };
-                  port = lib.mkOption {
-                    type = lib.types.nullOr lib.types.port;
-                    default = null;
                     description = ''
-                      Port the upstream exposes on `upstreamHost`. Set
-                      exactly one of `port` (a proxied app), `static` and
-                      `staticRouteConfig`.
+                      External hostname Caddy matches and authentik
+                      enforces: exactly one ASCII name (Punycode for an
+                      internationalized one), since the provider holds a
+                      single `external_host`. Whitespace, quotes, a `*`
+                      label, a trailing dot, a port or a placeholder fails
+                      evaluation.
                     '';
                   };
-                  upstreamHost = lib.mkOption {
-                    type = lib.types.str;
-                    default = "localhost";
-                    example = "workstation.example.internal";
+                  upstream = lib.mkOption {
+                    type = lib.types.nullOr (lib.types.submodule { options = caddyRoutes.upstreamOptions; });
+                    default = null;
+                    example = lib.literalExpression ''
+                      {
+                        port = 8043;
+                        transport = {
+                          tls = true;
+                          insecureSkipVerify = true;
+                          versions = [ "1.1" ];
+                        };
+                      }
+                    '';
                     description = ''
-                      Host Caddy proxies to. Defaults to localhost — nearly
-                      every app runs on the same box as caddy. Set it to
-                      front a service on *another* machine that has no
-                      caddy/authentik of its own (for example a workstation's
-                      llama-server),
-                      so that machine gets TLS + SSO without replicating
-                      the whole server stack. The hop is plaintext HTTP
-                      over the LAN, so only point this at a backend with
-                      its own auth on the paths you bypass.
+                      The proxied backend: the same fields as
+                      `myCaddy.apps.<name>.upstream`, rendered by the same
+                      code. `port` with `host` (default `localhost`), or a
+                      complete `url` such as one a producer publishes in
+                      `myServiceEndpoints`. Its `headerUp`, `flushInterval`
+                      and `transport` settings apply to every proxy the
+                      route generates, gated and bypassed alike, since they
+                      describe the backend rather than the client.
+
+                      A `host` on another machine gives a service with no
+                      caddy or authentik of its own (for example a
+                      workstation's llama-server) TLS and SSO without
+                      replicating the server stack. That hop is plaintext
+                      HTTP over the LAN unless the upstream speaks TLS, so
+                      only point one at a backend with its own auth on the
+                      paths you bypass.
+
+                      Set exactly one of `upstream`, `static` and
+                      `staticRouteConfig`.
                     '';
                   };
                   displayName = lib.mkOption {
@@ -388,34 +405,13 @@
                       tools); set to Users for end-user-facing apps.
                     '';
                   };
-                  proxy = lib.mkOption {
-                    type = lib.types.submodule { options = caddyRoutes.proxyOptions; };
-                    default = { };
-                    example = lib.literalExpression ''
-                      {
-                        transport = {
-                          tls = true;
-                          insecureSkipVerify = true;
-                          versions = [ "1.1" ];
-                        };
-                      }
-                    '';
-                    description = ''
-                      Typed `reverse_proxy` body for the upstream: the same
-                      `headerUp`, `flushInterval` and `transport` fields as
-                      `myCaddy.apps.<name>.upstream`. Applied to every
-                      proxy the route generates, gated and bypassed alike,
-                      since they describe the backend rather than the
-                      client.
-                    '';
-                  };
                   proxyConfig = lib.mkOption {
                     type = lib.types.lines;
                     default = "";
                     description = ''
                       Raw directives spliced into the gated `reverse_proxy`
-                      body after `proxy`'s, for what `proxy` cannot
-                      express: header_up with a modifier or a deletion, or
+                      body after `upstream`'s typed settings, for what they
+                      cannot express: header_up with a modifier or a deletion, or
                       a directive Caddy accepts that has no typed field.
                       Only the authentik-gated branch gets it, never
                       `bypassAuthPaths`, so it suits rewriting X-authentik-*
@@ -429,7 +425,7 @@
                     default = null;
                     description = ''
                       Serve the app as files from a directory after
-                      forward-auth, instead of proxying to `port`: the same
+                      forward-auth, instead of proxying to `upstream`: the same
                       fields as `myCaddy.apps.<name>.static`. The generated
                       Authentik provider, application, policy binding and
                       homepage tile are those of a proxied app.
@@ -442,7 +438,7 @@
                       Raw Caddy directives serving a static app after
                       forward-auth, for file serving `static` cannot
                       express (several roots, rewrites, response headers).
-                      Set exactly one of `port`, `static` and
+                      Set exactly one of `upstream`, `static` and
                       `staticRouteConfig`.
                     '';
                   };
@@ -961,10 +957,15 @@
           assertions = lib.concatLists (
             lib.mapAttrsToList (
               name: app:
-              map (message: {
-                assertion = false;
-                inherit message;
-              }) (forwardAuthRoute.problems name app)
+              map
+                (message: {
+                  assertion = false;
+                  inherit message;
+                })
+                (
+                  forwardAuthRoute.problems name app
+                  ++ forwardAuthRoute.routeOwnerProblems name app config.myCaddy.apps.${name}
+                )
             ) fwApps
           );
 

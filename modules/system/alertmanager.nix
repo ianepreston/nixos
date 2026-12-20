@@ -111,7 +111,7 @@ _: {
       # the outpost's providers list).
       myAuthentik.forwardAuthApps.alertmanager = {
         host = alertmanagerHost;
-        port = alertmanagerPort;
+        upstream.port = alertmanagerPort;
         displayName = "Alertmanager";
         homepage = {
           group = "Infrastructure";

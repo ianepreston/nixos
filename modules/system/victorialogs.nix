@@ -59,7 +59,7 @@ _: {
       # the outpost's providers list).
       myAuthentik.forwardAuthApps.victorialogs = {
         host = vlHost;
-        port = vlPort;
+        upstream.port = vlPort;
         displayName = "VictoriaLogs";
         homepage = {
           group = "Infrastructure";

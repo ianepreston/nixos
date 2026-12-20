@@ -42,7 +42,7 @@ _: {
       };
 
       myAuthentik.forwardAuthApps.prowlarr = {
-        inherit (listener) port;
+        upstream = { inherit (listener) port; };
         displayName = "Prowlarr";
         # Skip forward_auth for the REST API, healthcheck, and per-indexer
         # Torznab paths so non-browser clients can authenticate with the

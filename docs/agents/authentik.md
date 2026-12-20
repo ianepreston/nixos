@@ -11,17 +11,19 @@ in `modules/apps/authentik.nix` beside the IDP.
   the proxy provider, outpost membership and an optional homepage tile. Every
   other host (app-native OIDC, LDAP or local login, deliberately anonymous) is
   a direct `myCaddy.apps.<name>`, and an anonymous one says why in a comment;
-  the IdP's own host is a direct route too. A forward-auth backend is `port`
-  (and `upstreamHost`) with the typed `proxy` settings (omada's self-signed
-  HTTPS `proxy.transport`) or a `static` root (acb), and one module may
+  the IdP's own host is a direct route too. A forward-auth backend is the
+  platform's typed `upstream` (`port` and `host`, or a published `url`, with
+  its settings: omada's self-signed HTTPS `upstream.transport`) or a `static`
+  root (acb), and one module may
   declare several entries (`victoriametrics` and `vmalert`). Never also declare a generated forward-auth route directly: distinct route
   names sharing a host fail Caddy's host checks, while same-name definitions
-  follow Nix merge rules and are not universally rejected (a second `upstream`
-  or `static` body fails the exactly-one-body check, a raw `routeConfig`
-  concatenates silently, and a differing `host` conflicts while an identical
-  one merges). One backend behind two gates uses two names (`gatus` gated,
+  follow Nix merge rules (a second `upstream` or `static` body fails the
+  exactly-one-body check, a differing `host` conflicts, and the forward-auth
+  route-owner check fails on any other change to the generated route,
+  including a concatenated raw `routeConfig`). One backend behind two gates uses two names (`gatus` gated,
   `status` public). A forward-auth `host` is one literal hostname: it becomes
-  the provider's `external_host`. Authentik reads `myCaddy.apps` (the OIDC
+  the provider's `external_host`, and anything but a single plain ASCII name
+  fails evaluation. Authentik reads `myCaddy.apps` (the OIDC
   tile href); Caddy reads nothing from Authentik, and generating routes from
   `myCaddy.apps` itself would be an evaluation cycle. LLM front doors come
   from `myLlmGateway.backends`; never hand-write their entries.
@@ -57,7 +59,7 @@ in `modules/apps/authentik.nix` beside the IDP.
   `upstreamBearerEnvVar`'s token substituted, any other `Authorization` on a
   bypassed path gets a 401 from Caddy, and no header goes to Authentik. Use
   it when the upstream accepts one key but clients need separately revocable
-  ones. Typed `proxy` settings apply to gated and bypassed proxies alike; raw
+  ones. Typed `upstream` settings apply to gated and bypassed proxies alike; raw
   `proxyConfig` applies only to the gated branch (it rewrites `X-authentik-*`
   headers). Static entries take none of these. The app module stacks the env
   file holding these variables onto caddy.

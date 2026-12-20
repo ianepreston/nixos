@@ -52,7 +52,7 @@ _: {
       };
 
       myAuthentik.forwardAuthApps.pinchflat = {
-        inherit port;
+        upstream = { inherit port; };
         displayName = "Pinchflat";
         homepage = {
           group = "Acquisition";

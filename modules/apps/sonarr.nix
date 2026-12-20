@@ -43,7 +43,7 @@ in
       };
 
       myAuthentik.forwardAuthApps.sonarr = {
-        inherit (listener) port;
+        upstream = { inherit (listener) port; };
         displayName = "Sonarr";
         # Skip forward_auth for the REST API, healthcheck, and iCal feeds
         # so non-browser clients (iOS app, calendar subscribers) can

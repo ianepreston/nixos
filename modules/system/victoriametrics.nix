@@ -1361,7 +1361,7 @@ _: {
       myAuthentik.forwardAuthApps = {
         victoriametrics = {
           host = vmHost;
-          port = vmPort;
+          upstream.port = vmPort;
           displayName = "VictoriaMetrics";
           homepage = {
             group = "Infrastructure";
@@ -1371,7 +1371,7 @@ _: {
         };
         vmalert = {
           host = vmalertHost;
-          port = vmalertPort;
+          upstream.port = vmalertPort;
           displayName = "vmalert";
           homepage = {
             group = "Infrastructure";

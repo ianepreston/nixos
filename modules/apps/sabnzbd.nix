@@ -160,7 +160,7 @@ in
       ];
 
       myAuthentik.forwardAuthApps.sabnzbd = {
-        inherit (listener) port;
+        upstream = { inherit (listener) port; };
         displayName = "Sabnzbd";
         # Skip forward_auth for the API so non-browser clients (bindery,
         # scripts) can authenticate with the native apikey instead of an
