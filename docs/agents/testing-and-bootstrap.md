@@ -59,20 +59,23 @@ Modes:
 | `eval-configs [--exclude-config H]` | drvPath of every `nixosConfigurations`/`darwinConfigurations` toplevel and `homeConfigurations` activationPackage, discovered and evaluated one at a time; `--exclude-config` skips `nixosConfigurations.H` (reported DEFERRED; an unknown name fails) | `flake-check` (excludes the four `build` matrix hosts, which their `build <host>` jobs evaluate) |
 | `eval-outputs` | `nix flake check --no-build --all-systems`: nix's own derivation, overlay, module, app and system-name checks for every system, evaluated but not built | local only |
 | `lint --system S` | builds `checks.S.pre-commit^*`, the git-hooks.nix hooks | `lint` |
-| `build-checks --system S [--exclude N] [--shard I/N] [--list]` | builds the selected `checks.S.<name>^*` in one `nix build --keep-going` invocation; `--shard` keeps every N-th check left after `--exclude` (round-robin in name order, so shards 1..N cover each check exactly once); `--list` prints the selection and builds nothing | `checks-shard` matrix (`--exclude pre-commit --shard I/3`), gated by the `checks` aggregate |
+| `build-checks --system S [--exclude N] [--shard I/N] [--list]` | evaluates each selected `checks.S.<name>.drvPath` in a separate sequential `nix eval` process, then builds the collected `<drv>^*` paths in one `nix build --keep-going` invocation; `--shard` keeps every N-th check left after `--exclude` (round-robin in name order, so shards 1..N cover each check exactly once); `--list` prints the selection and builds nothing | `checks-shard` matrix (`--exclude pre-commit --shard I/3`), gated by the `checks` aggregate |
 
 The CI checks run as shards (`checks-shard`, one job per `--shard`) because
-nearly all of their time is evaluation and one nix invocation evaluates
-serially; eval-heavy checks are therefore one derivation per case
+nearly all of their time is evaluation and each shard evaluates its checks
+sequentially; eval-heavy checks are therefore one derivation per case
 (`registry-conflicts-<case>`, `download-contracts-<case>`), so a failure names
 its case and the cases spread across shards. The required check
 `build Linux flake checks` is the `checks` job, which passes only when every
 shard succeeded, so resharding needs no branch-protection change. `task check`
-and `task check:linux` take no `--shard` and still build every check. On a
-combined build failure, the driver retries each selected check individually:
-Nix evaluates all installables before building, and does not emit usable
-per-check results when evaluation or a build fails. The run remains failed if
-the combined failure does not recur during those retries.
+and `task check:linux` take no `--shard` and still build every check. Separate
+evaluation processes bound the evaluator peak by the heaviest single check.
+An evaluation failure is reported against that check alone; the other checks'
+derivations still build together, including through a declared remote builder.
+On a combined build failure, Nix emits no usable per-check results, so the
+driver retries each successfully evaluated check by drv path without evaluating
+it again. The run remains failed if the combined failure does not recur during
+those retries.
 
 `eval-outputs` stays out of CI: its parallel evaluation is what raced on
 concurrent `addToStore` on the Linux runner (see `check.yml`), which is why CI

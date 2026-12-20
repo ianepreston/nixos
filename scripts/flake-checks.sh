@@ -25,8 +25,9 @@
 #                  for every system, evaluated but not built (local only; its
 #                  parallel evaluation can race on the CI runner)
 #   lint           build checks.<system>.pre-commit (git-hooks.nix settings)
-#   build-checks   build the selected checks.<system>.* in one invocation; the
-#                  system must have at least one check after --exclude
+#   build-checks   evaluate selected checks.<system>.* one at a time, then
+#                  build their drv paths in one invocation; the system must
+#                  have at least one check after --exclude
 #   local          the `task check` preset: lock, eval-configs, eval-outputs,
 #                  lint and build-checks for THIS machine's system; checks of
 #                  every other system are reported as DEFERRED, never passed
@@ -69,8 +70,10 @@
 #
 # Every nix call passes --no-update-lock-file: the committed lock is what is
 # checked, and nothing here writes flake.lock. Every build requests all of a
-# derivation's outputs (`^*`). Configurations are evaluated one at a time;
-# check installables are evaluated in one nix build. Separate
+# derivation's outputs (`^*`). Configurations and selected checks are evaluated
+# in separate, sequential nix eval processes to bound evaluator memory by the
+# heaviest single item and avoid the parallel-evaluation addToStore race. Check
+# drv paths then build together without further evaluation. Separate
 # invocations in separate CI jobs are a different case: several ran at once on
 # hpp-1's runner pool on 2026-12-14 (build jobs alongside checks shards) with
 # no addToStore error, an observation for those jobs rather than a guarantee.
@@ -644,8 +647,8 @@ stage_lint() {
 # stage_build_checks SYSTEM SHARD LIST [EXCLUDED...] — SHARD is I/N (1/1 for
 # all), LIST is true to print the selection instead of building it.
 stage_build_checks() {
-  local system=$1 shard=$2 list=$3 name index count total=0 failed=0
-  local -a names selected=() installables=()
+  local system=$1 shard=$2 list=$3 name drv index count total=0 failed=0
+  local -a names selected=() evaluated=() installables=()
   shift 3
   index=${shard%/*}
   count=${shard#*/}
@@ -684,24 +687,33 @@ stage_build_checks() {
     return
   fi
   for name in "${selected[@]}"; do
-    installables+=("$FLAKE#checks.$system.\"$name\"^*")
+    group_start "eval checks.$system.$name"
+    if drv=$(nix eval --raw "$FLAKE#checks.$system.\"$name\".drvPath" "${NIX_FLAGS[@]}") &&
+      [ -n "$drv" ] && printf '%s\n' "$drv"; then
+      evaluated+=("$name")
+      installables+=("$drv^*")
+    else
+      record FAIL "build checks.$system.$name" "evaluation failed"
+    fi
+    group_end
   done
+  [ "${#evaluated[@]}" -gt 0 ] || return 0
   group_start "build checks.$system (shard $shard)"
   if nix build --keep-going --no-link --print-build-logs "${installables[@]}" "${NIX_FLAGS[@]}"; then
     group_end
-    for name in "${selected[@]}"; do
+    for name in "${evaluated[@]}"; do
       record PASS "build checks.$system.$name"
     done
     return
   fi
   group_end
-  # Nix evaluates every installable before building and emits neither JSON
-  # results nor out-links if evaluation or any build fails. Retry separately
-  # to attribute the failure, including checks skipped by an evaluation error.
+  # A failed combined build emits no usable per-check results. Retry the
+  # instantiated drv paths to attribute build failures without re-evaluation.
   echo "flake-checks: combined build failed; retrying checks individually to identify failures" >&2
-  for name in "${selected[@]}"; do
+  for index in "${!evaluated[@]}"; do
+    name=${evaluated[$index]}
     group_start "build checks.$system.$name"
-    if nix build --keep-going --no-link --print-build-logs "$FLAKE#checks.$system.\"$name\"^*" "${NIX_FLAGS[@]}"; then
+    if nix build --keep-going --no-link --print-build-logs "${installables[$index]}" "${NIX_FLAGS[@]}"; then
       record PASS "build checks.$system.$name"
     else
       record FAIL "build checks.$system.$name"
