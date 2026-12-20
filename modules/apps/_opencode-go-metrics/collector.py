@@ -11,7 +11,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 OUT = os.environ["TEXTFILE_OUT"]
 CAPABILITY_FILE = os.environ["CAPABILITY_FILE"]
@@ -28,6 +28,11 @@ WINDOW_SHARE = {"rolling": 0.2, "weekly": 0.5, "monthly": 1.0}
 
 # capability.json tier names, as the number the tier gauge carries.
 TIER_RANK = {"fast": 1, "workhorse": 2, "strong": 3, "frontier": 4}
+
+# How far ahead to look for a model's next price change. Multiplier
+# rules key on UTC weekday and time of day, so a week covers every
+# state a rule can reach.
+SCHEDULE_HORIZON_MINUTES = 7 * 24 * 60
 
 # utc_hours operators in a price-multiplier rule. Zero-padded "HH:MM"
 # strings order the same as the times they name.
@@ -183,6 +188,26 @@ def price_multiplier(cost, now):
     return factor
 
 
+def multiplier_schedule(cost, now):
+    """Look one week ahead from `now`, a minute at a time.
+
+    Rules have minute resolution, so no change falls between samples.
+    Returns ((time, factor) of the next change or None, lowest factor,
+    highest factor), counting the current factor in both bounds.
+    """
+    start = now.replace(second=0, microsecond=0)
+    current = price_multiplier(cost, now)
+    lowest = highest = current
+    next_change = None
+    for minute in range(1, SCHEDULE_HORIZON_MINUTES + 1):
+        t = start + timedelta(minutes=minute)
+        factor = price_multiplier(cost, t)
+        lowest, highest = min(lowest, factor), max(highest, factor)
+        if next_change is None and factor != current:
+            next_change = (t, factor)
+    return next_change, lowest, highest
+
+
 def price_metrics(model, cost, now):
     text = cost.get("text") or {}
     inp = text.get("input") or {}
@@ -221,6 +246,37 @@ def price_metrics(model, cost, now):
         {"model": model},
         factor,
     )
+    if not cost.get("multipliers"):
+        return
+    # The rules evaluated once above, so these cannot raise.
+    next_change, lowest, highest = multiplier_schedule(cost, now)
+    labels = {"model": model}
+    emit(
+        "opencode_go_model_price_multiplier_offpeak",
+        "Lowest multiplier on this model's list price over the coming week; only for models with time-of-day pricing.",
+        labels,
+        lowest,
+    )
+    emit(
+        "opencode_go_model_price_multiplier_peak",
+        "Highest multiplier on this model's list price over the coming week; only for models with time-of-day pricing.",
+        labels,
+        highest,
+    )
+    if next_change is not None:
+        at, factor_after = next_change
+        emit(
+            "opencode_go_model_price_multiplier_next_change_seconds",
+            "When this model's price multiplier next changes, as Unix time.",
+            labels,
+            at.timestamp(),
+        )
+        emit(
+            "opencode_go_model_price_multiplier_next",
+            "This model's price multiplier after its next change.",
+            labels,
+            factor_after,
+        )
 
 
 def model_metrics(body, now):

@@ -379,7 +379,7 @@
     {
       "type": "table",
       "title": "Effective cost per model",
-      "description": "Blended price = (1 − $output_share) × input + $output_share × output, times any peak-hour multiplier in force now. % allowance / Mtok = 100 × blended price ÷ the model's monthly limit: the share of the monthly allowance a million tokens of that model uses. Mtok left = what is left of each window, in this model's tokens; headroom is the smallest of the three. Cache pricing is not in the blend.",
+      "description": "Blended price = (1 − $output_share) × input + $output_share × output, times the peak-hour multiplier in force now (see Peak-hour pricing). % allowance / Mtok = 100 × blended price ÷ the model's monthly limit: the share of the monthly allowance a million tokens of that model uses. Mtok left = what is left of each window, in this model's tokens; headroom is the smallest of the three. Cache pricing is not in the blend.",
       "targets": [
         {
           "datasource": {
@@ -495,7 +495,7 @@
             "renameByName": {
               "Value #A": "Input $/Mtok",
               "Value #B": "Output $/Mtok",
-              "Value #C": "Price ×",
+              "Value #C": "Price × now",
               "Value #D": "Monthly limit $",
               "Value #E": "% allowance / Mtok",
               "Value #F": "Mtok left: rolling",
@@ -571,7 +571,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Price ×"
+              "options": "Price × now"
             },
             "properties": [
               {
@@ -640,11 +640,316 @@
     {
       "id": 9,
       "type": "row",
-      "title": "Capability vs cost",
+      "title": "Peak-hour pricing",
       "collapsed": false,
       "gridPos": {
         "x": 0,
         "y": 30,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "title": "Models with time-of-day pricing",
+      "description": "Models whose list price is multiplied at some times of day, from the multiplier rules in /v1/models. Changes in counts down to the next switch between rates; Then × is the rate after it. The % / Mtok columns use the same blend as the cost table at the off-peak and peak rates.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "max by (model) (opencode_go_model_price_multiplier_next_change_seconds) - time()",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "max by (model) (opencode_go_model_price_multiplier_next)",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "expr": "(100 * ((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier_offpeak) / max by (model) (opencode_go_model_monthly_limit_dollars)) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "E",
+          "expr": "(100 * ((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier_peak) / max by (model) (opencode_go_model_monthly_limit_dollars)) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "Value #A",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Price × now",
+              "Value #B": "Changes in",
+              "Value #C": "Then ×",
+              "Value #D": "Off-peak % / Mtok",
+              "Value #E": "Peak % / Mtok",
+              "model": "Model"
+            },
+            "indexByName": {
+              "model": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Price × now"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1.01
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Changes in"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dtdurations"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Then ×"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*% / Mtok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 10,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "type": "state-timeline",
+      "title": "Price multiplier, last 7 days",
+      "description": "When each time-of-day-priced model was at peak (red) or off-peak (green) rates, in the dashboard's time zone. The rules repeat weekly, so the past week shows when it will be cheaper.",
+      "timeFrom": "7d",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "legendFormat": "{{model}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1.01
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "off-peak",
+                  "color": "green"
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": 1.01,
+                "to": 1000,
+                "result": {
+                  "text": "peak",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 10,
+        "y": 31,
+        "w": 14,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "Capability vs cost",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 39,
         "w": 24,
         "h": 1
       },
@@ -800,10 +1105,10 @@
           "showLegend": false
         }
       },
-      "id": 10,
+      "id": 13,
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 40,
         "w": 12,
         "h": 10
       },
@@ -942,10 +1247,10 @@
           "showLegend": false
         }
       },
-      "id": 11,
+      "id": 14,
       "gridPos": {
         "x": 12,
-        "y": 31,
+        "y": 40,
         "w": 12,
         "h": 10
       },
@@ -1123,10 +1428,10 @@
         ],
         "cellHeight": "sm"
       },
-      "id": 12,
+      "id": 15,
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 50,
         "w": 24,
         "h": 12
       },
