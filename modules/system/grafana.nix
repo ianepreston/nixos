@@ -91,10 +91,16 @@ _: {
 
       services.grafana = {
         enable = true;
-        # The VictoriaLogs datasource is plugin-backed (no built-in
-        # type) so it has to be installed up-front for grafana to
-        # accept the provisioned datasource at start-up.
-        declarativePlugins = with pkgs.grafanaPlugins; [ victoriametrics-logs-datasource ];
+        # A declarative list replaces Grafana's whole plugin path and
+        # disables plugin preinstall, so every provisioned datasource
+        # type that isn't compiled into Grafana has to be listed here.
+        # Since Grafana 13.3 that includes `prometheus` (the
+        # VictoriaMetrics datasource below); VictoriaLogs has never had
+        # a built-in type.
+        declarativePlugins = with pkgs.grafanaPlugins; [
+          prometheus
+          victoriametrics-logs-datasource
+        ];
         settings = {
           server = {
             http_addr = "127.0.0.1";
