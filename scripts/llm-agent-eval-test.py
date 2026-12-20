@@ -178,6 +178,7 @@ FAKE_SANDBOX = textwrap.dedent(
         assert args[1] == "--yes", args
         spec = (project / ".sandbox.toml").read_text()
         assert 'mount_point = "/eval"' in spec and 'mode = "restricted"' in spec, spec
+        assert 'drop_github_after_provision = true' in spec, spec
         vm.write_text("")
         if os.environ.get("FAKE_SANDBOX_START_FAIL"):
             sys.exit(1)  # half-created: the VM exists but start failed
@@ -873,6 +874,7 @@ class SandboxTest(EvalFixture):
         parsed = tomllib.loads(spec)
         self.assertEqual(parsed["network"], {
             "mode": "restricted", "internal_domains": ["llm-terra.example"],
+            "drop_github_after_provision": True,
         })  # fmt: skip
         self.assertEqual(parsed["secrets"], {"grants": ["llm"]})
         self.assertEqual(parsed["profile"], {"bundles": ["agent-pi"]})

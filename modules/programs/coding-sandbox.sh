@@ -790,8 +790,18 @@ EOF
   fi
 
   if [[ "$network_mode" == restricted ]]; then
-    printf '\n  Restricted public domains:\n'
-    jq -r '.strict_domains[] | "    \(.name) -> \(.addresses | join(", "))"' <<<"$policy_json"
+    if [[ $(jq -r '.drop_github_after_provision // false' <<<"$policy_json") == true ]]; then
+      printf '\n  GitHub after provisioning: denied (network.drop_github_after_provision = true)\n'
+      printf '  Post-provision step: narrow Squid and nftables before shell/exec; keep cache.nixos.org\n'
+      printf '  Restricted domains during provisioning:\n'
+      jq -r '.strict_domains[] | "    \(.name) -> \(.addresses | join(", "))"' <<<"$policy_json"
+      printf '  Restricted domains after provisioning:\n'
+      jq -r '.post_provision.strict_domains[] | "    \(.name) -> \(.addresses | join(", "))"' <<<"$policy_json"
+    else
+      printf '\n  GitHub after provisioning: allowed (network.drop_github_after_provision = false)\n'
+      printf '  Restricted public domains:\n'
+      jq -r '.strict_domains[] | "    \(.name) -> \(.addresses | join(", "))"' <<<"$policy_json"
+    fi
   fi
 
   if github_grant_declared || secrets_declared || ssh_grants_declared; then
@@ -1132,7 +1142,7 @@ policy_nft_set() {
   local field="$1"
   jq -r --arg field "$field" '
     .[$field] | if length == 0 then "" else "elements = { " + join(", ") + " }" end
-  ' <<<"$policy_json"
+  ' <<<"${2:-$policy_json}"
 }
 
 # [ssh] grants: a root-owned client configuration and pinned known_hosts, so
@@ -1347,6 +1357,54 @@ YAML
   } >>"$template"
 }
 
+append_github_drop_provision() {
+  [[ $(jq -r '.drop_github_after_provision // false' <<<"$policy_json") == true ]] || return 0
+  local runtime_policy domains hosts strict_v4 strict_v6
+  runtime_policy=$(jq -c '.post_provision' <<<"$policy_json")
+  domains=$(jq -r '.strict_domains[].name' <<<"$runtime_policy" | sed 's/^/    /')
+  hosts=$(jq -r '.strict_domains[] | .name as $name | .addresses[] | "\(.) \($name)"' <<<"$runtime_policy" | sed 's/^/    /')
+  strict_v4=$(policy_nft_set strict_v4 "$runtime_policy")
+  strict_v6=$(policy_nft_set strict_v6 "$runtime_policy")
+  cat >>"$template" <<YAML
+- mode: system
+  script: |
+    #!/bin/bash
+    set -euxo pipefail
+    rm -f /run/coding-sandbox-github-dropped
+    test -e /home/agent/.local/state/coding-sandbox/profile-ready
+    # Stop the proxy to close bootstrap tunnels and its cached connections.
+    # A failed update leaves it stopped and shell/exec blocked by the marker.
+    systemctl stop squid
+    cat >/etc/squid/coding-sandbox.domains <<'DOMAINS'
+$domains
+    DOMAINS
+    cat >/etc/squid/coding-sandbox.hosts <<'HOSTS'
+$hosts
+    HOSTS
+    if test -z "\$(ip -6 addr show scope global)"; then
+      sed -i '/:/d' /etc/squid/coding-sandbox.hosts
+    fi
+    sed -i '/^  set strict_v4 {\$/,/^  }\$/c\\
+      set strict_v4 {\\
+        type ipv4_addr\\
+        flags interval\\
+        $strict_v4\\
+      }' /etc/nftables.conf
+    sed -i '/^  set strict_v6 {\$/,/^  }\$/c\\
+      set strict_v6 {\\
+        type ipv6_addr\\
+        flags interval\\
+        $strict_v6\\
+      }' /etc/nftables.conf
+    squid -k parse
+    # nft applies the file as one transaction; restarting the unit can flush
+    # the firewall between its stop and start commands.
+    nft -f /etc/nftables.conf
+    systemctl start squid
+    touch /run/coding-sandbox-github-dropped
+YAML
+}
+
 append_protected_provision() {
   local mode="$1" packages strict_domains strict_hosts granted_v4 granted_v6 strict_v4 strict_v6 ssh_v4 ssh_v6 use_proxy=false
   granted_v4=$(policy_nft_set grants_v4)
@@ -1430,6 +1488,7 @@ YAML
     fi
     resolver_set="\$(IFS=,; printf '%s' "\${resolvers[*]}")"
     install -d /etc/coding-sandbox
+    rm -f /run/coding-sandbox-github-dropped
     cat >/etc/coding-sandbox/policy.json <<'POLICY'
     $policy_json
     POLICY
@@ -1455,13 +1514,14 @@ $strict_hosts
     dns_nameservers \${resolvers[*]}
     hosts_file /etc/squid/coding-sandbox.hosts
     http_port 127.0.0.1:3128
-    acl allowed_domains dstdomain $strict_domains
+    acl allowed_domains dstdomain "/etc/squid/coding-sandbox.domains"
     http_access allow allowed_domains
     http_access deny all
     cache deny all
     forwarded_for delete
     via off
     SQUID
+    printf '%s\n' $strict_domains >/etc/squid/coding-sandbox.domains
     squid -k parse
     systemctl restart squid
 
@@ -1577,6 +1637,7 @@ YAML
     systemctl enable --now nftables
 YAML
   append_profile_provision "$use_proxy"
+  append_github_drop_provision
 }
 
 append_public_provision() {
@@ -1733,7 +1794,7 @@ EOF
 # and source digests stay in the contract. A secret's domain coverage is a
 # render-time DNS observation, not policy.
 policy_contract='
-  del(.strict_domains, .strict_v4, .strict_v6, .guest_pins)
+  del(.strict_domains, .strict_v4, .strict_v6, .post_provision, .guest_pins)
   | if .profile.bundles then .profile.bundles |= map(del(.packages)) else . end
   | if .secrets then .secrets |= map({ name, env }) else . end
   | if .ssh then .ssh |= map({ name, address, port, host_key, account, principal, capability }) else . end'
@@ -1912,6 +1973,16 @@ root_guest_profile() {
   nix-store --add-root "$guest_profile_root" --realise "$SANDBOX_GUEST_PROFILE" >/dev/null
 }
 
+# The unprivileged agent cannot attest that both root-owned network configs
+# were narrowed. Provisioning writes this marker only after both loads succeed.
+# /run clears it each boot so a concurrent session cannot trust a prior boot.
+check_network_narrowed() {
+  [[ $(jq -r '.drop_github_after_provision // false' <<<"$policy_json") == true ]] || return 0
+  limactl shell --workdir "$transport_workdir" "$instance" \
+    sudo test -e /run/coding-sandbox-github-dropped ||
+    die "$instance has not completed the post-provision GitHub network restriction; inspect sandbox status before continuing"
+}
+
 # Lima reports an instance ready even when a provision script failed, so
 # confirm the guest profile and every startup entry completed.
 check_provisioned() {
@@ -1921,7 +1992,11 @@ check_provisioned() {
   state=$(limactl shell --workdir "$transport_workdir" "$instance" \
     sudo sh -c "if test -e '$state_dir/profile-ready'; then echo ready; else echo pending; fi") ||
     die "cannot inspect $instance; check it with sandbox status before changing it"
-  [[ "$state" == pending ]] || return 0
+  if [[ "$state" == ready ]]; then
+    check_network_narrowed
+    return
+  fi
+  [[ "$state" == pending ]] || die "cannot inspect provisioning state for $instance"
   failed=$(limactl shell --workdir "$transport_workdir" "$instance" \
     sudo cat "$state_dir/failed-startup" 2>/dev/null || true)
   if [[ -n "$failed" ]]; then
@@ -1980,6 +2055,7 @@ instance_action() {
   case "$action" in
     shell | exec)
       [[ "$action" == shell ]] || ((${#command[@]})) || die 'sandbox exec needs a command after --'
+      check_network_narrowed
       # Every granted secret must be readable before anything is minted or
       # staged: the credential stream runs in a pipeline, where a failure
       # could not stop the launcher.
