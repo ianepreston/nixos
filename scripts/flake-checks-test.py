@@ -105,6 +105,12 @@ def failing(key, parts):
             sys.exit(1)
 
 
+def drv_path(parts):
+    name = "-".join(parts[1:]) if parts[0] == "checks" else parts[1]
+    return fx.get("drv_paths", {}).get(".".join(parts),
+                                     f"/nix/store/0000-{name}.drv")
+
+
 if args[:2] == ["config", "show"]:
     value = fx["config"].get(args[2])
     if value is None:
@@ -133,9 +139,9 @@ elif args[0] == "eval":
     failing("fail_eval", parts)
     key = ".".join(parts)
     if "--raw" in args:
-        node = lookup(parts[:2])
-        drv = fx.get("drv_paths", {}).get(".".join(parts[:2]),
-              f"/nix/store/0000-{parts[1]}.drv")
+        target = parts[:3] if parts[0] == "checks" else parts[:2]
+        node = lookup(target)
+        drv = drv_path(target)
         if "--apply" in args:
             assert len(parts) == 2, parts
             apply = args[args.index("--apply") + 1]
@@ -160,15 +166,23 @@ elif args[0] == "eval":
     else:
         sys.exit(f"stub nix: unexpected eval {args}")
 elif args[0] == "build":
-    installables = [a for a in args[1:] if "#" in a]
+    installables = [a for a in args[1:] if not a.startswith("--")]
     assert installables, args
+    by_drv = {
+        drv_path(["checks", system, name]): ["checks", system, name]
+        for system, names in fx["flake"].get("checks", {}).items()
+        for name in names
+    }
     paths = []
     for installable in installables:
         if not installable.endswith("^*"):
             sys.exit(f"stub nix: build without ^* {installable}")
-        parts = attr_path(installable[:-2])
-        lookup(parts)
-        failing("fail_build_eval", parts)
+        if "#" in installable:
+            parts = attr_path(installable[:-2])
+            lookup(parts)
+            failing("fail_build_eval", parts)
+        else:
+            parts = by_drv[installable[:-2]]
         paths.append(parts)
     failed = False
     for parts in paths:
@@ -184,6 +198,10 @@ else:
 
 def checks(*names):
     return {n: {} for n in names}
+
+
+def check_drv(system, name):
+    return f"/nix/store/0000-{system}-{name}.drv"
 
 
 def fixture(**over):
@@ -264,12 +282,21 @@ class Harness(unittest.TestCase):
         return f"{bindir}:{self.env['PATH']}"
 
     def built(self):
+        fx = json.loads(self.fixture_path.read_text())
+        by_drv = {
+            fx.get("drv_paths", {}).get(
+                f"checks.{system}.{name}", check_drv(system, name)
+            )
+            + "^*": f'checks.{system}."{name}"^*'
+            for system, names in fx["flake"]["checks"].items()
+            for name in names
+        }
         return [
-            a.split("#", 1)[1]
+            a.split("#", 1)[1] if "#" in a else by_drv[a]
             for c in self.calls()
             if c[0] == "build"
             for a in c
-            if "#" in a
+            if "#" in a or a.endswith(".drv^*")
         ]
 
     def build_calls(self):
@@ -280,6 +307,13 @@ class Harness(unittest.TestCase):
             next(a for a in c if "#" in a).split("#", 1)[1]
             for c in self.calls()
             if c[0] == "eval" and "--raw" in c
+        ]
+
+    def evaluated_checks(self):
+        return [
+            next(a for a in c if "#checks." in a).split("#", 1)[1]
+            for c in self.calls()
+            if c[0] == "eval" and "--raw" in c and any("#checks." in a for a in c)
         ]
 
     def assert_lock_preserved(self):
@@ -723,6 +757,28 @@ class Discovery(Harness):
         self.assertEqual(len(self.build_calls()), 1)
         self.assertIn("--keep-going", self.build_calls()[0])
         self.assertIn("--no-link", self.build_calls()[0])
+        self.assertEqual(
+            self.evaluated_checks(),
+            [
+                f'checks.x86_64-linux."{name}".drvPath'
+                for name in ("brand-new", "doc-links", "dotted.name", "vm-test")
+            ],
+        )
+        self.assertEqual(
+            self.build_calls()[0],
+            [
+                "build",
+                "--keep-going",
+                "--no-link",
+                "--print-build-logs",
+                *[
+                    check_drv("x86_64-linux", name) + "^*"
+                    for name in ("brand-new", "doc-links", "dotted.name", "vm-test")
+                ],
+                "--no-update-lock-file",
+            ],
+        )
+        self.assertEqual(self.calls()[-1], self.build_calls()[0])
         for name in ("brand-new", "doc-links", "dotted.name", "vm-test"):
             self.assertIn(f"PASS     build checks.x86_64-linux.{name}", r.stdout)
         self.assert_lock_preserved()
@@ -1052,6 +1108,7 @@ class Selection(Harness):
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.built(), [])
+        self.assertEqual(self.evaluated_checks(), [])
         listed = [line for line in r.stdout.splitlines() if line in self.NAMES]
         self.assertEqual(listed, list(self.NAMES[1::3]))
         self.assertIn("shard 2/3 of checks.x86_64-linux: 4 of 11 checks", r.stdout)
@@ -1119,9 +1176,24 @@ class ExitStatus(Harness):
         self.assertEqual(self.built(), [])
 
     def test_build_exit_47_fails(self):
-        self.override(['"doc-links"^*'], "", config=LINUX)
+        self.override([check_drv("x86_64-linux", "doc-links") + "^*"], "", config=LINUX)
         r = self.drive("build-checks")
         self.assert_failed(r, "FAIL     build checks.x86_64-linux.doc-links")
+
+    def test_check_eval_exit_47_discards_plausible_drv_and_builds_the_rest(self):
+        self.override(
+            ['"pre-commit".drvPath', "--raw"],
+            check_drv("x86_64-linux", "pre-commit"),
+            config=LINUX,
+        )
+        r = self.drive("build-checks")
+        self.assert_failed(r, "FAIL     build checks.x86_64-linux.pre-commit")
+        self.assertEqual(len(self.build_calls()), 1)
+        self.assertEqual(
+            self.built(),
+            ['checks.x86_64-linux."doc-links"^*', 'checks.x86_64-linux."vm-test"^*'],
+        )
+        self.assert_lock_preserved()
 
     def test_lock_exit_47_fails(self):
         self.override(["flake", "metadata"], "{}")
@@ -1184,14 +1256,19 @@ class Failures(Harness):
             "PASS     build checks.x86_64-linux.vm-test",
         )
         self.assertEqual(len(self.build_calls()), 4)
-        self.assertEqual(len([a for a in self.build_calls()[0] if "#" in a]), 3)
+        targets = [
+            [a for a in call if a.endswith(".drv^*")] for call in self.build_calls()
+        ]
+        self.assertEqual(len(targets[0]), 3)
+        self.assertEqual(targets[1:], [[drv] for drv in targets[0]])
+        self.assertEqual(len(self.evaluated_checks()), 3)
+        self.assertFalse(any("#" in a for c in self.build_calls() for a in c))
         self.assertIn("retrying checks individually", r.stderr)
         self.assertIn("FAILED", r.stderr)
+        self.assert_lock_preserved()
 
     def test_check_eval_error_is_attributed_and_later_checks_are_built(self):
-        self.set_fixture(
-            config=LINUX, fail_build_eval=["checks.x86_64-linux.pre-commit"]
-        )
+        self.set_fixture(config=LINUX, fail_eval=["checks.x86_64-linux.pre-commit"])
         r = self.drive("build-checks")
         self.assert_failed(
             r,
@@ -1199,15 +1276,60 @@ class Failures(Harness):
             "FAIL     build checks.x86_64-linux.pre-commit",
             "PASS     build checks.x86_64-linux.vm-test",
         )
-        self.assertEqual(len(self.build_calls()), 4)
-        self.assertIn("retrying checks individually", r.stderr)
+        self.assertEqual(len(self.build_calls()), 1)
+        self.assertEqual(
+            self.built(),
+            ['checks.x86_64-linux."doc-links"^*', 'checks.x86_64-linux."vm-test"^*'],
+        )
+        self.assertEqual(r.stdout.count("FAIL     "), 1)
+        self.assertNotIn("retrying checks individually", r.stderr)
+        self.assert_lock_preserved()
+
+    def test_all_check_evaluations_failing_builds_nothing(self):
+        self.set_fixture(config=LINUX, fail_eval=["checks.x86_64-linux."])
+        r = self.drive("build-checks")
+        self.assert_failed(
+            r,
+            "FAIL     build checks.x86_64-linux.doc-links",
+            "FAIL     build checks.x86_64-linux.pre-commit",
+            "FAIL     build checks.x86_64-linux.vm-test",
+        )
+        self.assertEqual(len(self.evaluated_checks()), 3)
+        self.assertEqual(self.build_calls(), [])
+
+    def test_empty_check_drv_is_a_failure_and_other_checks_still_build(self):
+        self.set_fixture(config=LINUX, drv_paths={"checks.x86_64-linux.pre-commit": ""})
+        r = self.drive("build-checks")
+        self.assert_failed(r, "FAIL     build checks.x86_64-linux.pre-commit")
+        self.assertEqual(len(self.build_calls()), 1)
+        self.assertEqual(len(self.built()), 2)
+
+    def test_eval_and_build_failures_keep_names_aligned_during_retries(self):
+        self.set_fixture(
+            config=LINUX,
+            fail_eval=["checks.x86_64-linux.pre-commit"],
+            fail_build=["checks.x86_64-linux.vm-test"],
+        )
+        r = self.drive("build-checks")
+        self.assert_failed(
+            r,
+            "PASS     build checks.x86_64-linux.doc-links",
+            "FAIL     build checks.x86_64-linux.pre-commit",
+            "FAIL     build checks.x86_64-linux.vm-test",
+        )
+        self.assertEqual(len(self.build_calls()), 3)
+        self.assertEqual(len(self.evaluated_checks()), 3)
+        self.assertNotIn("PASS     build checks.x86_64-linux.pre-commit", r.stdout)
 
     def test_combined_failure_cannot_be_erased_by_successful_retries(self):
         self.set_fixture(
             config=LINUX,
             overrides=[
                 {
-                    "match": ['"doc-links"^*', '"vm-test"^*'],
+                    "match": [
+                        check_drv("x86_64-linux", "doc-links") + "^*",
+                        check_drv("x86_64-linux", "vm-test") + "^*",
+                    ],
                     "stdout": "",
                     "status": 1,
                 }
@@ -1412,7 +1534,12 @@ class Platforms(Harness):
         )
         for builders in cases:
             with self.subTest(builders=builders):
-                self.set_fixture(config={"builders": builders})
+                self.set_fixture(
+                    config={"builders": builders},
+                    drv_paths={
+                        "checks.x86_64-linux.doc-links": "/nix/store/local-instantiated.drv"
+                    },
+                )
                 r = self.drive(
                     "build-checks", "--system", "x86_64-linux", "--remote-builder"
                 )
@@ -1422,6 +1549,11 @@ class Platforms(Harness):
                 self.assertIn("not that a builder ran it", r.stdout)
                 self.assertNotIn("building through", r.stdout)
                 self.assertEqual(len(self.built()), 3)
+                self.assertEqual(len(self.evaluated_checks()), 3)
+                self.assertFalse(any("#" in a for c in self.build_calls() for a in c))
+                self.assertIn(
+                    "/nix/store/local-instantiated.drv^*", self.build_calls()[0]
+                )
                 self.assert_lock_preserved()
 
     def test_local_on_darwin_defers_non_native_checks_and_never_passes_them(self):
@@ -1609,7 +1741,7 @@ class Interface(Harness):
         self.assert_failed(r, "FAIL     build checks.x86_64-linux.doc-links")
         self.assertIn("::group::build checks.x86_64-linux (shard 1/1)", r.stdout)
         self.assertIn("::group::build checks.x86_64-linux.doc-links", r.stdout)
-        self.assertEqual(r.stdout.count("::group::"), 4)
+        self.assertEqual(r.stdout.count("::group::"), 7)
         self.assertEqual(r.stdout.count("::group::"), r.stdout.count("::endgroup::"))
 
     def test_task_check_routes_through_the_driver(self):
