@@ -68,8 +68,15 @@ DEFAULT_GRADER_TIMEOUT = 900
 DEFAULT_MAX_TOKENS = 16384
 # The agent gets the operator's environment (nix, ssh, the flake cache), less
 # anything that lets it reach outside the task: GitHub credentials would let it
-# read the merged PR it is re-deriving, and the API key is the runner's.
-SCRUBBED_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "LLAMA_API_KEY")
+# read the merged PR it is re-deriving, the LLM gateway key is the runner's,
+# and an OpenCode Go key would let the agent switch to a paid hosted model.
+SCRUBBED_ENV = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "LLAMA_API_KEY",
+    "OPENCODE_API_KEY",
+)
 # pi flags that make every cell see the same harness: no extensions, skills,
 # templates, MCP servers or project-local pi config, no startup network.
 # AGENTS.md discovery stays on: reading the repo's guidance is part of the work.

@@ -30,7 +30,9 @@
 # NixOS homes with local providers default OpenCode to terra/code because
 # Omnigent has no pre-session OpenCode model picker; revisit when
 # https://github.com/omnigent-ai/omnigent/issues/9392 is resolved. pi pins no
-# default; hosted providers remain selectable in-session.
+# default. The same sops homes declare the hosted OpenCode Go provider's
+# credential (hostedProviders), so its models are selectable in-session
+# without a per-machine /login or /connect.
 #
 # Keyless web search works without sops. pi uses direct MCP exposure so a small
 # model can call the tools without writing a codemode script. Hide Parallel's
@@ -102,6 +104,7 @@ _: {
       # independent of an option that doesn't exist on every host this
       # module lands on.
       llamaKeyPath = "${config.xdg.configHome}/sops-nix/secrets/llama-cpp-api-key";
+      opencodeGoKeyPath = "${config.xdg.configHome}/sops-nix/secrets/opencode-go-api-key";
 
       # One provider per inferenceFleet host, rendered into each agent's
       # config dialect. Aliases, context windows, modalities and thinking
@@ -277,13 +280,33 @@ _: {
           }
         ];
       };
+
+      # OpenCode Go, the operator's hosted subscription. Both agents ship it
+      # as the built-in provider `opencode-go`, with its URL and a model
+      # catalog that tracks the plan, so only the credential is declared:
+      # pi takes a credential-only entry (see pi.nix), OpenCode an options
+      # override. From llm.yaml, which these homes already read for the
+      # gateway key: reading coding-sandbox.yaml (the sandbox's own Go key)
+      # would make every sops workstation a recipient of the GitHub App key.
+      hostedProviders = {
+        sops.secrets."opencode-go/api_key" = {
+          sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+          path = opencodeGoKeyPath;
+        };
+
+        myPi.providers.opencode-go.apiKey = "!cat ${opencodeGoKeyPath}";
+        myOpenCode.providers.opencode-go.options.apiKey = "{file:${opencodeGoKeyPath}}";
+      };
     in
     {
       imports = [
         inputs.self.modules.homeManager.pi
         inputs.self.modules.homeManager.opencode
       ]
-      ++ lib.optional hasSops localInference;
+      ++ lib.optionals hasSops [
+        localInference
+        hostedProviders
+      ];
 
       # Published so another HM module can run the *same* agent CLIs this
       # aspect installs rather than a second copy from a different nixpkgs

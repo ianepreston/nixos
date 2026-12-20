@@ -144,6 +144,17 @@ in
           # workstations' agents use (vibes.nix).
           domains = lib.mapAttrsToList (_: route: route.host) inputs.self.lib.workstationLlmGateway.routes;
         };
+        opencode = {
+          description = "OpenCode Go API key for pi's and OpenCode's built-in opencode-go provider";
+          # Both agents read this variable natively, so the guest's agent
+          # bundles need no provider config. A sandbox-only key, separate
+          # from the workstations' one in llm.yaml, so it can be revoked
+          # alone if guest code leaks it.
+          env = "OPENCODE_API_KEY";
+          sopsFile = "coding-sandbox.yaml";
+          key = "opencode-go/api_key";
+          domains = [ "opencode.ai" ];
+        };
       };
       sessionSecretName = name: "coding-sandbox/session_secrets/${name}";
       secretCatalog = pkgs.writeText "coding-sandbox-secrets.json" (

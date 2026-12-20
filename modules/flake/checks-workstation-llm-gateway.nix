@@ -150,16 +150,19 @@ let
     );
 
   # Each consumer's local providers and sops secret against `expected`.
+  # Local providers are the pi entries with a baseUrl; a credential-only
+  # override of a built-in hosted provider (opencode-go) has none.
   consumerProblems =
     label: flake: expected:
     lib.concatMap (
       host:
       let
         home = homeOf flake host;
+        localNames = lib.attrNames (lib.filterAttrs (_: p: p.baseUrl != null) home.myPi.providers);
       in
       lib.optional (
-        lib.attrNames home.myPi.providers != lib.attrNames fleet
-      ) "${label}: ${host}'s pi providers are ${show (lib.attrNames home.myPi.providers)}, not the fleet"
+        localNames != lib.attrNames fleet
+      ) "${label}: ${host}'s local pi providers are ${show localNames}, not the fleet"
       ++ lib.concatMap (
         backend:
         lib.optional (home.myPi.providers.${backend}.baseUrl != expected.routes.${backend}.url)

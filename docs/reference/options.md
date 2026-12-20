@@ -4255,8 +4255,8 @@ Additive provider declarations rendered into one models.json. Work-only provider
 
 pi API dialect, such as openai-responses or anthropic-messages.
 
-- **Type:** `string`
-- **Default:** `"openai-completions"`
+- **Type:** `null or string`
+- **Default:** `if baseUrl != null then "openai-completions" else null`
 - **Declared in:** [`modules/programs/pi.nix`](../../modules/programs/pi.nix)
 
 ### `myPi.providers.<name>.apiKey`
@@ -4269,18 +4269,18 @@ Runtime credential reference, for example !command or $ENV_VAR; never a secret v
 
 ### `myPi.providers.<name>.baseUrl`
 
-API base URL, before pi adds its API-specific path.
+API base URL, before pi adds its API-specific path. Null for an entry that only sets a built-in provider's credential.
 
-- **Type:** `string`
-- **Default:** none (required)
+- **Type:** `null or string`
+- **Default:** `null`
 - **Declared in:** [`modules/programs/pi.nix`](../../modules/programs/pi.nix)
 
 ### `myPi.providers.<name>.models`
 
-Models advertised by this provider, with optional pi metadata.
+Models advertised by this provider, with optional pi metadata. Empty for a built-in provider, whose own catalog applies.
 
 - **Type:** `list of (open submodule of (JSON value))`
-- **Default:** none (required)
+- **Default:** `[ ]`
 - **Declared in:** [`modules/programs/pi.nix`](../../modules/programs/pi.nix)
 
 ### `myPi.providers.<name>.models.*.id`
