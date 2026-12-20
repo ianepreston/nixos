@@ -842,9 +842,11 @@ VM lifecycle, cache behaviour, and current limits are in the
 `~/.pi/agent/models.json` writer on Linux and macOS. Enable it with
 `myPi.enable = true` and contribute providers through `myPi.providers`.
 Providers have typed URL, API, credential-reference and model fields, with
-extensible JSON metadata for each API's compatibility flags. Duplicate model
-IDs within a provider fail evaluation. Credentials are runtime references,
-never token values embedded in Nix.
+extensible JSON metadata for each API's compatibility flags. An entry with no
+`baseUrl` sets only the credential of one of pi's built-in providers, which
+keeps its own URL, API and model catalog. Duplicate model IDs within a
+provider fail evaluation. Credentials are runtime references, never token
+values embedded in Nix.
 
 `vibes` imports this module and contributes the Linux inference providers;
 `work` imports it directly without a local provider. Internal work endpoints,
@@ -852,6 +854,18 @@ model lists and OAuth helper commands live in the private `nix-secrets` work
 Home Manager module, which contributes to the same option.
 Each enabled host gets one Nix-managed pi installation, without pulling the
 rest of `vibes` into the Mac.
+
+On the same sops-enabled NixOS homes, `vibes` also declares the hosted
+OpenCode Go subscription for pi and OpenCode. Both ship it as the built-in
+provider `opencode-go`, so only its credential is declared:
+`opencode-go/api_key` in nix-secrets' `sops/llm.yaml`, installed at
+`~/.config/sops-nix/secrets/opencode-go-api-key` and referenced as
+`!cat <path>` (pi) and `{file:<path>}` (OpenCode). The model list comes from
+each agent's built-in catalog, and no Go model is a default. A credential
+stored earlier by `/login` (pi) or `/connect` (OpenCode) may shadow the
+declared key; log out of the provider to use the sops-managed one. Coding
+sandboxes get their own key through the `opencode`
+[session secret](../coding-sandbox.md#session-secrets).
 
 On first activation of a Nix-managed `models.json`, Home Manager backs up any
 existing regular file with the configured `.hm-backup` extension. Confirm the
@@ -927,7 +941,8 @@ On NixOS homes that render the local providers, opencode defaults to
 `terra/code` because Omnigent has no pre-session opencode model picker; revisit
 this default when
 [upstream #9392](https://github.com/omnigent-ai/omnigent/issues/9392) is resolved.
-pi pins no default model. Hosted providers remain selectable in-session.
+pi pins no default model. The declared OpenCode Go provider and any other
+hosted provider remain selectable in-session.
 
 Both use the flake's pinned `nixpkgs-unstable` packages, served by
 `cache.nixos.org`. pi's community flake would add transitive inputs and a

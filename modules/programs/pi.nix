@@ -30,30 +30,45 @@
           description = "Model identifier sent to this provider.";
         };
       };
-      providerType = lib.types.submodule {
-        # Keep provider-specific compatibility flags and native API fields
-        # extensible without copying pi's evolving schema into Nix.
-        freeformType = json.type;
-        options = {
-          baseUrl = lib.mkOption {
-            type = lib.types.str;
-            description = "API base URL, before pi adds its API-specific path.";
+      # An entry with a baseUrl declares a custom provider. One without it
+      # overrides only the credential of a pi built-in provider (such as
+      # opencode-go), which keeps its own URL, dialect and model catalog;
+      # a rendered default `api` would replace the built-in's dialect.
+      providerType = lib.types.submodule (
+        { config, ... }:
+        {
+          # Keep provider-specific compatibility flags and native API fields
+          # extensible without copying pi's evolving schema into Nix.
+          freeformType = json.type;
+          options = {
+            baseUrl = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "API base URL, before pi adds its API-specific path. Null for an entry that only sets a built-in provider's credential.";
+            };
+            api = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = if config.baseUrl != null then "openai-completions" else null;
+              defaultText = lib.literalExpression ''if baseUrl != null then "openai-completions" else null'';
+              description = "pi API dialect, such as openai-responses or anthropic-messages.";
+            };
+            apiKey = lib.mkOption {
+              type = lib.types.str;
+              description = "Runtime credential reference, for example !command or $ENV_VAR; never a secret value.";
+            };
+            models = lib.mkOption {
+              type = lib.types.listOf modelType;
+              default = [ ];
+              description = "Models advertised by this provider, with optional pi metadata. Empty for a built-in provider, whose own catalog applies.";
+            };
           };
-          api = lib.mkOption {
-            type = lib.types.str;
-            default = "openai-completions";
-            description = "pi API dialect, such as openai-responses or anthropic-messages.";
-          };
-          apiKey = lib.mkOption {
-            type = lib.types.str;
-            description = "Runtime credential reference, for example !command or $ENV_VAR; never a secret value.";
-          };
-          models = lib.mkOption {
-            type = lib.types.listOf modelType;
-            description = "Models advertised by this provider, with optional pi metadata.";
-          };
-        };
-      };
+        }
+      );
+      # Unset options and an empty model list are left out, so a
+      # credential-only entry renders as just its apiKey.
+      renderProvider = lib.filterAttrs (
+        name: value: value != null && !(name == "models" && value == [ ])
+      );
     in
     {
       options.myPi = {
@@ -79,7 +94,9 @@
         home = {
           packages = [ cfg.package ];
           file.".pi/agent/models.json" = lib.mkIf (cfg.providers != { }) {
-            source = json.generate "pi-models.json" { inherit (cfg) providers; };
+            source = json.generate "pi-models.json" {
+              providers = lib.mapAttrs (_: renderProvider) cfg.providers;
+            };
           };
           file.".pi/agent/mcp.json" = lib.mkIf (cfg.mcpServers != { }) {
             source = json.generate "pi-mcp.json" { inherit (cfg) mcpServers; };
