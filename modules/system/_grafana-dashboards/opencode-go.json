@@ -366,11 +366,814 @@
     {
       "id": 7,
       "type": "row",
-      "title": "Cost per model",
+      "title": "Peak-hour pricing",
       "collapsed": false,
       "gridPos": {
         "x": 0,
         "y": 15,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "title": "Models with time-of-day pricing",
+      "description": "Models whose list price is multiplied at some times of day, from the multiplier rules in /v1/models. Changes in counts down to the next switch between rates; Then × is the rate after it. The % / Mtok columns use the same blend as the cost table at the off-peak and peak rates.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "max by (model) (opencode_go_model_price_multiplier_next_change_seconds) - time()",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "max by (model) (opencode_go_model_price_multiplier_next)",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "expr": "(100 * ((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier_offpeak) / max by (model) (opencode_go_model_monthly_limit_dollars)) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "E",
+          "expr": "(100 * ((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier_peak) / max by (model) (opencode_go_model_monthly_limit_dollars)) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "Value #A",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Price × now",
+              "Value #B": "Changes in",
+              "Value #C": "Then ×",
+              "Value #D": "Off-peak % / Mtok",
+              "Value #E": "Peak % / Mtok",
+              "model": "Model"
+            },
+            "indexByName": {
+              "model": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Price × now"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1.01
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Changes in"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dtdurations"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Then ×"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*% / Mtok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 10,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "type": "state-timeline",
+      "title": "Price multiplier, last 7 days",
+      "description": "When each time-of-day-priced model was at peak (red) or off-peak (green) rates, in the dashboard's time zone. The rules repeat weekly, so the past week shows when it will be cheaper.",
+      "timeFrom": "7d",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) ((max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak)) @ end())",
+          "legendFormat": "{{model}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1.01
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "off-peak",
+                  "color": "green"
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": 1.01,
+                "to": 1000,
+                "result": {
+                  "text": "peak",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 10,
+        "y": 16,
+        "w": 14,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Capability vs cost",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "xychart",
+      "title": "Effective cost vs tier",
+      "description": "One point per model: x is % of the monthly allowance per million blended tokens (lower is cheaper), y is capability. Hover a point for the model. Up and to the left is better value.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "(100 * (((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier)) / max by (model) (opencode_go_model_monthly_limit_dollars)) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "max by (model) (opencode_go_model_capability_tier) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "Value #A",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              },
+              {
+                "fieldName": "Value #B",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "% allowance / Mtok",
+              "Value #B": "Tier (1 fast … 4 frontier)",
+              "model": "Model"
+            },
+            "indexByName": {
+              "model": 0,
+              "Value #A": 1,
+              "Value #B": 2
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "show": "points",
+            "pointSize": {
+              "fixed": 9
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% allowance / Mtok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tier (1 fast … 4 frontier)"
+            },
+            "properties": [
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 5
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "mapping": "manual",
+        "series": [
+          {
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 0
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "% allowance / Mtok"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "Tier (1 fast … 4 frontier)"
+              }
+            }
+          }
+        ],
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "type": "xychart",
+      "title": "Effective cost vs Databricks AI Index quality",
+      "description": "One point per model: x is % of the monthly allowance per million blended tokens (lower is cheaper), y is capability. Hover a point for the model. Up and to the left is better value.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "(100 * (((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier)) / max by (model) (opencode_go_model_monthly_limit_dollars)) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "max by (model) (opencode_go_model_capability_score{source=\"databricks-ai-index\",metric=\"quality\"}) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "Value #A",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              },
+              {
+                "fieldName": "Value #B",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "% allowance / Mtok",
+              "Value #B": "Databricks quality",
+              "model": "Model"
+            },
+            "indexByName": {
+              "model": 0,
+              "Value #A": 1,
+              "Value #B": 2
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "show": "points",
+            "pointSize": {
+              "fixed": 9
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% allowance / Mtok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "mapping": "manual",
+        "series": [
+          {
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 0
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "% allowance / Mtok"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "Databricks quality"
+              }
+            }
+          }
+        ],
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 12,
+        "y": 25,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Capability and cost",
+      "description": "Tier and scores come from modules/apps/_opencode-go-metrics/capability.json; its README says how tiers are assigned. Databricks $/task is that benchmark's own measured cost per task at list price, a different measure from % allowance / Mtok.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (model) (opencode_go_model_capability_tier) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "max by (model) (opencode_go_model_capability_score{source=\"databricks-ai-index\",metric=\"quality\"}) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "max by (model) (opencode_go_model_capability_score{source=\"databricks-ai-index\",metric=\"cost_per_task_dollars\"}) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "expr": "(100 * (((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier)) / max by (model) (opencode_go_model_monthly_limit_dollars)) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Tier",
+              "Value #B": "Databricks quality",
+              "Value #C": "Databricks $/task",
+              "Value #D": "% allowance / Mtok",
+              "model": "Model"
+            },
+            "indexByName": {
+              "model": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tier"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "fast"
+                      },
+                      "2": {
+                        "text": "workhorse"
+                      },
+                      "3": {
+                        "text": "strong"
+                      },
+                      "4": {
+                        "text": "frontier"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Databricks quality"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Databricks $/task"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% allowance / Mtok"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Tier",
+            "desc": true
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Cost per model",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -625,815 +1428,12 @@
         ],
         "cellHeight": "sm"
       },
-      "id": 8,
-      "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 24,
-        "h": 14
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "id": 9,
-      "type": "row",
-      "title": "Peak-hour pricing",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 30,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "type": "table",
-      "title": "Models with time-of-day pricing",
-      "description": "Models whose list price is multiplied at some times of day, from the multiplier rules in /v1/models. Changes in counts down to the next switch between rates; Then × is the rate after it. The % / Mtok columns use the same blend as the cost table at the off-peak and peak rates.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "max by (model) (opencode_go_model_price_multiplier_next_change_seconds) - time()",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "C",
-          "expr": "max by (model) (opencode_go_model_price_multiplier_next)",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "D",
-          "expr": "(100 * ((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier_offpeak) / max by (model) (opencode_go_model_monthly_limit_dollars)) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "E",
-          "expr": "(100 * ((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier_peak) / max by (model) (opencode_go_model_monthly_limit_dollars)) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "filterByValue",
-          "options": {
-            "type": "exclude",
-            "match": "any",
-            "filters": [
-              {
-                "fieldName": "Value #A",
-                "config": {
-                  "id": "isNull",
-                  "options": {}
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "Price × now",
-              "Value #B": "Changes in",
-              "Value #C": "Then ×",
-              "Value #D": "Off-peak % / Mtok",
-              "Value #E": "Peak % / Mtok",
-              "model": "Model"
-            },
-            "indexByName": {
-              "model": 0,
-              "Value #A": 1,
-              "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4,
-              "Value #E": 5
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "decimals": 2
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Price × now"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 1
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background"
-                }
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "red",
-                      "value": 1.01
-                    }
-                  ]
-                }
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "thresholds"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Changes in"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dtdurations"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Then ×"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*% / Mtok"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "id": 10,
-      "gridPos": {
-        "x": 0,
-        "y": 31,
-        "w": 10,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "type": "state-timeline",
-      "title": "Price multiplier, last 7 days",
-      "description": "When each time-of-day-priced model was at peak (red) or off-peak (green) rates, in the dashboard's time zone. The rules repeat weekly, so the past week shows when it will be cheaper.",
-      "timeFrom": "7d",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
-          "legendFormat": "{{model}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 1.01
-              }
-            ]
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "off-peak",
-                  "color": "green"
-                }
-              }
-            },
-            {
-              "type": "range",
-              "options": {
-                "from": 1.01,
-                "to": 1000,
-                "result": {
-                  "text": "peak",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "custom": {
-            "fillOpacity": 70,
-            "lineWidth": 0
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "legend": {
-          "showLegend": false
-        },
-        "tooltip": {
-          "mode": "single"
-        }
-      },
-      "id": 11,
-      "gridPos": {
-        "x": 10,
-        "y": 31,
-        "w": 14,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "id": 12,
-      "type": "row",
-      "title": "Capability vs cost",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 39,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "type": "xychart",
-      "title": "Effective cost vs tier",
-      "description": "One point per model: x is % of the monthly allowance per million blended tokens (lower is cheaper), y is capability. Hover a point for the model. Up and to the left is better value.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "(100 * (((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier)) / max by (model) (opencode_go_model_monthly_limit_dollars)) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "max by (model) (opencode_go_model_capability_tier) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "filterByValue",
-          "options": {
-            "type": "exclude",
-            "match": "any",
-            "filters": [
-              {
-                "fieldName": "Value #A",
-                "config": {
-                  "id": "isNull",
-                  "options": {}
-                }
-              },
-              {
-                "fieldName": "Value #B",
-                "config": {
-                  "id": "isNull",
-                  "options": {}
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "% allowance / Mtok",
-              "Value #B": "Tier (1 fast … 4 frontier)",
-              "model": "Model"
-            },
-            "indexByName": {
-              "model": 0,
-              "Value #A": 1,
-              "Value #B": 2
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "show": "points",
-            "pointSize": {
-              "fixed": 9
-            }
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "% allowance / Mtok"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Tier (1 fast … 4 frontier)"
-            },
-            "properties": [
-              {
-                "id": "min",
-                "value": 0
-              },
-              {
-                "id": "max",
-                "value": 5
-              },
-              {
-                "id": "decimals",
-                "value": 0
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "mapping": "manual",
-        "series": [
-          {
-            "frame": {
-              "matcher": {
-                "id": "byIndex",
-                "options": 0
-              }
-            },
-            "x": {
-              "matcher": {
-                "id": "byName",
-                "options": "% allowance / Mtok"
-              }
-            },
-            "y": {
-              "matcher": {
-                "id": "byName",
-                "options": "Tier (1 fast … 4 frontier)"
-              }
-            }
-          }
-        ],
-        "tooltip": {
-          "mode": "single"
-        },
-        "legend": {
-          "showLegend": false
-        }
-      },
-      "id": 13,
-      "gridPos": {
-        "x": 0,
-        "y": 40,
-        "w": 12,
-        "h": 10
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "type": "xychart",
-      "title": "Effective cost vs Databricks AI Index quality",
-      "description": "One point per model: x is % of the monthly allowance per million blended tokens (lower is cheaper), y is capability. Hover a point for the model. Up and to the left is better value.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "(100 * (((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier)) / max by (model) (opencode_go_model_monthly_limit_dollars)) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "max by (model) (opencode_go_model_capability_score{source=\"databricks-ai-index\",metric=\"quality\"}) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "filterByValue",
-          "options": {
-            "type": "exclude",
-            "match": "any",
-            "filters": [
-              {
-                "fieldName": "Value #A",
-                "config": {
-                  "id": "isNull",
-                  "options": {}
-                }
-              },
-              {
-                "fieldName": "Value #B",
-                "config": {
-                  "id": "isNull",
-                  "options": {}
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "% allowance / Mtok",
-              "Value #B": "Databricks quality",
-              "model": "Model"
-            },
-            "indexByName": {
-              "model": 0,
-              "Value #A": 1,
-              "Value #B": 2
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "show": "points",
-            "pointSize": {
-              "fixed": 9
-            }
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "% allowance / Mtok"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "mapping": "manual",
-        "series": [
-          {
-            "frame": {
-              "matcher": {
-                "id": "byIndex",
-                "options": 0
-              }
-            },
-            "x": {
-              "matcher": {
-                "id": "byName",
-                "options": "% allowance / Mtok"
-              }
-            },
-            "y": {
-              "matcher": {
-                "id": "byName",
-                "options": "Databricks quality"
-              }
-            }
-          }
-        ],
-        "tooltip": {
-          "mode": "single"
-        },
-        "legend": {
-          "showLegend": false
-        }
-      },
-      "id": 14,
-      "gridPos": {
-        "x": 12,
-        "y": 40,
-        "w": 12,
-        "h": 10
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "type": "table",
-      "title": "Capability and cost",
-      "description": "Tier and scores come from modules/apps/_opencode-go-metrics/capability.json; its README says how tiers are assigned. Databricks $/task is that benchmark's own measured cost per task at list price, a different measure from % allowance / Mtok.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "max by (model) (opencode_go_model_capability_tier) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "max by (model) (opencode_go_model_capability_score{source=\"databricks-ai-index\",metric=\"quality\"}) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "C",
-          "expr": "max by (model) (opencode_go_model_capability_score{source=\"databricks-ai-index\",metric=\"cost_per_task_dollars\"}) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "D",
-          "expr": "(100 * (((1 - $output_share) * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"input\"}) + $output_share * max by (model) (opencode_go_model_price_dollars_per_mtok{kind=\"output\"})) * max by (model) (opencode_go_model_price_multiplier)) / max by (model) (opencode_go_model_monthly_limit_dollars)) * on (model) max by (model) (opencode_go_model_info{type=~\"$type\"})",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "Value #A": "Tier",
-              "Value #B": "Databricks quality",
-              "Value #C": "Databricks $/task",
-              "Value #D": "% allowance / Mtok",
-              "model": "Model"
-            },
-            "indexByName": {
-              "model": 0,
-              "Value #A": 1,
-              "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "decimals": 2
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Tier"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 0
-              },
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "1": {
-                        "text": "fast"
-                      },
-                      "2": {
-                        "text": "workhorse"
-                      },
-                      "3": {
-                        "text": "strong"
-                      },
-                      "4": {
-                        "text": "frontier"
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Databricks quality"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Databricks $/task"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "% allowance / Mtok"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Tier",
-            "desc": true
-          }
-        ],
-        "cellHeight": "sm"
-      },
       "id": 15,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 48,
         "w": 24,
-        "h": 12
+        "h": 14
       },
       "datasource": {
         "type": "prometheus",
