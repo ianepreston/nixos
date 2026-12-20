@@ -49,6 +49,10 @@
           headers.Authorization = "Bearer \${DOCS_TOKEN}";
         };
       };
+      # A credential-only override of a pi built-in provider.
+      builtin = {
+        myPi.providers.opencode-go.apiKey = "!cat /path/opencode-go-key";
+      };
       search = {
         myPi.mcpServers.search = {
           url = "https://search.example.invalid/mcp";
@@ -61,6 +65,7 @@
           local
           remote
           search
+          builtin
         ]).config;
       duplicate =
         builtins.tryEval
@@ -73,11 +78,13 @@
         assert
           lib.attrNames merged.myPi.providers == [
             "local"
+            "opencode-go"
             "work"
           ];
         assert merged.myPi.providers.work.compat.supportsEagerToolInputStreaming == false;
         assert merged.myPi.providers.work.authHeader;
         assert merged.myPi.providers.local.api == "openai-completions";
+        assert merged.myPi.providers.opencode-go.api == null;
         assert !(merged.home.file ? ".pi/agent/settings.json");
         assert !(merged.home.file ? ".pi/agent/auth.json");
         assert !(merged.home.file ? ".pi/agent/mcp-auth.json");
@@ -94,7 +101,9 @@
         pkgs.runCommand "pi-provider-composition" { nativeBuildInputs = [ pkgs.jq ]; }
           ''
             jq -e '
-              (.providers | keys) == ["local", "work"] and
+              (.providers | keys) == ["local", "opencode-go", "work"] and
+              .providers.local.api == "openai-completions" and
+              .providers."opencode-go" == {apiKey: "!cat /path/opencode-go-key"} and
               .providers.local.models[0].contextWindow == 32768 and
               .providers.work.api == "anthropic-messages" and
               .providers.work.compat.supportsEagerToolInputStreaming == false

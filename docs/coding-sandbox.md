@@ -461,14 +461,15 @@ variable. Each catalog entry sets one environment variable:
 | Name | Variable | For |
 | --- | --- | --- |
 | `llm` | `LLAMA_API_KEY` | every route of the [workstation LLM gateway](../modules/system/_inference/README.md#the-workstation-gateway), one per inference backend |
+| `opencode` | `OPENCODE_API_KEY` | `opencode.ai`: the OpenCode Go subscription, through pi's and OpenCode's built-in `opencode-go` provider |
 
 `sandbox plan` lists each grant with its variable and its domains, and
 reports whether the project's network policy reaches each domain (`granted`,
-`granted by internal_cidrs`, `open network`, or `NOT GRANTED`). A secret
-grants no network reach of its own: without a matching `internal_domains` or
-`internal_cidrs` grant, the guest holds a key for a service it cannot
-contact. Values never appear in `plan`, the recorded policy, a log, or a
-process argument.
+`granted by internal_cidrs`, `granted by public_domains`, `public internet`,
+`open network`, or `NOT GRANTED`). A secret grants no network reach of its
+own: without a network policy that reaches its domains, the guest holds a key
+for a service it cannot contact. Values never appear in `plan`, the recorded
+policy, a log, or a process argument.
 
 Delivery follows the [GitHub session credential](#github-session-credential):
 immediately before each `sandbox shell` or `sandbox exec`, the launcher reads
@@ -480,11 +481,10 @@ and no catalog entry may set the GitHub credential's names. The start
 confirmation gains `WITH SECRETS` (or `AND SECRETS` after `WITH GITHUB`), and
 changing the grants means destroying and recreating the VM.
 
-The threat model differs from GitHub's. These secrets are long-lived keys for
-internal services that are not reachable from the internet, and guest code
-can read and copy them. The boundary is what the agent can reach and what the
-key itself permits, so give sandboxes their own key wherever the service
-supports one. To revoke a secret, rotate the value its catalog entry names in
+The threat model differs from GitHub's. These secrets are long-lived keys,
+and guest code can read and copy them. The boundary is what the agent can
+reach and what the key itself permits, so give sandboxes their own key
+wherever the service supports one. To revoke a secret, rotate the value its catalog entry names in
 `nix-secrets` and redeploy the hosts that read it. Each new session reads the
 new value; no VM needs recreating.
 
@@ -496,6 +496,15 @@ servers' `llm-terra` Caddy route checks this one and forwards the primary key
 hosts must read it, and `coding-sandbox.yaml` deliberately excludes servers.
 Rotating it touches only amos1's llama-server and the servers' Caddy; the
 fleet's own clients keep the primary key.
+
+`opencode` is `opencode-go/api_key` in `sops/coding-sandbox.yaml`, the
+sandboxes' own OpenCode console key beside the workstations' one in
+`sops/llm.yaml`, so revoking it in the console cuts off only sandboxes. Both
+guest agents read `OPENCODE_API_KEY` natively, so the agent bundles stay free
+of provider config. `opencode.ai` is a public domain: `public` and `open` modes reach it,
+and a `restricted` project needs it in `public_domains`. The same variable
+also authenticates OpenCode Zen (pay-per-use, provider `opencode`), so the
+guest agents may list Zen models too.
 
 Secrets come from sops-nix, so the same hosts that can mint GitHub tokens
 provision them (`terra` and `luna`). On the `work` Mac every entry reports
