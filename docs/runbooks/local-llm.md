@@ -867,6 +867,14 @@ declared key; log out of the provider to use the sops-managed one. Coding
 sandboxes get their own key through the `opencode`
 [session secret](../coding-sandbox.md#session-secrets).
 
+The servers poll the same key's quota: the **OpenCode Go** Grafana dashboard
+shows each usage window, the effective cost of each Go model as a share of the
+allowance, and capability against that cost. `OpenCodeGoWeeklyHigh` and
+`OpenCodeGoRateLimited` alert before a window runs out. The collector is
+`modules/apps/opencode-go-metrics.nix`. Its hand-kept capability data and how
+to refresh it are in
+[`modules/apps/_opencode-go-metrics/README.md`](../../modules/apps/_opencode-go-metrics/README.md).
+
 On first activation of a Nix-managed `models.json`, Home Manager backs up any
 existing regular file with the configured `.hm-backup` extension. Confirm the
 Nix providers cover what you need before relying on the backup. After a

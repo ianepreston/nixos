@@ -34,6 +34,7 @@
         # Imported everywhere but off until a host sets `myOmnigent.enable`
         # (hpp-1 as dev, amos1 as prod); see modules/apps/omnigent.nix.
         omnigent
+        opencode-go-metrics
         paperless-ngx
         pinchflat
         profilarr

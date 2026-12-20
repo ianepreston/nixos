@@ -1,0 +1,13 @@
+{
+  "models": {
+    "claude-haiku-5-5": { "databricks-ai-index": "Claude Haiku 5.5 (claude code)" },
+    "deepseek-v4.1-flash": { "databricks-ai-index": "DeepSeek V4.1 Flash 1017 (codex)" },
+    "gemini-4-argon": { "databricks-ai-index": "Gemini Argon 4 (codex)" },
+    "glm-5.3-flash": { "databricks-ai-index": "GLM 5.3 Flash (claude code)" },
+    "glm-5.4": { "databricks-ai-index": "GLM 5.4 (claude code)" },
+    "gpt-6-luna": { "databricks-ai-index": "GPT 6 Luna (claude code)" },
+    "grok-4.7": { "databricks-ai-index": "Grok 4.7 (codex)" },
+    "kimi-k3.1-pro": { "databricks-ai-index": "Kimi K3.1 Pro (claude code)" },
+    "kimi-k3.1-pro-fast": { "databricks-ai-index": "Kimi K3.1 Pro (claude code)" }
+  }
+}
