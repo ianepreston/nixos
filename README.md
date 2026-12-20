@@ -160,7 +160,7 @@ to the services that consume them (in `modules/system/` or, for `myAuthentik.*`,
   secret pair, contributes a blueprint dir, stacks the necessary worker-side env
   vars onto authentik, and optionally renders a per-app env file consumed by the
   upstream image.
-- `myAuthentik.forwardAuthApps.<name>` — for apps that don't speak OIDC:
+- `myAuthentik.forwardAuthApps.<name>` — for hosts Authentik gates at the edge:
   generates the proxy provider/application/policy binding blueprint and a Caddy
   `forward_auth` route in one go (the embedded outpost's `providers` list is
   owned by a single merged blueprint per host so apps don't clobber each other).

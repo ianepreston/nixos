@@ -33,7 +33,8 @@ List what the app needs, then copy the closest existing module as a template:
 | --------------------------- | ------------------------------------------ | -------------------------------- |
 | Native + postgres + OIDC    | `myPostgresApp`, `myAuthentik.oidcApps`    | `modules/apps/tandoor.nix`       |
 | Multi-unit native app       | list every unit in `appRestartUnit`        | `modules/apps/paperless-ngx.nix` |
-| App with its own API key    | `myAuthentik.forwardAuthApps` + `bypassAuthPaths` | `modules/apps/radarr.nix`  |
+| Authentik-gated, own API key | `myAuthentik.forwardAuthApps` + `bypassAuthPaths` | `modules/apps/radarr.nix`  |
+| Authentik-gated static site | `myAuthentik.forwardAuthApps` + `static`   | `modules/apps/acb.nix`           |
 | NFS media access            | run as `server-${env}:servers`             | `modules/apps/jellyfin.nix`      |
 | Upstream flake module       | flake input, `myPostgresApp`               | `modules/apps/sparkyfitness.nix` |
 
@@ -72,14 +73,14 @@ over the module as well. Checklist:
       host alias or service port; the contract publishes Podman's default
       network and doesn't authorize pinning or recreating it
       ([architecture.md](../../docs/agents/architecture.md#cross-cutting-option-surfaces))
-- [ ] `myCaddy.apps.<app>` route through the typed fields: `upstream`
-      (`port`, or a producer's `url`; `headerUp`, `flushInterval`,
-      `transport` when the app documents them) or `static`. Raw
-      `routeConfig` is only for routing those can't express (several handles
-      on one host); a bare `reverse_proxy` there fails evaluation. A
-      forward-auth app sets `port` plus `proxy` / `static` on its
-      `forwardAuthApps` entry instead
-      ([server-apps.md](../../docs/server-apps.md))
+- [ ] Choose the gate, then declare the route once
+      ([route ownership](../../docs/agents/authentik.md)). If Authentik gates
+      the edge, write only `myAuthentik.forwardAuthApps.<app>` (`radarr.nix`,
+      `acb.nix`). If the app logs users in itself, or the host is
+      deliberately anonymous, write `myCaddy.apps.<app>` (`miniflux.nix`,
+      `jellyfin.nix`, gatus's `status`). Declare the backend with the typed
+      fields ([server-apps.md](../../docs/server-apps.md)); raw `routeConfig`
+      only for routing they can't express (`sparkyfitness.nix`)
 - [ ] Integration through `myServiceEndpoints`: publish what another module
       reaches (`url` + `unit`, `containerUrl` if containers can reach it,
       `publicUrl` from this app's own `myCaddy.apps.<app>.host` if others
@@ -104,10 +105,11 @@ over the module as well. Checklist:
       `connection` instead of restating them. List every unit that opens a
       connection in `consumerService`; the app still owns its own ordering on
       `connection.readinessUnits` and its env template's `restartUnits`
-- [ ] `myAuthentik.oidcApps.<app>` + `<app>-blueprints/` dir, or
-      `forwardAuthApps` with verified `bypassAuthPaths`; homepage tile via the
-      `homepage` attr (or `myHomepage.tiles`); an OIDC tile needs a matching
-      Caddy route ([OIDC guidance](../../docs/agents/authentik.md))
+- [ ] For an OIDC app, `myAuthentik.oidcApps.<app>` under the route's name
+      + `<app>-blueprints/`; for forward-auth, verified `bypassAuthPaths` and
+      any bearer policy. Optional homepage tile via the entry's `homepage`
+      attr, or `myHomepage.tiles` for a direct non-OIDC route
+      ([authentik.md](../../docs/agents/authentik.md))
 - [ ] `myAppState.<app>` (preservation + backup; per-app restic excludes
       through its `backup` policy)
 - [ ] `myRecovery.apps.<app>` with the right `kind`, `order`, `health.url`

@@ -331,7 +331,8 @@
             and (optionally) a homepage tile. One blueprint owns the
             embedded outpost's `providers` list, so every forward-auth
             app on the host must register through this option rather than
-            emitting its own outpost block.
+            emitting its own outpost block. Declare nothing in
+            `myCaddy.apps.<name>` for these; the route is generated.
           '';
           type = lib.types.attrsOf (
             lib.types.submodule (

@@ -59,8 +59,9 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
     `modules/apps/sparkyfitness.nix`). A `routeConfig` that is only
     `reverse_proxy <target>` fails evaluation.
 
-  An app that doesn't speak OIDC registers through
-  `myAuthentik.forwardAuthApps.<name>` instead, with `port` (and `upstreamHost`)
+  A host Authentik gates registers through
+  `myAuthentik.forwardAuthApps.<name>` instead (see the route-ownership rule in
+  [authentik.md](agents/authentik.md)), with `port` (and `upstreamHost`)
   for the backend, the same typed fields under `proxy`, or `static`; see the
   [Authentik runbook](runbooks/authentik-sso.md#forward-auth-via-caddy). The
   wildcard vhost in `modules/system/caddy.nix` folds every route into one

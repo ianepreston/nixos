@@ -1166,7 +1166,8 @@ binding (default group: Infrastructure), plus a Caddy route
 and (optionally) a homepage tile. One blueprint owns the
 embedded outpost's `providers` list, so every forward-auth
 app on the host must register through this option rather than
-emitting its own outpost block.
+emitting its own outpost block. Declare nothing in
+`myCaddy.apps.<name>` for these; the route is generated.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
@@ -1853,9 +1854,9 @@ single-page app that routes client-side.
 
 Reverse-proxy this app to one upstream: the common case.
 Set exactly one of `upstream`, `static` and
-`routeConfig`. Apps that don't speak OIDC register
-through `myAuthentik.forwardAuthApps` instead, which
-generates the gated route.
+`routeConfig`. A host Authentik gates is declared through
+`myAuthentik.forwardAuthApps`, which generates this route;
+don't declare it here too.
 
 - **Type:** `null or (submodule)`
 - **Default:** `null`
