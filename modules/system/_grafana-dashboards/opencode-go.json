@@ -379,7 +379,7 @@
     {
       "type": "table",
       "title": "Models with time-of-day pricing",
-      "description": "Models whose list price is multiplied at some times of day, from the multiplier rules in /v1/models. Changes in counts down to the next switch between rates; Then × is the rate after it. The % / Mtok columns use the same blend as the cost table at the off-peak and peak rates.",
+      "description": "Models whose list price is multiplied at some times of day, from the multiplier rules in /v1/models. Switches at is the next switch between rates, in the dashboard's time zone, and Changes in counts down to it; Then × is the rate after it. The % / Mtok columns use the same blend as the cost table at the off-peak and peak rates.",
       "targets": [
         {
           "datasource": {
@@ -388,6 +388,17 @@
           },
           "refId": "A",
           "expr": "max by (model) (opencode_go_model_price_multiplier) and on (model) (max by (model) (opencode_go_model_price_multiplier_peak) > on (model) max by (model) (opencode_go_model_price_multiplier_offpeak))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "F",
+          "expr": "max by (model) (opencode_go_model_price_multiplier_next_change_seconds) * 1000",
           "instant": true,
           "range": false,
           "format": "table"
@@ -466,6 +477,7 @@
             },
             "renameByName": {
               "Value #A": "Price × now",
+              "Value #F": "Switches at",
               "Value #B": "Changes in",
               "Value #C": "Then ×",
               "Value #D": "Off-peak % / Mtok",
@@ -475,10 +487,11 @@
             "indexByName": {
               "model": 0,
               "Value #A": 1,
-              "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4,
-              "Value #E": 5
+              "Value #F": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
             }
           }
         }
@@ -537,6 +550,30 @@
               {
                 "id": "unit",
                 "value": "dtdurations"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Switches at"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocalNoDateIfToday"
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 150
               }
             ]
           },
@@ -574,7 +611,7 @@
       "gridPos": {
         "x": 0,
         "y": 16,
-        "w": 10,
+        "w": 14,
         "h": 8
       },
       "datasource": {
@@ -658,9 +695,9 @@
       },
       "id": 9,
       "gridPos": {
-        "x": 10,
+        "x": 14,
         "y": 16,
-        "w": 14,
+        "w": 10,
         "h": 8
       },
       "datasource": {
