@@ -7,6 +7,7 @@
     "glm-5.4": { "databricks-ai-index": "GLM 5.4 (claude code)" },
     "gpt-6-luna": { "databricks-ai-index": "GPT 6 Luna (claude code)" },
     "grok-4.7": { "databricks-ai-index": "Grok 4.7 (codex)" },
-    "kimi-k3.1-pro": { "databricks-ai-index": "Kimi K3.1 Pro (claude code)" }
+    "kimi-k3.1-pro": { "databricks-ai-index": "Kimi K3.1 Pro (claude code)" },
+    "kimi-k3.1-pro-fast": { "databricks-ai-index": "Kimi K3.1 Pro (claude code)" }
   }
 }
