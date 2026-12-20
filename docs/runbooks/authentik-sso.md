@@ -139,8 +139,8 @@ Reference:
 
 ## Forward-auth via Caddy
 
-For apps that don't speak OIDC themselves (AlertManager, Prometheus,
-Longhorn-style admin UIs), gate them via Authentik's embedded outpost + Caddy's
+For apps with no login worth exposing (AlertManager, VictoriaMetrics-style
+admin UIs), gate them via Authentik's embedded outpost + Caddy's
 `forward_auth`. Register the app via `myAuthentik.forwardAuthApps.<name>` — the
 aggregator emits the proxy provider + application + policy binding into a single
 merged blueprint per host (so two forward-auth apps don't clobber the embedded

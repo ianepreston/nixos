@@ -253,9 +253,9 @@ _: {
                   description = ''
                     Reverse-proxy this app to one upstream: the common case.
                     Set exactly one of `upstream`, `static` and
-                    `routeConfig`. Apps that don't speak OIDC register
-                    through `myAuthentik.forwardAuthApps` instead, which
-                    generates the gated route.
+                    `routeConfig`. A host Authentik gates is declared through
+                    `myAuthentik.forwardAuthApps`, which generates this route;
+                    don't declare it here too.
                   '';
                 };
                 static = lib.mkOption {

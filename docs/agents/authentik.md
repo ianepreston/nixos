@@ -5,8 +5,31 @@ containers — see the [Authentik runbook](../runbooks/authentik-sso.md) for
 rationale and the per-app onboarding pattern. The `myAuthentik.{oidcApps,forwardAuthApps}` surface lives
 in `modules/apps/authentik.nix` beside the IDP.
 
-- **App-native OIDC and homepage links.** Register app-native OIDC through
-  `myAuthentik.oidcApps.<name>` and contribute its `blueprintsDir`. A non-null
+- **Route ownership: one route per host, declared by whoever gates it.**
+  A host Authentik gates is declared only as
+  `myAuthentik.forwardAuthApps.<name>`, which generates `myCaddy.apps.<name>`,
+  the proxy provider, outpost membership and an optional homepage tile. Every
+  other host (app-native OIDC, LDAP or local login, deliberately anonymous) is
+  a direct `myCaddy.apps.<name>`, and an anonymous one says why in a comment;
+  the IdP's own host is a direct route too. A forward-auth backend is `port`
+  (and `upstreamHost`) with the typed `proxy` settings (omada's self-signed
+  HTTPS `proxy.transport`) or a `static` root (acb), and one module may
+  declare several entries (`victoriametrics` and `vmalert`). Never also declare a generated forward-auth route directly: distinct route
+  names sharing a host fail Caddy's host checks, while same-name definitions
+  follow Nix merge rules and are not universally rejected (a second `upstream`
+  or `static` body fails the exactly-one-body check, a raw `routeConfig`
+  concatenates silently, and a differing `host` conflicts while an identical
+  one merges). One backend behind two gates uses two names (`gatus` gated,
+  `status` public). A forward-auth `host` is one literal hostname: it becomes
+  the provider's `external_host`. Authentik reads `myCaddy.apps` (the OIDC
+  tile href); Caddy reads nothing from Authentik, and generating routes from
+  `myCaddy.apps` itself would be an evaluation cycle. LLM front doors come
+  from `myLlmGateway.backends`; never hand-write their entries.
+- **App-native OIDC is not an edge gate.** `myAuthentik.oidcApps.<name>`
+  provisions the client (provider blueprint, credentials, env, readiness gate)
+  and renders no route; the app's own login enforces access, so configure it
+  to refuse anonymous use. Name it after the app's `myCaddy.apps` route and
+  contribute its `blueprintsDir`. A non-null
   `homepage` requires a matching `myCaddy.apps.<name>` route: the tile's href
   is `https://` plus that route's `host`, including host overrides. Set
   `homepage = null` (the default) to opt out of the tile without requiring a
@@ -23,6 +46,21 @@ in `modules/apps/authentik.nix` beside the IDP.
   an app whose auth endpoint hands out its API key when no UI password is set
   must NOT bypass `/api/*`. Path lists differ per app (sabnzbd is exactly
   `/api`; prowlarr has no `/feed`), so keep them per-module.
+- **Bearer policy on bypassed paths** (`_authentik/forward-auth-route.nix`).
+  Path-only `bypassAuthPaths` hand those paths to the upstream's own auth.
+  `upstreamBearerEnvVar` additionally requires an `Authorization` header for
+  the bypass (a browser without one goes to Authentik) and injects the
+  upstream's token on the gated branch, so a logged-in session needs no key;
+  a bypassed client's own header passes through unchanged.
+  `bypassBearerEnvVars` (which needs both of those) makes Caddy validate the
+  client token itself: an accepted token reaches the upstream with
+  `upstreamBearerEnvVar`'s token substituted, any other `Authorization` on a
+  bypassed path gets a 401 from Caddy, and no header goes to Authentik. Use
+  it when the upstream accepts one key but clients need separately revocable
+  ones. Typed `proxy` settings apply to gated and bypassed proxies alike; raw
+  `proxyConfig` applies only to the gated branch (it rewrites `X-authentik-*`
+  headers). Static entries take none of these. The app module stacks the env
+  file holding these variables onto caddy.
 - **Don't use `pkgs.symlinkJoin` for `blueprints_dir`.** Authentik's
   `retrieve_file` rejects paths resolving outside `blueprints_dir`, and
   symlinkJoin's entries dereference to other store paths ("Invalid blueprint
