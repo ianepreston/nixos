@@ -4,45 +4,57 @@
 # Pure functions of `lib` and the caddy platform's typed route library
 # (modules/system/_caddy/routes.nix), so modules/apps/authentik.nix renders
 # every gated app through them and checks.caddy-routes tests the generated
-# text and messages without a host. The backend (`port`/`upstreamHost` plus
-# the typed `proxy` body, or a `static` root) is declared with the platform's
-# fields; the auth gate, its bypasses and bearer handling, and their order
-# stay here.
+# text and messages without a host. The backend (an `upstream` or a `static`
+# root) is declared with the platform's fields; the auth gate, its bypasses
+# and bearer handling, and their order stay here.
 { lib, caddyRoutes }:
-{
+let
+  path = name: "myAuthentik.forwardAuthApps.${name}";
+in
+rec {
+  # The one form `host` may take: a single ASCII hostname, compared
+  # lowercased. An allowlist rather than a list of bad spellings: a
+  # provider's `external_host` holds exactly one name, so anything else
+  # (whitespace, quotes, a `*` label, a trailing dot, a port, a placeholder,
+  # non-ASCII) is refused whether or not Caddy would parse it.
+  isPlainHost = host: builtins.match "([a-z0-9-]+[.])+[a-z0-9-]+" (lib.toLower host) != null;
+
   # Assertion messages for the entry `name`, empty when it is valid.
   problems =
     name: app:
     let
       isStatic = app.static != null || app.staticRouteConfig != null;
     in
-    lib.optional
-      (
-        !(
-          lib.count (x: x != null) [
-            app.port
-            app.static
-            app.staticRouteConfig
-          ] == 1
-          && (
-            !isStatic
-            || (
-              caddyRoutes.proxyBody app.proxy == ""
-              && app.proxyConfig == ""
-              && app.bypassAuthPaths == [ ]
-              && app.upstreamBearerEnvVar == null
+    lib.optional (!isPlainHost app.host) ''
+      ${path name}.host: ${builtins.toJSON app.host} is not one plain
+      hostname. Authentik's provider holds a single `external_host`, so
+      write one ASCII name (Punycode for an internationalized one) with no
+      whitespace, quotes, `*` label, trailing dot, port or placeholder.
+    ''
+    ++
+      lib.optional
+        (
+          !(
+            lib.count (x: x != null) [
+              app.upstream
+              app.static
+              app.staticRouteConfig
+            ] == 1
+            && (
+              !isStatic
+              || (app.proxyConfig == "" && app.bypassAuthPaths == [ ] && app.upstreamBearerEnvVar == null)
             )
           )
         )
-      )
-      ''
-        myAuthentik.forwardAuthApps.${name}: set exactly one of `port`,
-        `static` or `staticRouteConfig`; static routes cannot use
-        upstream proxy settings, bypass paths, or an upstream bearer
-        token.
-      ''
-    ++ caddyRoutes.proxyProblems "myAuthentik.forwardAuthApps.${name}.proxy" app.proxy
-    ++ lib.optional (caddyRoutes.isBareProxy app.proxyConfig) "myAuthentik.forwardAuthApps.${name}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; set `port` (and `upstreamHost`) for the upstream and `proxy` for its settings."
+        ''
+          ${path name}: set exactly one of `upstream`,
+          `static` or `staticRouteConfig`; static routes cannot use
+          `proxyConfig`, bypass paths, or an upstream bearer token.
+        ''
+    ++ lib.optionals (app.upstream != null) (
+      caddyRoutes.upstreamProblems "${path name}.upstream" app.upstream
+    )
+    ++ lib.optional (caddyRoutes.isBareProxy app.proxyConfig) "${path name}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; declare the backend and its settings with `upstream`."
     ++
       lib.optional
         (
@@ -51,24 +63,37 @@
           )
         )
         ''
-          myAuthentik.forwardAuthApps.${name}: `bypassBearerEnvVars` needs
+          ${path name}: `bypassBearerEnvVars` needs
           `upstreamBearerEnvVar` (the token the upstream receives) and
           `bypassAuthPaths` (where client tokens are checked).
         '';
+
+  # Assertion messages for the `myCaddy.apps.<name>` route an entry
+  # generates, given the route as the host evaluates it (`caddyApp`): any
+  # other definition of that route merges into it (raw `routeConfig` lines
+  # concatenate), which the route's exactly-one-body check cannot see.
+  routeOwnerProblems =
+    name: app: caddyApp:
+    lib.optional (caddyApp.routeConfig != routeConfig app) ''
+      ${path name}: the route `myCaddy.apps.${name}` is generated from this
+      entry, and another definition changed it; declare nothing in
+      `myCaddy.apps.${name}`.
+    '';
 
   # The `routeConfig` body of the app's `myCaddy.apps` route.
   routeConfig =
     app:
     let
-      upstream = "${app.upstreamHost}:${toString app.port}";
+      upstream = caddyRoutes.upstreamTarget app.upstream;
       # When the upstream wants a bearer token, caddy supplies it on
       # behalf of the browser session authentik just vouched for.
-      # Stacks with `proxy` and proxyConfig rather than replacing them.
+      # Stacks with the typed upstream settings and proxyConfig rather
+      # than replacing them.
       bearerHeader = lib.optionalString (
         app.upstreamBearerEnvVar != null
       ) "header_up Authorization \"Bearer {env.${app.upstreamBearerEnvVar}}\"";
       # The typed backend settings, for every generated proxy.
-      backendBody = caddyRoutes.proxyBody app.proxy;
+      backendBody = caddyRoutes.proxyBody app.upstream;
       joinBody = parts: lib.concatStringsSep "\n" (lib.filter (l: l != "") parts);
       gatedProxyBody = joinBody [
         bearerHeader
@@ -160,7 +185,7 @@
       # Split into two `handle` blocks: bypassAuthPaths reach the
       # upstream without forward_auth (the app's own auth scheme —
       # typically an API key — gates them); everything else still goes
-      # through forward_auth. The typed `proxy` settings describe the
+      # through forward_auth. The typed `upstream` settings describe the
       # backend and apply to both; `proxyConfig` is applied only to the
       # gated block since its main use is forwarding X-authentik-*
       # headers, which don't exist on bypassed requests.

@@ -268,7 +268,7 @@ _: {
       # Admin host: forward-auth gated, full UI access.
       myAuthentik.forwardAuthApps.gatus = {
         host = gatusHost;
-        inherit port;
+        upstream = { inherit port; };
         displayName = "Gatus";
         # No homepage tile: the public status page below is the entry point.
       };

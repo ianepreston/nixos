@@ -48,7 +48,7 @@ in
       };
 
       myAuthentik.forwardAuthApps.lidarr = {
-        inherit (listener) port;
+        upstream = { inherit (listener) port; };
         displayName = "Lidarr";
         # Unlike the other arrs (Infrastructure — admin tooling), the
         # music library is driven by another household member. `Home` is

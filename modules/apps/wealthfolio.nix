@@ -38,7 +38,7 @@ _: {
       myObservability.monitoredSystemdUnits = [ "wealthfolio" ];
 
       myAuthentik.forwardAuthApps.wealthfolio = {
-        inherit port;
+        upstream = { inherit port; };
         displayName = "Wealthfolio";
         authentikGroup = "Home";
         homepage = {

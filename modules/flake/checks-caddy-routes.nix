@@ -14,7 +14,11 @@
 #     is only `reverse_proxy <target>` and accepts retained complex, header
 #     and transport bodies; and host ownership across alternatives;
 #   - the generator's route text (gate, bypass and bearer ordering) and its
-#     problems, including the same guard on `proxyConfig`;
+#     problems, including the same guard on `proxyConfig` and the
+#     single-hostname check over a probe matrix of accepted and rejected
+#     `host` spellings;
+#   - the same-name guard against a generated route that another
+#     `myCaddy.apps` definition merges into;
 #   - that malformed typed values (header names, durations, URLs) fail
 #     evaluation.
 #
@@ -489,13 +493,13 @@
         lib.optional r.success "type-error ${name}: evaluated without an error";
 
       # Forward-auth entries as the option declarations default them.
-      proxyDefaults =
-        p:
+      upstreamValue =
+        u:
         (lib.evalModules {
           modules = [
             {
-              options = caddyRoutes.proxyOptions;
-              config = p;
+              options = caddyRoutes.upstreamOptions;
+              config = u;
             }
           ];
         }).config;
@@ -510,10 +514,9 @@
           ];
         }).config;
       fwApp =
-        a:
+        name: a:
         {
-          port = null;
-          upstreamHost = "localhost";
+          host = "${name}.${domain}";
           proxyConfig = "";
           staticRouteConfig = null;
           bypassAuthPaths = [ ];
@@ -521,51 +524,105 @@
           bypassBearerEnvVars = [ ];
         }
         // removeAttrs a [
-          "proxy"
+          "upstream"
           "static"
         ]
         // {
-          proxy = proxyDefaults (a.proxy or { });
+          upstream = if a ? upstream then upstreamValue a.upstream else null;
           static = if a ? static then staticValue a.static else null;
         };
       fw = name: "myAuthentik.forwardAuthApps.${name}";
       fwBare =
         name:
-        "${fw name}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; set `port` (and `upstreamHost`) for the upstream and `proxy` for its settings.";
+        "${fw name}.proxyConfig: a value that is only `reverse_proxy <target>` is a plain reverse proxy, and inside the generated `reverse_proxy` body it is not a valid directive; declare the backend and its settings with `upstream`.";
       fwStaticMessage = name: ''
-        ${fw name}: set exactly one of `port`,
+        ${fw name}: set exactly one of `upstream`,
         `static` or `staticRouteConfig`; static routes cannot use
-        upstream proxy settings, bypass paths, or an upstream bearer
-        token.
+        `proxyConfig`, bypass paths, or an upstream bearer token.
       '';
-      omadaTransport.transport = {
-        tls = true;
-        insecureSkipVerify = true;
-        versions = [ "1.1" ];
+      fwHostMessage = name: host: ''
+        ${fw name}.host: ${builtins.toJSON host} is not one plain
+        hostname. Authentik's provider holds a single `external_host`, so
+        write one ASCII name (Punycode for an internationalized one) with no
+        whitespace, quotes, `*` label, trailing dot, port or placeholder.
+      '';
+      fwOwnerMessage = name: ''
+        ${fw name}: the route `myCaddy.apps.${name}` is generated from this
+        entry, and another definition changed it; declare nothing in
+        `myCaddy.apps.${name}`.
+      '';
+      omadaUpstream = {
+        port = 8043;
+        transport = {
+          tls = true;
+          insecureSkipVerify = true;
+          versions = [ "1.1" ];
+        };
+      };
+
+      # Probe matrix for the single-hostname check: the canonical form is
+      # `([a-z0-9-]+.)+[a-z0-9-]+` after lowercasing, and everything else is
+      # refused, including spellings Caddy itself would accept.
+      hostsAccepted = {
+        plain = "app.${domain}";
+        uppercase = "App.FIXTURE.example";
+        punycode = "xn--bcher-kva.${domain}";
+        hyphen-digit = "a-1.b2";
+        ipv4 = "192.0.2.30";
+      };
+      hostsRejected = {
+        empty = "";
+        single-label = "app";
+        two-hosts = "a.${domain} b.${domain}";
+        tab = "a.${domain}\tb.${domain}";
+        newline = "a.${domain}\n";
+        leading-space = " a.${domain}";
+        comma = "a.${domain},b.${domain}";
+        double-quoted = ''"a.${domain}"'';
+        single-quoted = "'a.${domain}'";
+        backticks = "`a.${domain}`";
+        wildcard-label = "*.${domain}";
+        partial-wildcard = "a*.${domain}";
+        trailing-dot = "a.${domain}.";
+        leading-dot = ".a.${domain}";
+        empty-label = "a..${domain}";
+        port = "a.${domain}:8443";
+        placeholder = "{env.HOST}";
+        placeholder-label = "a.{env.LABEL}.${domain}";
+        unicode = "bücher.${domain}";
+        underscore = "a_b.${domain}";
+        path = "a.${domain}/x";
+        scheme = "https://a.${domain}";
       };
 
       # `route`: the exact generated `routeConfig`; `fail`: its problems.
       fwCases = {
         gated = {
-          app.port = 1;
+          app.upstream.port = 1;
           route = ''
             import authentik_forward_auth
             reverse_proxy localhost:1
           '';
         };
 
+        # A producer's published URL is used verbatim.
+        gated-url = {
+          app.upstream.url = "http://127.0.0.1:8400";
+          route = ''
+            import authentik_forward_auth
+            reverse_proxy http://127.0.0.1:8400
+          '';
+        };
+
         # Omada's controller: a self-signed HTTPS upstream kept on HTTP/1.1.
         gated-transport = {
-          app = {
-            port = 8043;
-            proxy = omadaTransport;
-          };
+          app.upstream = omadaUpstream;
           route = "import authentik_forward_auth\nreverse_proxy localhost:8043 {\n  transport http {\n  tls\n  tls_insecure_skip_verify\n  versions 1.1\n}\n\n}\n";
         };
 
         bypass = {
           app = {
-            port = 1;
+            upstream.port = 1;
             bypassAuthPaths = [
               "/api/*"
               "/ping"
@@ -574,13 +631,22 @@
           route = "@bypass_auth path /api/* /ping\nhandle @bypass_auth {\n  reverse_proxy localhost:1\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy localhost:1\n\n}\n";
         };
 
+        bypass-url = {
+          app = {
+            upstream.url = "https://192.0.2.21:8443";
+            bypassAuthPaths = [ "/api/*" ];
+          };
+          route = "@bypass_auth path /api/*\nhandle @bypass_auth {\n  reverse_proxy https://192.0.2.21:8443\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy https://192.0.2.21:8443\n\n}\n";
+        };
+
         # Typed backend settings reach both branches; proxyConfig only the
         # gated one, after them.
         bypass-transport = {
           app = {
-            port = 2;
+            upstream = omadaUpstream // {
+              port = 2;
+            };
             bypassAuthPaths = [ "/api/*" ];
-            proxy = omadaTransport;
             proxyConfig = "header_up Remote-User {http.reverse_proxy.header.X-authentik-username}";
           };
           route = "@bypass_auth path /api/*\nhandle @bypass_auth {\n  reverse_proxy localhost:2 {\n    transport http {\n  tls\n  tls_insecure_skip_verify\n  versions 1.1\n}\n\n  }\n}\nhandle {\n  import authentik_forward_auth\nreverse_proxy localhost:2 {\n  transport http {\n  tls\n  tls_insecure_skip_verify\n  versions 1.1\n}\n\nheader_up Remote-User {http.reverse_proxy.header.X-authentik-username}\n}\n\n}\n";
@@ -590,8 +656,10 @@
         # client tokens, swaps in the upstream's, and refuses any other.
         bearer = {
           app = {
-            port = 3;
-            upstreamHost = "192.0.2.20";
+            upstream = {
+              port = 3;
+              host = "192.0.2.20";
+            };
             bypassAuthPaths = [ "/v1/*" ];
             upstreamBearerEnvVar = "UPSTREAM_KEY";
             bypassBearerEnvVars = [
@@ -604,7 +672,7 @@
 
         bearer-bypass-header-only = {
           app = {
-            port = 4;
+            upstream.port = 4;
             bypassAuthPaths = [ "/v1/*" ];
             upstreamBearerEnvVar = "UPSTREAM_KEY";
           };
@@ -631,7 +699,7 @@
 
         bare-proxy-config = {
           app = {
-            port = 5;
+            upstream.port = 5;
             proxyConfig = "  reverse_proxy   localhost:5\n";
           };
           fail = [ (fwBare "bare-proxy-config") ];
@@ -639,7 +707,7 @@
 
         twoplaceholder-proxy-config = {
           app = {
-            port = 11;
+            upstream.port = 11;
             proxyConfig = "header_up X-Upstream {env.A}\n";
           };
         };
@@ -648,7 +716,7 @@
         tn: t:
         lib.nameValuePair "bare-proxy-config-${tn}" {
           app = {
-            port = 12;
+            upstream.port = 12;
             proxyConfig = bareForms.comment t;
           };
           fail = [ (fwBare "bare-proxy-config-${tn}") ];
@@ -657,7 +725,7 @@
       // {
         bare-proxy-config-placeholder = {
           app = {
-            port = 5;
+            upstream.port = 5;
             proxyConfig = "reverse_proxy {env.UPSTREAM} # same backend\n";
           };
           fail = [ (fwBare "bare-proxy-config-placeholder") ];
@@ -665,24 +733,26 @@
 
         h3-with-other-version = {
           app = {
-            port = 9;
-            proxy.transport = {
-              tls = true;
-              versions = [
-                "3"
-                "1.1"
-              ];
+            upstream = {
+              port = 9;
+              transport = {
+                tls = true;
+                versions = [
+                  "3"
+                  "1.1"
+                ];
+              };
             };
           };
           fail = [
-            "${fw "h3-with-other-version"}.proxy.transport.versions: `3` (HTTP/3) must be the only version; Caddy offers no fallback from HTTP/3 to the upstream."
+            "${fw "h3-with-other-version"}.upstream.transport.versions: `3` (HTTP/3) must be the only version; Caddy offers no fallback from HTTP/3 to the upstream."
           ];
         };
 
         h3-only = {
-          app = {
+          app.upstream = {
             port = 10;
-            proxy.transport = {
+            transport = {
               tls = true;
               versions = [ "3" ];
             };
@@ -692,7 +762,7 @@
 
         header-proxy-config = {
           app = {
-            port = 6;
+            upstream.port = 6;
             proxyConfig = "header_up -X-authentik-meta\n";
           };
         };
@@ -705,20 +775,27 @@
           fail = [ (fwStaticMessage "static-with-bypass") ];
         };
 
-        static-with-proxy = {
+        static-with-proxy-config = {
           app = {
             static.root = "/srv/x";
-            proxy.flushInterval = "-1";
+            proxyConfig = "header_up X-A b\n";
           };
-          fail = [ (fwStaticMessage "static-with-proxy") ];
+          fail = [ (fwStaticMessage "static-with-proxy-config") ];
         };
 
-        port-and-static = {
+        upstream-and-static = {
           app = {
-            port = 7;
+            upstream.port = 7;
             staticRouteConfig = "file_server\n";
           };
-          fail = [ (fwStaticMessage "port-and-static") ];
+          fail = [ (fwStaticMessage "upstream-and-static") ];
+        };
+
+        upstream-without-target = {
+          app.upstream.flushInterval = "-1";
+          fail = [
+            "${fw "upstream-without-target"}.upstream: set exactly one of `port` (with `host`) and `url`."
+          ];
         };
 
         no-backend = {
@@ -727,20 +804,39 @@
         };
 
         skip-verify-without-tls = {
-          app = {
+          app.upstream = {
             port = 8;
-            proxy.transport.insecureSkipVerify = true;
+            transport.insecureSkipVerify = true;
           };
           fail = [
-            "${fw "skip-verify-without-tls"}.proxy.transport.insecureSkipVerify requires `${fw "skip-verify-without-tls"}.proxy.transport.tls`; without TLS there is no certificate to skip."
+            "${fw "skip-verify-without-tls"}.upstream.transport.insecureSkipVerify requires `${fw "skip-verify-without-tls"}.upstream.transport.tls` (or an `https://` `${fw "skip-verify-without-tls"}.upstream.url`); without TLS there is no certificate to skip."
           ];
         };
-      };
+      }
+      // lib.mapAttrs' (
+        k: host:
+        lib.nameValuePair "host-ok-${k}" {
+          app = {
+            inherit host;
+            upstream.port = 13;
+          };
+        }
+      ) hostsAccepted
+      // lib.mapAttrs' (
+        k: host:
+        lib.nameValuePair "host-bad-${k}" {
+          app = {
+            inherit host;
+            upstream.port = 14;
+          };
+          fail = [ (fwHostMessage "host-bad-${k}" host) ];
+        }
+      ) hostsRejected;
 
       fwReport =
         name: c:
         let
-          a = fwApp c.app;
+          a = fwApp name c.app;
           got = lib.sort lib.lessThan (forwardAuthRoute.problems name a);
           want = lib.sort lib.lessThan (c.fail or [ ]);
           show = ls: lib.concatMapStrings (l: "\n    ${l}") ls;
@@ -754,10 +850,60 @@
           lib.optional (c ? route && route != c.route)
             "forward-auth ${name}: route differs\n  want: ${builtins.toJSON c.route}\n  got:  ${builtins.toJSON route}";
 
+      # The same-name guard, against `myCaddy.apps` as the caddy module
+      # merges it. `extra`: further definitions of the generated route;
+      # `fail`: the guard's messages; `caddyFail`: the route's own
+      # `myCaddy.apps` messages, which miss a concatenated `routeConfig`.
+      ownerApp = fwApp "owned" { upstream.port = 15; };
+      ownerCases = {
+        generated-only.extra = [ ];
+        concatenated-route = {
+          extra = [ { routeConfig = "respond 403\n"; } ];
+          fail = [ (fwOwnerMessage "owned") ];
+        };
+        repeated-route = {
+          extra = [ { routeConfig = forwardAuthRoute.routeConfig ownerApp; } ];
+          fail = [ (fwOwnerMessage "owned") ];
+        };
+        added-upstream = {
+          extra = [ { upstream.port = 16; } ];
+          caddyFail = [ (exactlyOne "owned" 2) ];
+        };
+      };
+      ownerReport =
+        name: c:
+        let
+          cfg = evalCaddy {
+            owned = lib.mkMerge (
+              [
+                {
+                  inherit (ownerApp) host;
+                  routeConfig = forwardAuthRoute.routeConfig ownerApp;
+                }
+              ]
+              ++ c.extra
+            );
+          };
+          got = forwardAuthRoute.routeOwnerProblems "owned" ownerApp cfg.myCaddy.apps.owned;
+          want = c.fail or [ ];
+          gotCaddy = failures cfg;
+          wantCaddy = c.caddyFail or [ ];
+          show = ls: lib.concatMapStrings (l: "\n    ${l}") ls;
+        in
+        lib.optional (got != want) ''
+          route-owner ${name}: problems differ
+            want:${show want}
+            got:${show got}''
+        ++ lib.optional (gotCaddy != wantCaddy) ''
+          route-owner ${name}: myCaddy.apps messages differ
+            want:${show wantCaddy}
+            got:${show gotCaddy}'';
+
       report = lib.concatStringsSep "\n" (
         lib.concatLists (lib.mapAttrsToList caseReport cases)
         ++ lib.concatLists (lib.mapAttrsToList typeErrorReport typeErrors)
         ++ lib.concatLists (lib.mapAttrsToList fwReport fwCases)
+        ++ lib.concatLists (lib.mapAttrsToList ownerReport ownerCases)
       );
 
       reportCheck =
@@ -801,7 +947,7 @@
       checks = {
         caddy-routes =
           reportCheck "caddy-routes"
-            "caddy-routes: ${toString (lib.length (lib.attrNames cases))} route cases, ${toString (lib.length (lib.attrNames typeErrors))} type errors, ${toString (lib.length (lib.attrNames fwCases))} forward-auth cases passed"
+            "caddy-routes: ${toString (lib.length (lib.attrNames cases))} route cases, ${toString (lib.length (lib.attrNames typeErrors))} type errors, ${toString (lib.length (lib.attrNames fwCases))} forward-auth cases (${toString (lib.length (lib.attrNames hostsAccepted))} accepted and ${toString (lib.length (lib.attrNames hostsRejected))} rejected hosts), ${toString (lib.length (lib.attrNames ownerCases))} route-owner cases passed"
             report;
       }
       // lib.optionalAttrs (system == "x86_64-linux") {

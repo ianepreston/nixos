@@ -61,7 +61,7 @@ _: {
       ];
 
       myAuthentik.forwardAuthApps.mylar = {
-        inherit port;
+        upstream = { inherit port; };
         displayName = "Mylar";
         # Skip forward_auth for Mylar's REST API (single `/api` endpoint,
         # authenticated by an `apikey` query param) so non-browser clients

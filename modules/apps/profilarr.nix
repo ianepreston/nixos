@@ -30,7 +30,7 @@ _: {
       };
 
       myAuthentik.forwardAuthApps.profilarr = {
-        inherit port;
+        upstream = { inherit port; };
         displayName = "Profilarr";
         homepage = {
           group = "Acquisition";

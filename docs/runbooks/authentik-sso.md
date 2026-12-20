@@ -149,7 +149,7 @@ reusable `(authentik_forward_auth)` snippet:
 
 ```nix
 myAuthentik.forwardAuthApps.alertmanager = {
-  port = 9093;
+  upstream.port = 9093;
   displayName = "Alertmanager";
   authentikGroup = "Infrastructure";   # default
   homepage = {                          # optional
@@ -168,16 +168,26 @@ The backend is declared with the caddy platform's typed fields, rendered by
 `modules/apps/_authentik/forward-auth-route.nix`, which also owns the order of
 the gate, `bypassAuthPaths` and bearer handling:
 
-- `port` + `upstreamHost` for a proxied app, with `proxy` (`headerUp`,
-  `flushInterval`, `transport`) for its `reverse_proxy` settings. `proxy`
-  applies to every proxy the route generates, bypassed paths included; omada's
-  self-signed HTTPS controller is
-  `proxy.transport = { tls = true; insecureSkipVerify = true; versions = [ "1.1" ]; }`.
+- `upstream` for a proxied app, the same option `myCaddy.apps.<name>.upstream`
+  takes: `port` with `host` (default `localhost`), or a complete `url` such as
+  a producer's `myServiceEndpoints` entry, plus `headerUp`, `flushInterval` and
+  `transport` for its `reverse_proxy` settings. Those settings apply to every
+  proxy the route generates, bypassed paths included; omada's self-signed HTTPS
+  controller is
+  `upstream.transport = { tls = true; insecureSkipVerify = true; versions = [ "1.1" ]; }`.
 - `static` (`root`, `spaFallback`, `encodings`) for files served after the gate,
   as `modules/apps/acb.nix` does.
 - `proxyConfig` and `staticRouteConfig` are raw escape hatches for what those
   can't express (a `header_up` with a modifier, several roots). `proxyConfig`
   reaches only the gated branch, so it suits rewriting `X-authentik-*` headers.
+
+Two checks guard the entry itself. `host` must be one plain ASCII hostname
+(Punycode for an internationalized one), since it becomes the provider's single
+`external_host`: whitespace, quotes, a `*` label, a trailing dot, a port or a
+placeholder fails evaluation. And the generated `myCaddy.apps.<name>` route is
+the entry's alone: a definition that changes the generated route fails
+evaluation, including a raw `routeConfig` that would otherwise concatenate onto
+the generated one.
 
 ## YAML lint exclusion
 

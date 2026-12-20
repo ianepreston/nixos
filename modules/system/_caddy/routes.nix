@@ -21,8 +21,8 @@ let
   # A Go duration Caddy parses, or -1 for "flush after every write".
   duration = types.strMatching "-1|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+";
 
-  # `reverse_proxy` body fields, shared by a direct route's `upstream` and a
-  # forward-auth app's `proxy`.
+  # `reverse_proxy` body fields of an `upstream`, shared by a direct route
+  # and a forward-auth app.
   proxyOptions = {
     headerUp = mkOption {
       type = types.listOf (
@@ -222,23 +222,27 @@ let
       lib.optional (lib.elem "3" t.versions && t.versions != [ "3" ])
         "${path}.transport.versions: `3` (HTTP/3) must be the only version; Caddy offers no fallback from HTTP/3 to the upstream.";
 
-  proxyProblems = path: p: transportProblems { inherit path p; };
-
   scheme = u: lib.head (lib.splitString "://" u.url);
+
+  # The `reverse_proxy` target of `upstreamOptions`: the `url` verbatim, or
+  # `<host>:<port>`.
+  upstreamTarget = u: if u.url != null then u.url else "${u.host}:${toString u.port}";
 in
 {
-  inherit proxyOptions upstreamOptions staticOptions;
+  inherit upstreamOptions staticOptions;
 
   # The upstream text of a reverse_proxy body (`proxyOptions`), one
   # directive per line with a trailing newline, for splicing into a body the
   # caller lays out; empty when every field is at its default.
   proxyBody = p: lib.concatMapStrings (l: "${l}\n") (proxyLines p);
 
+  inherit upstreamTarget;
+
   # A complete `reverse_proxy` directive for `upstreamOptions`.
   renderUpstream =
     u:
     let
-      target = if u.url != null then u.url else "${u.host}:${toString u.port}";
+      target = upstreamTarget u;
       body = proxyLines u;
     in
     if body == [ ] then
@@ -255,8 +259,6 @@ in
       ++ lib.optional s.spaFallback "try_files {path} {path}/ /index.html"
       ++ [ "file_server" ]
     );
-
-  inherit proxyProblems;
 
   upstreamProblems =
     path: u:
