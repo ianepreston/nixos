@@ -92,16 +92,78 @@ _: {
                     '';
                   };
                   widget = lib.mkOption {
-                    type = lib.types.nullOr (lib.types.attrsOf lib.types.unspecified);
+                    type = lib.types.nullOr (
+                      lib.types.submodule {
+                        options = {
+                          type = lib.mkOption {
+                            type = lib.types.str;
+                            example = "sonarr";
+                            description = "Homepage widget type, e.g. `sonarr` or `jellyseerr`.";
+                          };
+                          url = lib.mkOption {
+                            type = lib.types.str;
+                            example = "http://localhost:8989";
+                            description = ''
+                              Base URL homepage's server queries for the
+                              widget data; resolved on this host, so
+                              `localhost` reaches a local listener.
+                            '';
+                          };
+                          key = lib.mkOption {
+                            type = lib.types.nullOr lib.types.str;
+                            default = null;
+                            example = "{{HOMEPAGE_VAR_SONARR_API_KEY}}";
+                            description = ''
+                              API key for the widget's backend. Set a
+                              `{{HOMEPAGE_VAR_<NAME>}}` reference and
+                              register the matching reader under
+                              `myRuntimeCredentials.readers`, never a
+                              literal key: this value lands in the
+                              world-readable Nix store.
+                            '';
+                          };
+                          fields = lib.mkOption {
+                            type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                            default = null;
+                            example = [
+                              "movies"
+                              "series"
+                            ];
+                            description = ''
+                              Subset of the widget type's fields to show,
+                              in order. `null` shows the type's defaults.
+                            '';
+                          };
+                          enableBlocks = lib.mkOption {
+                            type = lib.types.nullOr lib.types.bool;
+                            default = null;
+                            description = "`jellyfin` widget: show the library count blocks.";
+                          };
+                          enableNowPlaying = lib.mkOption {
+                            type = lib.types.nullOr lib.types.bool;
+                            default = null;
+                            description = "`jellyfin` widget: show active playback sessions.";
+                          };
+                          enableMediaControl = lib.mkOption {
+                            type = lib.types.nullOr lib.types.bool;
+                            default = null;
+                            description = ''
+                              `jellyfin` widget: show playback controls on
+                              sessions. Any viewer of this unauthenticated
+                              page can use them.
+                            '';
+                          };
+                        };
+                      }
+                    );
                     default = null;
                     description = ''
                       Optional homepage widget block emitted on this tile.
-                      The attrset is passed through to the rendered
-                      services.yaml verbatim; required keys (e.g. `type`,
-                      `url`, `key`) depend on the widget type. Reference
-                      credentials via `{{HOMEPAGE_VAR_<NAME>}}` and register
-                      the matching reader under `myRuntimeCredentials.readers`.
-                      See https://gethomepage.dev/widgets/.
+                      Unset (`null`) keys are omitted from the rendered
+                      services.yaml. The key set is closed so a misspelt
+                      or mistyped key fails evaluation; a widget type that
+                      needs another key gets it declared here. See
+                      https://gethomepage.dev/widgets/.
                     '';
                   };
                 };
@@ -225,7 +287,9 @@ _: {
                 ${t.displayName} = {
                   inherit (t) href icon description;
                 }
-                // lib.optionalAttrs (t.widget != null) { inherit (t) widget; };
+                // lib.optionalAttrs (t.widget != null) {
+                  widget = lib.filterAttrs (_: v: v != null) t.widget;
+                };
               };
             in
             lib.mapAttrsToList (group: items: {

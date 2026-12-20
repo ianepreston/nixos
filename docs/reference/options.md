@@ -2066,15 +2066,91 @@ first. Ties break alphabetically by displayName.
 ### `myHomepage.tiles.<name>.widget`
 
 Optional homepage widget block emitted on this tile.
-The attrset is passed through to the rendered
-services.yaml verbatim; required keys (e.g. `type`,
-`url`, `key`) depend on the widget type. Reference
-credentials via `{{HOMEPAGE_VAR_<NAME>}}` and register
-the matching reader under `myRuntimeCredentials.readers`.
-See https://gethomepage.dev/widgets/.
+Unset (`null`) keys are omitted from the rendered
+services.yaml. The key set is closed so a misspelt
+or mistyped key fails evaluation; a widget type that
+needs another key gets it declared here. See
+https://gethomepage.dev/widgets/.
 
-- **Type:** `null or (attribute set of unspecified value)`
+- **Type:** `null or (submodule)`
 - **Default:** `null`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.enableBlocks`
+
+`jellyfin` widget: show the library count blocks.
+
+- **Type:** `null or boolean`
+- **Default:** `null`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.enableMediaControl`
+
+`jellyfin` widget: show playback controls on
+sessions. Any viewer of this unauthenticated
+page can use them.
+
+- **Type:** `null or boolean`
+- **Default:** `null`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.enableNowPlaying`
+
+`jellyfin` widget: show active playback sessions.
+
+- **Type:** `null or boolean`
+- **Default:** `null`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.fields`
+
+Subset of the widget type's fields to show,
+in order. `null` shows the type's defaults.
+
+- **Type:** `null or (list of string)`
+- **Default:** `null`
+- **Example:**
+
+  ```nix
+  [
+    "movies"
+    "series"
+  ]
+  ```
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.key`
+
+API key for the widget's backend. Set a
+`{{HOMEPAGE_VAR_<NAME>}}` reference and
+register the matching reader under
+`myRuntimeCredentials.readers`, never a
+literal key: this value lands in the
+world-readable Nix store.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Example:** `"{{HOMEPAGE_VAR_SONARR_API_KEY}}"`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.type`
+
+Homepage widget type, e.g. `sonarr` or `jellyseerr`.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Example:** `"sonarr"`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
+### `myHomepage.tiles.<name>.widget.url`
+
+Base URL homepage's server queries for the
+widget data; resolved on this host, so
+`localhost` reaches a local listener.
+
+- **Type:** `string`
+- **Default:** none (required)
+- **Example:** `"http://localhost:8989"`
 - **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
 
 ## Observability
