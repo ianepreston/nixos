@@ -1,0 +1,67 @@
+{
+  "as_of": "2026-12-19",
+  "bands": {
+    "source": "databricks-ai-index",
+    "metric": "quality",
+    "frontier": 92,
+    "strong": 88,
+    "workhorse": 84
+  },
+  "models": {
+    "beam-contributor": { "tier": null, "note": "free contributor model with no Go limit" },
+    "claude-haiku-5-5": { "tier": "workhorse", "basis": "databricks-ai-index" },
+    "deepseek-v4-pro": { "tier": "strong", "basis": "judgment" },
+    "deepseek-v4.1-flash": { "tier": "frontier", "basis": "databricks-ai-index", "note": "scored on the 1017 snapshot; Go serves 1214" },
+    "deepseek-v4.1-flash-fast": { "tier": "frontier", "basis": "judgment", "note": "faster serving of deepseek-v4.1-flash" },
+    "gemini-4-argon": { "tier": "workhorse", "basis": "databricks-ai-index" },
+    "gemini-decision-1": { "tier": null, "note": "decision model, not chat" },
+    "gemini-decision-2": { "tier": null, "note": "decision model, not chat" },
+    "gemini-embedding-2": { "tier": null, "note": "embedding model, not chat" },
+    "glm-5.3": { "tier": "strong", "basis": "judgment" },
+    "glm-5.3-flash": { "tier": "strong", "basis": "databricks-ai-index" },
+    "glm-5.4": { "tier": "frontier", "basis": "databricks-ai-index" },
+    "gpt-5.6-luna": { "tier": "workhorse", "basis": "judgment" },
+    "gpt-6-luna": { "tier": "strong", "basis": "databricks-ai-index" },
+    "gpt-6-luna-decision": { "tier": null, "note": "decision model, not chat" },
+    "grok-4.7": { "tier": "fast", "basis": "databricks-ai-index" },
+    "hy4": { "tier": "workhorse", "basis": "judgment" },
+    "hy4-flash": { "tier": "fast", "basis": "judgment" },
+    "iceman-contributor-free": { "tier": null, "note": "free contributor model with no Go limit" },
+    "jev-1.14": { "tier": null, "note": "decision model, not chat" },
+    "jev-1.16": { "tier": null, "note": "decision model, not chat" },
+    "kimi-k3": { "tier": "strong", "basis": "judgment" },
+    "kimi-k3.1-pro": { "tier": "frontier", "basis": "databricks-ai-index" },
+    "longcat-2.5": { "tier": "workhorse", "basis": "judgment" },
+    "mimo-v2.6-flash": { "tier": "fast", "basis": "judgment" },
+    "mimo-v2.6-pro": { "tier": "workhorse", "basis": "judgment" },
+    "minimax-m3": { "tier": "workhorse", "basis": "judgment" },
+    "minimax-m3.1-flash": { "tier": "fast", "basis": "judgment" },
+    "minimax-m4": { "tier": "strong", "basis": "judgment" },
+    "muse-ember-1.1": { "tier": "frontier", "basis": "judgment", "note": "Muse Ember 1.0 scored 92.0" },
+    "qwen3-embedding-8b": { "tier": null, "note": "embedding model, not chat" },
+    "qwen3.7-plus": { "tier": "workhorse", "basis": "judgment" },
+    "qwen3.8-flash": { "tier": "fast", "basis": "judgment" },
+    "qwen3.8-max": { "tier": "strong", "basis": "judgment" },
+    "qwen4-max": { "tier": "strong", "basis": "judgment" },
+    "step-5": { "tier": "workhorse", "basis": "judgment" },
+    "subq-savant-1.4-free": { "tier": null, "note": "free contributor model with no Go limit" },
+    "text-embedding-3-small": { "tier": null, "note": "embedding model, not chat" }
+  },
+  "scores": {
+    "databricks-ai-index": {
+      "as_of": "2026-12-03",
+      "url": "https://developers.databricks.com/ai-index",
+      "section": "Cost per Task vs Quality",
+      "models": {
+        "Claude Haiku 5.5 (claude code)": { "quality": 85.1, "cost_per_task_dollars": 0.158 },
+        "DeepSeek V4.1 Flash 1017 (codex)": { "quality": 93.1, "cost_per_task_dollars": 1.021 },
+        "GLM 5.3 Flash (claude code)": { "quality": 89.1, "cost_per_task_dollars": 0.178 },
+        "GLM 5.4 (claude code)": { "quality": 92.6, "cost_per_task_dollars": 1.405 },
+        "GPT 6 Luna (claude code)": { "quality": 88.6, "cost_per_task_dollars": 0.053 },
+        "Gemini Argon 4 (codex)": { "quality": 85.7, "cost_per_task_dollars": 9.689 },
+        "Grok 4.7 (codex)": { "quality": 82.3, "cost_per_task_dollars": 1.698 },
+        "Kimi K3.1 Pro (claude code)": { "quality": 92.0, "cost_per_task_dollars": 0.974 }
+      }
+    }
+  }
+}
