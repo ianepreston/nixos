@@ -127,6 +127,6 @@ to the script builders and systemd `script` outside
 
 **Rejected.** Agent workflows run `gh pr create` non-interactively, which
 needs `--body` or `--body-file` and so never applies a template, and the
-resolve-issue self-review
-already walks the anti-pattern checklist and swap sweep; a template would
-reach only web-UI PRs and duplicate that list.
+[review-change](../../skills/review-change/SKILL.md) review that
+`resolve-issue` runs already walks the anti-pattern checklist and swap sweep;
+a template would reach only web-UI PRs and duplicate that list.
