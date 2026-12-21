@@ -210,17 +210,14 @@ operator; no automatic retry, rollback, kill or recovery command.
    fixed base/head diff against the acceptance packet, ideally with a different
    model vendor. Give the reviewer the diff, relevant source and acceptance
    criteria, not the implementer's conclusions, and name the head SHA it
-   reviews and reports. From cycle 2, dispatch a delta review per
-   [the review packet](references/review-packet.md). To review uncommitted
-   edits, snapshot them first per
-   [the review packet](references/review-packet.md#reviewing-uncommitted-edits).
+   reviews and reports. The reviewer follows
+   [review-change](../review-change/SKILL.md) with
+   [the review packet](references/review-packet.md); from cycle 2, dispatch a
+   delta review per that packet. To review uncommitted edits, snapshot them
+   first per
+   [review-change](../review-change/SKILL.md#reviewing-uncommitted-edits).
    Review is read-only. If no independent reviewer can run, record review as
    pending for the human.
-   Do not block on an unavailable external review skill: use the
-   `resolve-issue` self-review checklist (correctness, scope, contracts,
-   comments/docs, failure behavior, privacy, validation). Reject diffs that
-   leave stale or history-narrating comments/docs for the changed behaviour
-   ([comments-and-docs.md](../../docs/agents/comments-and-docs.md)).
 2. Run `task check` and the relevant behavioral checks/builds, reading each
    command's real exit status (never pipe it into `tail` or `head`, which
    masks it). On a Mac, `task check` reports `x86_64-linux` checks

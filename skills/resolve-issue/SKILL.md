@@ -41,26 +41,14 @@ stop rather than manufacturing a diff.
 
 ## 2. Preflight
 
-Identify which validation can run locally and which needs a live host.
-Server-app, module, and blueprint changes normally need live validation on
-`hpp-1` (dev). Workstation-only changes (`modules/programs/*` and
-`luna`/`terra` config) validate by build.
+Identify which validation can run locally and which needs a live host, and
+preflight the access the live stages need, following
+[validate-change](../validate-change/SKILL.md): **What the change needs**,
+**Authority** (when the user invoked this workflow, `hpp-1` activation for
+this change is already authorized) and **Preflight**. Missing access defers
+only the stages that depend on it.
 
-When the user invoked this workflow, activating `hpp-1` for this change and
-running non-destructive checks there is already authorized; do not ask again
-per switch. A dispatched agent activates `hpp-1` only if its packet grants
-it. Any other host, or a destructive or otherwise protected step, needs an
-explicit user grant naming that host and action, or a packet granting it. If
-one already covers the exact step, proceed under it. Otherwise ask now; a
-missing reply leaves that step and the checks that depend on it deferred.
-Continue independent work meanwhile.
-
-Check `gh auth status --hostname github.com` for GitHub work. For each
-required live stage, use the relevant bounded SSH or transport preflight from
-host-access. This can surface missing access before a dependent build. If the
-runner lacks access, record the unmet prerequisite and defer the dependent
-stages. Continue inspection, implementation, and local checks that the runner
-can support. Ask for operator action only for work that depends on it.
+Check `gh auth status --hostname github.com` for GitHub work.
 
 If the issue needs secrets that don't exist yet, note it here. `task
 secrets:*` is ask-first: raise it in Phase 4 unless a user grant or the packet
@@ -142,26 +130,13 @@ tracking rule. Run `task check` and the applicable local builds or tests. This
 can proceed while live validation is deferred, subject to each check's own
 prerequisites.
 
-For live validation, run the host-access preflight. Once access is
-established, deploy to `hpp-1` if authorized as in Phase 2 (the user's
-invocation, or a dispatched agent's packet; other hosts per `AGENTS.md`
-**Authorization**) with `scripts/activate-nixos.sh` or
-`task deploy:hpp-1`. The helper asserts the target hostname and closure
-identity in the activation chain. See host-access for `--dry-run`,
-`--action check` and per-host SSH options. Don't pipe the activation. If it
-errors or the target stops answering, stop and report without retrying.
+On a Mac, also build the x86_64-linux checks the diff affects
+([validate-change](../validate-change/SKILL.md#affected-linux-checks)).
 
-Exercise the change on the target after a successful activation. Check the
-unit status, journal, endpoint, or metric the issue requires. Record each
-check's command and outcome. For each deferred check, record the prerequisite
-and what the user still needs to run, including the expected evidence.
-Only checks that ran successfully count as passes. On a Mac, `task check`
-defers the Linux checks, so a deferred check is not a pass: build each added or
-changed `checks.x86_64-linux.<name>` (`nix build
-.#checks.x86_64-linux.<name> --no-link`, which offloads to the declared
-builder) or run `task check:linux`. The software-factory skill's
-[Ready to merge](../software-factory/references/ready-to-merge.md) condition
-says which checks a diff affects.
+For live validation, follow
+[validate-change](../validate-change/SKILL.md) from **Preflight** on, under
+the authority from Phase 2: run, exercise, stop on failure, and record the
+evidence (including what each deferred check still needs) for the PR.
 
 ## 6. Ancillary sweep
 
@@ -208,47 +183,11 @@ PR.
 
 ## 7. Self-review
 
-Self-review is mandatory and needs nothing outside this repo. Read the whole
-diff against the base (`git diff origin/<default>...HEAD` plus any uncommitted
-changes) and work through this checklist, noting a finding or "clear" for
-each, labelled per the finding labels in
-[the review packet](../software-factory/references/review-packet.md):
-
-1. **Correctness** — it does what the issue asks, including edge cases (absent
-   vs zero, empty input, first run, restart). Where it matters, check the
-   rendered config or output, not just the source. An organization-only change
-   (architecture rule 8) proves its "no rendered change" claim with
-   `task compare:configs BASE=origin/<default> -- --expect-same-all`, or names
-   the configurations it intends to change
-   ([how](../../docs/agents/testing-and-bootstrap.md#flake-checks-task-check-and-ci)).
-2. **Scope** — nothing the issue ruled out, no unrelated churn, and every
-   ancillary change was approved in Phase 6.
-3. **Existing contracts** — published option surfaces and contracts keep their
-   shape (or the change is called out), the `AGENTS.md` architecture rules
-   hold, and docs or skills describing the touched behaviour still match it.
-4. **Architecture anti-patterns** — walk the
-   [anti-pattern checklist](../../docs/agents/architecture.md#anti-pattern-checklist)
-   (escape hatches, copied literals, mirrored surfaces, app knowledge in
-   infrastructure), rule 5's extraction threshold, and, for an engine/app
-   swap or rename, the
-   [swap sweep](../../docs/agents/architecture.md#engineapp-swap-sweep).
-5. **Comments and docs** — the diff leaves no stale or history-narrating
-   comments/docs for the touched behaviour
-   ([comments-and-docs.md](../../docs/agents/comments-and-docs.md)); Phase 6
-   covered the ancillary sweep.
-6. **Failure behavior** — when a dependency, secret, host or network is
-   missing, it fails in the intended direction and visibly; nothing is
-   silently skipped or reported as success.
-7. **Privacy** — scan the diff, regenerated outputs (`docs/reference/options.md` and other generated docs), rendered option `description` strings, commit messages, the PR body and evidence (including quoted logs) for PII and secret material per [the review packet](../software-factory/references/review-packet.md).
-8. **Validation** — every claim the PR makes is backed by a check that ran and
-   fits the change; failed, skipped and deferred checks are named.
-
-A review facility the runner provides (a harness review skill or command) may
-augment the checklist: run it as well and fold in its findings, but it neither
-replaces nor changes the checklist. If none is available, the checklist alone
-completes this step; do not block on or go looking for one. Use a separate
-reviewer agent only when the session permits spawning one; give it the diff
-and acceptance criteria rather than your conclusions.
+Self-review is mandatory and needs nothing outside this repo. Run
+[review-change](../review-change/SKILL.md) on the whole diff against the base
+(`git diff origin/<default>...HEAD` plus any uncommitted changes), with the
+issue (and the decisions from Phase 4) as the acceptance criteria. Its scope
+item counts the Phase 6 cleanup as approved.
 
 Address what the review finds. Push back on findings that are wrong rather
 than churning the code to satisfy them; say which you rejected and why. Carry

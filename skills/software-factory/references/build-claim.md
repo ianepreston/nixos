@@ -38,7 +38,8 @@ Cheap checks stay outside it: a single script's tests, `shellcheck`, `ruff`,
   exit status read (`timeout 3600 task check >"$log" 2>&1; echo "exit=$?"`;
   never piped into `tail` or `head`). The runner neither backgrounds it nor
   ends its turn while it runs. On a Mac, an `x86_64-linux` check uses the
-  remote-builder form in [Ready to merge](ready-to-merge.md), condition 4,
+  remote-builder form in
+  [validate-change](../../validate-change/SKILL.md#affected-linux-checks),
   never a parallel local build. A timeout (exit 124) is a failed run: report it
   with the log, do not rerun it unasked. In Omnigent, a supervisor command
   longer than the shell tool's timeout follows [Long supervisor

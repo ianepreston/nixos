@@ -49,9 +49,15 @@ is unavailable, read the relevant `SKILL.md` directly.
   version mismatch: `skills/pg-collation-fix/SKILL.md`.
 - **resolve-issue** — when explicitly asked to resolve, fix, implement or work
   a GitHub issue by number: `skills/resolve-issue/SKILL.md`.
+- **review-change** — when asked to review a PR, branch or diff in this repo
+  against its acceptance criteria, or when a workflow calls for its review
+  step: `skills/review-change/SKILL.md`.
 - **software-factory** — when asked to supervise a bounded GitHub issue queue
   or manage several issues through agent delegation:
   `skills/software-factory/SKILL.md`.
+- **validate-change** — when asked to validate or test-deploy a change on the
+  dev host, or when a workflow calls for its live validation (never
+  production rollout): `skills/validate-change/SKILL.md`.
 
 ## PII never goes in git or GitHub
 

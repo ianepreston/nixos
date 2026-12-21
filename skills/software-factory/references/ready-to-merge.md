@@ -19,34 +19,10 @@ condition below holds at the final PR head, each recorded in the task's
    (for `docs/reference/options.md`, `task docs:options`), and
    `git status --porcelain` in the worktree prints nothing afterwards.
 4. **Linux checks:** every `checks.x86_64-linux.<name>` the diff affects has
-   an exit-0 build at the head, or a green CI run at the head covers it. A
-   check is affected when the diff adds or changes its definition (the file
-   under `modules/flake/` that declares `checks.<name>`, usually
-   `checks-*.nix`) or a path that definition reads (a
-   `src`, a copied `${../../…}` path, a `builtins.readFile`'d source, or a
-   file it imports), or an input it depends on (a `flake.lock` change to that
-   input or to nixpkgs). List
-   the names with
-   `bash scripts/flake-checks.sh build-checks --system x86_64-linux --list`.
-   A check that also builds on `aarch64-darwin` in `task check` is still
-   affected: the Linux build runs its Linux-only code paths. `pre-commit`
-   reads the whole tree, so a change to an ordinary file doesn't make it
-   affected (`task check` builds its `aarch64-darwin` copy over the same
-   tree). It is affected when the diff changes what the hooks are: their
-   definitions (`modules/flake/git-hooks.nix`), a local hook implementation
-   it runs (such as `scripts/skill-adapters.py`, `scripts/doc-links.py`,
-   `scripts/ci-eval-hosts.py`), hook configuration such as `ruff.toml`, or
-   the `git-hooks` or nixpkgs pins in `flake.lock`. Under the `build` claim
-   ([Build claim](build-claim.md)), run one of:
-   - `nix build .#checks.x86_64-linux.<name> --no-link` for each affected
-     check, or
-   - `task check:linux` (every check), when the affected set is unclear, for
-     example a check that evaluates host configurations or the module tree.
-
-   On a Mac both offload to the x86_64-linux machine
-   `nix config show builders` declares; with none declared, the build is
-   deferred (platform policy in
-   [testing-and-bootstrap](../../../docs/agents/testing-and-bootstrap.md)).
+   an exit-0 build at the head, or a green CI run at the head covers it.
+   Which checks are affected, and the commands that build them, are defined in
+   [validate-change](../../validate-change/SKILL.md#affected-linux-checks);
+   run them under the `build` claim ([Build claim](build-claim.md)).
    Record each result in `linux_checks`. A deferred or failed entry blocks
    this condition and is reported as pending work; the CI pending qualifier
    does not satisfy it. A diff that affects no x86_64-linux check records
