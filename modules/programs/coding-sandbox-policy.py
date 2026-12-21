@@ -32,13 +32,16 @@ PROTECTED_V6 = (
     ipaddress.ip_network("fc00::/7"),  # Unique local addresses.
     ipaddress.ip_network("fe80::/10"),  # Link-local addresses.
 )
+GITHUB_BOOTSTRAP_DOMAINS = (
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+)
 BASE_RESTRICTED_DOMAINS = (
     "cache.nixos.org",
     "nix-community.cachix.org",
     "install.determinate.systems",
-    "github.com",
-    "api.github.com",
-    "codeload.github.com",
+    *GITHUB_BOOTSTRAP_DOMAINS,
 )
 RESERVED_MOUNT_POINTS = (
     PurePosixPath("/sandbox-spec"),
@@ -759,6 +762,7 @@ def parse_config(
         "internal_domains",
         "internal_cidrs",
         "public_domains",
+        "drop_github_after_provision",
     }
     if unknown:
         fail(f"unknown network key(s): {', '.join(sorted(unknown))}")
@@ -884,6 +888,17 @@ def render_policy(
     if requested_mode not in {"public", "restricted", "open"}:
         fail("network.mode must be public, restricted, or open")
     mode = override_mode or requested_mode
+    if "drop_github_after_provision" in network:
+        if not isinstance(network["drop_github_after_provision"], bool):
+            fail("network.drop_github_after_provision must be a boolean")
+        if mode != "restricted":
+            fail(
+                "network.drop_github_after_provision is valid only when the effective network mode is restricted"
+            )
+        if network["drop_github_after_provision"] and config["github"] is not None:
+            fail(
+                "network.drop_github_after_provision = true cannot be combined with a [github] grant"
+            )
 
     internal_domains = unique(
         [
@@ -1027,6 +1042,28 @@ def render_policy(
         "strict_v4": strict_v4,
         "strict_v6": strict_v6,
     }
+    # An omitted key keeps existing recorded policies compatible. The choice
+    # is policy; the post-provision DNS snapshot is derived, like strict_*.
+    if "drop_github_after_provision" in network:
+        policy["drop_github_after_provision"] = network["drop_github_after_provision"]
+    if network.get("drop_github_after_provision", False):
+        runtime_domains = [
+            entry
+            for entry in strict_domains
+            if entry["name"] not in GITHUB_BOOTSTRAP_DOMAINS
+        ]
+        runtime_addresses = {
+            address for entry in runtime_domains for address in entry["addresses"]
+        }
+        policy["post_provision"] = {
+            "strict_domains": runtime_domains,
+            "strict_v4": [
+                address for address in strict_v4 if address in runtime_addresses
+            ],
+            "strict_v6": [
+                address for address in strict_v6 if address in runtime_addresses
+            ],
+        }
     # Omit undeclared grants to preserve credential-free recorded policies.
     if config["github"] is not None:
         policy["github"] = config["github"]
@@ -1035,6 +1072,12 @@ def render_policy(
     # are display-only and excluded from the compared contract. Coverage
     # costs DNS lookups, so it is computed only when asked for (plan/start).
     if config["secrets"] is not None:
+        coverage_public_domains = [
+            domain
+            for domain in public_domains
+            if not network.get("drop_github_after_provision", False)
+            or domain not in GITHUB_BOOTSTRAP_DOMAINS
+        ]
         policy["secrets"] = [
             {
                 **secret,
@@ -1046,7 +1089,7 @@ def render_policy(
                                 mode,
                                 internal_domains,
                                 normalized_cidrs,
-                                public_domains,
+                                coverage_public_domains,
                             )
                             for domain in secret["domains"]
                         }

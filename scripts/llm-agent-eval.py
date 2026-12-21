@@ -743,6 +743,7 @@ class Sandbox:
             'grants = ["llm"]\n\n'
             "[network]\n"
             'mode = "restricted"\n'
+            "drop_github_after_provision = true\n"
             f"internal_domains = [{json.dumps(domain)}]\n"
         )
 

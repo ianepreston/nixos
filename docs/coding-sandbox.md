@@ -408,8 +408,10 @@ mint or renew one. When GitHub calls start failing, leave and re-enter through
 elsewhere stays usable until its hour runs out, so treat a grant as giving the
 guest that much reach.
 
-Restricted mode already allows `github.com`, `api.github.com`, and
-`codeload.github.com`, so a grant adds no network exception.
+Restricted mode allows `github.com`, `api.github.com`, and `codeload.github.com`
+after provisioning unless `network.drop_github_after_provision = true` is set.
+The policy rejects combining that setting with a `[github]` grant. A grant adds
+no network exception.
 
 #### Host credentials and revocation
 
@@ -812,9 +814,26 @@ public_domains = ["registry.npmjs.org"]
 internal_domains = ["dev.example.internal"]
 ```
 
-The fixed bootstrap domains for Nix, Determinate Nix, and GitHub remain
-available. `public_domains` contains exact public FQDNs and is valid only in
-this mode. Internal endpoints are never implicit baseline grants.
+The fixed bootstrap domains for Nix, Determinate Nix, and GitHub are available
+during provisioning. `public_domains` contains exact public FQDNs and is valid
+only in this mode. Internal endpoints are never implicit baseline grants.
+
+Set `drop_github_after_provision = true` in `[network]` to deny `github.com`,
+`api.github.com`, and `codeload.github.com` after the first Home Manager switch
+and startup scripts complete, before any `sandbox shell` or `sandbox exec`.
+The launcher removes these names from Squid's allowlist and pinned hosts,
+narrows the nftables IPv4 and IPv6 address sets, and reloads both configurations.
+It closes existing proxy connections, and refuses shell/exec until narrowing
+succeeds. This applies even if `public_domains` includes a GitHub bootstrap
+name. `cache.nixos.org` and the other non-GitHub baseline domains stay allowed.
+Only those three bootstrap names are dropped; explicitly listed
+`githubusercontent.com` hosts such as `raw.githubusercontent.com` in
+`public_domains` stay allowed. The policy rejects combining this key set to
+`true` with a `[github]` grant.
+The key accepts only a boolean and is valid only in effective `restricted`
+mode, including when set to `false`. Its default is `false`.
+`sandbox plan` shows the setting and both phases' domains; changing the key
+changes the recorded policy and requires destroying and recreating the VM.
 
 At VM creation, the launcher resolves each allowed name, prints the literal
 addresses in the plan, and pins Squid to those exact answers. nftables permits
@@ -970,8 +989,9 @@ The tier-2 agentic coding eval (`task llm:agent-eval`, #1190) is the
 in-repo consumer. `scripts/llm-agent-eval.py` writes a `.sandbox.toml`
 into each run's cache directory, with one read-write non-Git mount, the
 run's agent bundle (`agent-pi`, or `agent-opencode` for `AGENT=opencode`), the
-`llm` session secret, and a `restricted` network
-whose only internal domain is the router's caddy route. It starts the VM
+`llm` session secret, and a `restricted` network with
+`drop_github_after_provision = true` whose only internal domain is the router's
+caddy route. It starts the VM
 with `--yes`, runs every cell through `sandbox exec`, and destroys the VM
 when the run ends, on error or interrupt included. Two things it relies
 on hold for any scripted caller:

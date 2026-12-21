@@ -665,10 +665,6 @@ name, `UD-` prefix included, or a `myBasalt.models` pack name):
     replaces the workspace's `.git` with its own copy before host-side git
     or the grader touch it, so a planted git config or `gitdir:` pointer
     does nothing.
-  - Restricted mode still allows its fixed bootstrap domains, `github.com`
-    among them, and this repo is public. The empty git history keeps the
-    merged PR out of the workspace, but an agent that went looking could
-    still fetch it.
   - On the host the agent is the flake's pinned nixpkgs-unstable build, the
     one the fleet ships. pi runs with no extensions, skills, MCP or pi
     config. opencode runs from a generated config with one provider, web

@@ -144,6 +144,382 @@ class PolicyTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(POLICY.PolicyError):
                 POLICY.render_policy(self.config(text), None)
 
+    def test_drop_github_is_boolean_and_restricted_only(self) -> None:
+        original_resolve = POLICY.resolve
+        self.addCleanup(setattr, POLICY, "resolve", original_resolve)
+        POLICY.resolve = lambda domain: [ipaddress.ip_address("203.0.113.10")]
+        for value in ('"true"', "1", "0", "[]", "{}"):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(POLICY.PolicyError, "must be a boolean"),
+            ):
+                POLICY.render_policy(
+                    self.config(
+                        '[network]\nmode = "restricted"\n'
+                        f"drop_github_after_provision = {value}\n"
+                    ),
+                    None,
+                )
+        for value in ("true", "false"):
+            for mode in ("public", "open"):
+                with (
+                    self.subTest(value=value, mode=mode),
+                    self.assertRaisesRegex(
+                        POLICY.PolicyError, "effective network mode is restricted"
+                    ),
+                ):
+                    POLICY.render_policy(
+                        self.config(
+                            f'[network]\nmode = "{mode}"\n'
+                            f"drop_github_after_provision = {value}\n"
+                        ),
+                        None,
+                    )
+            root = self.config(f"[network]\ndrop_github_after_provision = {value}\n")
+            self.assertEqual(
+                POLICY.render_policy(root, "restricted")["drop_github_after_provision"],
+                value == "true",
+            )
+            root = self.config(
+                '[network]\nmode = "restricted"\n'
+                f"drop_github_after_provision = {value}\n"
+            )
+            for override in ("public", "open"):
+                with (
+                    self.subTest(value=value, override=override),
+                    self.assertRaises(POLICY.PolicyError),
+                ):
+                    POLICY.render_policy(root, override)
+
+    def test_drop_github_rejects_github_session_grants(self) -> None:
+        original_resolve = POLICY.resolve
+        self.addCleanup(setattr, POLICY, "resolve", original_resolve)
+        POLICY.resolve = lambda domain: [ipaddress.ip_address("203.0.113.10")]
+        grant = '[github]\nrepository = "o/r"\npermissions = { contents = "read" }\n'
+        for mode, override in (("restricted", None), ("public", "restricted")):
+            for setting in ("", "drop_github_after_provision = false\n"):
+                with self.subTest(mode=mode, override=override, setting=setting):
+                    root = self.config(
+                        f'{grant}\n[network]\nmode = "{mode}"\n{setting}'
+                    )
+                    self.assertEqual(
+                        POLICY.render_policy(root, override)["github"]["repository"],
+                        "o/r",
+                    )
+            with (
+                self.subTest(mode=mode, override=override),
+                self.assertRaisesRegex(
+                    POLICY.PolicyError,
+                    r"network\.drop_github_after_provision = true cannot be combined with a \[github\] grant",
+                ),
+            ):
+                POLICY.render_policy(
+                    self.config(
+                        f'{grant}\n[network]\nmode = "{mode}"\n'
+                        "drop_github_after_provision = true\n"
+                        'public_domains = ["github.com", "api.github.com", "codeload.github.com"]\n'
+                    ),
+                    override,
+                )
+
+    def test_drop_github_secret_coverage_reports_runtime_reach(self) -> None:
+        original_resolve = POLICY.resolve
+        self.addCleanup(setattr, POLICY, "resolve", original_resolve)
+        POLICY.resolve = lambda domain: [ipaddress.ip_address("203.0.113.10")]
+        domains = [*POLICY.GITHUB_BOOTSTRAP_DOMAINS, "raw.githubusercontent.com"]
+        catalog = {
+            "example": {"env": "EXAMPLE_TOKEN", "domains": domains},
+        }
+        for drop in (True, False):
+            with self.subTest(drop=drop):
+                root = self.config(
+                    '[secrets]\ngrants = ["example"]\n\n'
+                    '[network]\nmode = "restricted"\n'
+                    f"drop_github_after_provision = {str(drop).lower()}\n"
+                    f"public_domains = {json.dumps(domains)}\n"
+                )
+                coverage = POLICY.render_policy(
+                    root, None, secret_catalog=catalog, coverage=True
+                )["secrets"][0]["coverage"]
+                for domain in POLICY.GITHUB_BOOTSTRAP_DOMAINS:
+                    self.assertEqual(
+                        coverage[domain],
+                        "NOT GRANTED" if drop else "granted by public_domains",
+                    )
+                self.assertEqual(
+                    coverage["raw.githubusercontent.com"], "granted by public_domains"
+                )
+
+    def github_drop_policy(self) -> tuple[Path, dict]:
+        root = self.config(
+            '[network]\nmode = "restricted"\ndrop_github_after_provision = true\n'
+            'public_domains = ["github.com", "registry.npmjs.org", "raw.githubusercontent.com"]\n'
+        )
+        original_resolve = POLICY.resolve
+        self.addCleanup(setattr, POLICY, "resolve", original_resolve)
+        names = [
+            *POLICY.BASE_RESTRICTED_DOMAINS,
+            "registry.npmjs.org",
+            "raw.githubusercontent.com",
+        ]
+        POLICY.resolve = lambda domain: [
+            ipaddress.ip_address(f"203.0.113.{names.index(domain) + 1}"),
+            ipaddress.ip_address(f"2001:db8::{names.index(domain) + 1}"),
+        ]
+        return root, POLICY.render_policy(root, None)
+
+    def test_drop_github_preserves_bootstrap_and_cache_policy(self) -> None:
+        root, policy = self.github_drop_policy()
+        boot = {entry["name"] for entry in policy["strict_domains"]}
+        runtime = policy["post_provision"]
+        names = {entry["name"] for entry in runtime["strict_domains"]}
+        self.assertTrue(set(POLICY.GITHUB_BOOTSTRAP_DOMAINS) <= boot)
+        self.assertEqual(names, boot - set(POLICY.GITHUB_BOOTSTRAP_DOMAINS))
+        self.assertIn("cache.nixos.org", names)
+        self.assertIn("registry.npmjs.org", names)
+        self.assertIn("raw.githubusercontent.com", names)
+        for version in (4, 6):
+            self.assertEqual(len(runtime[f"strict_v{version}"]), len(names))
+            self.assertTrue(
+                set(runtime[f"strict_v{version}"]) < set(policy[f"strict_v{version}"])
+            )
+        # Shared addresses stay if a retained domain also needs them.
+        POLICY.resolve = lambda domain: [ipaddress.ip_address("203.0.113.10")]
+        shared = POLICY.render_policy(root, None)
+        self.assertEqual(shared["strict_v4"], shared["post_provision"]["strict_v4"])
+        (root / ".sandbox.toml").write_text('[network]\nmode = "restricted"\n')
+        omitted = POLICY.render_policy(root, None)
+        self.assertNotIn("drop_github_after_provision", omitted)
+        self.assertNotIn("post_provision", omitted)
+        (root / ".sandbox.toml").write_text(
+            '[network]\nmode = "restricted"\ndrop_github_after_provision = false\n'
+        )
+        disabled = POLICY.render_policy(root, None)
+        self.assertFalse(disabled["drop_github_after_provision"])
+        self.assertNotIn("post_provision", disabled)
+
+    def github_drop_launcher(
+        self, root: Path, policy: dict, step: str, backend: dict | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        policy_file = root / "rendered-policy.json"
+        policy_file.write_text(json.dumps(policy))
+        harness = (
+            f"source <(sed '$d' \"{SANDBOX_PATH}\")\n"
+            'load_policy() { policy_json=$(cat "$TEST_POLICY"); network_mode=restricted; }\n'
+            f'parse_target "{root}"\n{step}\n'
+        )
+        return subprocess.run(
+            ["bash", "-c", harness],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={
+                **os.environ,
+                "HOME": str(root),
+                "XDG_STATE_HOME": str(root / "state"),
+                "SANDBOX_GUEST_PROFILE": "/nix/store/fixed-sandbox-profile",
+                "TEST_POLICY": str(policy_file),
+                **(backend or QEMU_BACKEND),
+            },
+        )
+
+    def test_drop_github_is_in_plan_digest_and_recorded_policy(self) -> None:
+        root, policy = self.github_drop_policy()
+        plan = self.github_drop_launcher(root, policy, "show_plan")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertIn("network.drop_github_after_provision = true", plan.stdout)
+        self.assertIn("narrow Squid and nftables before shell/exec", plan.stdout)
+        runtime_plan = plan.stdout.split("Restricted domains after provisioning:", 1)[1]
+        self.assertIn("cache.nixos.org", runtime_plan)
+        self.assertIn("raw.githubusercontent.com", runtime_plan)
+        self.assertNotIn("github.com", runtime_plan)
+
+        contract_step = 'jq -cS "$policy_contract" <<<"$policy_json"'
+        enabled = self.github_drop_launcher(root, policy, contract_step)
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        contract = json.loads(enabled.stdout)
+        self.assertTrue(contract["drop_github_after_provision"])
+        self.assertNotIn("post_provision", contract)
+        recorded = self.github_drop_launcher(root, policy, "record_policy")
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        moved = json.loads(json.dumps(policy))
+        for observed in (moved, moved["post_provision"]):
+            observed["strict_domains"][0]["addresses"] = ["203.0.113.99"]
+            observed["strict_v4"] = ["203.0.113.99"]
+        matched = self.github_drop_launcher(root, moved, "policy_matches_instance")
+        self.assertEqual(matched.returncode, 0, matched.stderr)
+        for value in (False, None):
+            changed = dict(policy)
+            if value is None:
+                changed.pop("drop_github_after_provision")
+            else:
+                changed["drop_github_after_provision"] = value
+            with self.subTest(value=value):
+                disabled = self.github_drop_launcher(root, changed, contract_step)
+                self.assertEqual(disabled.returncode, 0, disabled.stderr)
+                self.assertNotEqual(
+                    POLICY.file_digest_data(contract),
+                    POLICY.file_digest_data(json.loads(disabled.stdout)),
+                )
+                refused = self.github_drop_launcher(
+                    root, changed, "policy_matches_instance"
+                )
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("drop_github_after_provision", refused.stderr)
+                self.assertIn("destroy and recreate", refused.stderr)
+
+    def test_drop_github_gates_start_shell_and_exec_on_completion(self) -> None:
+        root, policy = self.github_drop_policy()
+        # The fake guest answers profile-ready, but independently controls
+        # the root-owned network marker. The persistent legacy marker exists
+        # in every state, as it could during boot. No agent command may
+        # precede this boot's /run marker.
+        for action in ("start", "shell", "exec"):
+            for state in ("pending", "unreachable", "ready"):
+                with self.subTest(action=action, state=state):
+                    step = (
+                        "check_host() { :; }; show_plan() { :; }; confirm_start() { :; }\n"
+                        "limactl() {\n"
+                        '  case "$1" in\n'
+                        '    list) echo "$instance";;\n'
+                        "    start) :;;\n"
+                        "    shell)\n"
+                        '      if [[ "$*" == *"sudo test -e"* ]]; then\n'
+                        '        [[ "${@: -1}" == /run/coding-sandbox-github-dropped ]] || return 0\n'
+                        f"        [[ {state!r} != unreachable ]] || return 255\n"
+                        f"        [[ {state!r} == ready ]]\n"
+                        '      elif [[ "$*" == *"sudo sh -c"* ]]; then echo ready\n'
+                        "      else echo AGENT_COMMAND; fi;;\n"
+                        "  esac\n"
+                        "}\n"
+                        "record_policy\n"
+                        "command=(true)\n"
+                        + (
+                            "start"
+                            if action == "start"
+                            else f"instance_action {action}"
+                        )
+                    )
+                    result = self.github_drop_launcher(root, policy, step)
+                    if state == "ready":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        if action != "start":
+                            self.assertIn("AGENT_COMMAND", result.stdout)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(
+                            "post-provision GitHub network restriction", result.stderr
+                        )
+                        self.assertNotIn("AGENT_COMMAND", result.stdout)
+
+    def test_drop_github_template_narrows_both_sinks_after_profile(self) -> None:
+        root, policy = self.github_drop_policy()
+        for backend in (VZ_BACKEND, QEMU_BACKEND):
+            with self.subTest(backend=backend["SANDBOX_VM_TYPE"]):
+                result = self.github_drop_launcher(
+                    root, policy, "show_template", backend
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                template = result.stdout
+                self.assertLess(
+                    template.index('nix run "$profile#home-manager"'),
+                    template.index("systemctl stop squid"),
+                )
+                provision = template.rsplit("- mode: system\n  script: |\n", 1)[1]
+                script = "\n".join(line[4:] for line in provision.splitlines()) + "\n"
+                self.assertNotIn("github.com", script)
+                self.assertIn("cache.nixos.org", script)
+                self.assertIn("registry.npmjs.org", script)
+                self.assertIn("raw.githubusercontent.com", script)
+                self.assertIn("nft -f /etc/nftables.conf", script)
+                self.assertLess(
+                    script.index("systemctl stop squid"), script.index("nft -f")
+                )
+                self.assertLess(
+                    script.index("nft -f"), script.index("systemctl start squid")
+                )
+                self.assertLess(
+                    script.index("systemctl start squid"),
+                    script.index("touch /run/coding-sandbox-github-dropped"),
+                )
+        # Execute that rendered step in a redirected filesystem with fake
+        # services, checking actual file contents and failure propagation.
+        guest = root / "guest"
+        (guest / "etc/squid").mkdir(parents=True)
+        (guest / "etc/coding-sandbox").mkdir()
+        (guest / "run").mkdir()
+        state_dir = guest / "home/agent/.local/state/coding-sandbox"
+        state_dir.mkdir(parents=True)
+        (state_dir / "profile-ready").touch()
+        nft_config = guest / "etc/nftables.conf"
+        initial_nft = "\n".join(
+            re.search(
+                r"    cat >/etc/nftables.conf <<NFT\n(.*?)    NFT", template, re.DOTALL
+            )
+            .group(1)
+            .splitlines()
+        )
+        initial_nft = "\n".join(line[4:] for line in initial_nft.splitlines()) + "\n"
+        redirected = (
+            script.replace("/etc/", f"{guest}/etc/")
+            .replace("/home/agent/", f"{guest}/home/agent/")
+            .replace("/run/", f"{guest}/run/")
+        )
+        marker = guest / "run/coding-sandbox-github-dropped"
+        for fail in ("none", "parse", "nft", "start"):
+            for ipv6 in ("", "inet6 2001:db8::10/64 scope global"):
+                with self.subTest(fail=fail, ipv6=bool(ipv6)):
+                    marker.touch()  # A prior success cannot mask a new failure.
+                    nft_config.write_text(initial_nft)
+                    harness = (
+                        'ip() { printf "%s" "$TEST_IPV6"; }\n'
+                        'systemctl() { [[ "$*" != "start squid" || "$TEST_FAIL" != start ]]; }\n'
+                        'squid() { [[ "$TEST_FAIL" != parse ]]; }\n'
+                        'nft() { [[ "$TEST_FAIL" != nft ]]; }\n' + redirected
+                    )
+                    applied = subprocess.run(
+                        ["bash", "-c", harness],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        env={**os.environ, "TEST_FAIL": fail, "TEST_IPV6": ipv6},
+                    )
+                    self.assertEqual(
+                        applied.returncode == 0, fail == "none", applied.stderr
+                    )
+                    self.assertEqual(marker.exists(), fail == "none")
+                    domains = (
+                        (guest / "etc/squid/coding-sandbox.domains")
+                        .read_text()
+                        .splitlines()
+                    )
+                    self.assertEqual(
+                        domains,
+                        [
+                            entry["name"]
+                            for entry in policy["post_provision"]["strict_domains"]
+                        ],
+                    )
+                    hosts = (guest / "etc/squid/coding-sandbox.hosts").read_text()
+                    self.assertNotIn("github.com", hosts)
+                    self.assertEqual("2001:db8::" in hosts, bool(ipv6))
+                    for version in (4, 6):
+                        block = re.search(
+                            rf"  set strict_v{version} {{\n(.*?)\n  }}",
+                            nft_config.read_text(),
+                            re.DOTALL,
+                        ).group(1)
+                        self.assertIn(
+                            "elements = { "
+                            + ", ".join(policy["post_provision"][f"strict_v{version}"])
+                            + " }",
+                            block,
+                        )
+        disabled = dict(policy, drop_github_after_provision=False)
+        result = self.github_drop_launcher(root, disabled, "show_template")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("systemctl stop squid", result.stdout)
+
     def test_callback_ranges_are_strict_and_normalized(self) -> None:
         root = self.config("[callbacks]\nport_ranges = [[8080, 8080], [8020, 8040]]\n")
         self.assertEqual(
