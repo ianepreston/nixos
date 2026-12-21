@@ -15,7 +15,7 @@ let
       owner = "databricks";
       repo = "unity-gateway";
       tag = "v0.2.10";
-      hash = "sha256-RWD9ttSVcWk23AkcCUU/UmaAVRfXQghiUKcIVNzTsC4=";
+      hash = "sha256-i6/MnKG2syIoeJgU4ghEYhJV8avnPpW3HJZOugPih6A=";
     };
     pyproject = true;
 
