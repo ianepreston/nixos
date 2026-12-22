@@ -127,7 +127,7 @@
           owner = "greghesp";
           repo = "ha-bambulab";
           tag = "v3.0.2";
-          hash = "sha256-A5nQd60CQbJJTzmWtxOKsdiooC9+U7m0FOYFhFK54ZM=";
+          hash = "sha256-qky0K8uZ8Jx/znxKSwoLwqiHpEZ6wUqs1bj9AV9R66c=";
         };
         dependencies = [ hapy.beautifulsoup4 ];
       };
