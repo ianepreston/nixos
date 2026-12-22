@@ -22,3 +22,6 @@ lazy-lock.json
 
 # Python bytecode from running colocated test scripts locally
 __pycache__/
+
+# Ignore agent worktrees created by agent-kit workers
+/.worktrees/

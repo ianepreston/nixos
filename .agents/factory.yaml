@@ -1,0 +1,8 @@
+# Read by agent-kit (github.com/ianepreston/agent-kit), which maps each phase
+# below to this repo's procedure. Authorization stays in AGENTS.md.
+version: 1
+agents_md: AGENTS.md
+phases:
+  implement: skills/resolve-issue/SKILL.md
+  review: skills/review-change/SKILL.md
+  validate: skills/validate-change/SKILL.md
