@@ -206,8 +206,6 @@ Full rules, rationale, and examples: [docs/agents/architecture.md](docs/agents/a
   [aspects](README.md#module-system) (`ssh.nix`, `sops.nix`) and the shared
   home-manager core (`hm-core.nix`).
 - `modules/programs/*.nix` — home-manager-only modules for user programs.
-  (Anomaly: `printing.nix` is NixOS-only and belongs in `modules/system/`;
-  move on a drive-by.)
 - `modules/apps/*.nix` — self-contained server apps; private helpers in
   `modules/apps/_<app>/`.
 - `modules/profiles/*.nix` — bundles: `server` (core infra) and `server-apps`
