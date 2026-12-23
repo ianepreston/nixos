@@ -121,9 +121,12 @@ continuing.
 
 During a validation run the permitted host reads are unit status, the journal
 for the units the change names, and the running generation and closure,
-besides the driver's own stages and the probes. Copying app state, databases
-or registries off the host, or into `/tmp` on either side, is not permitted.
-A dispatched validator needs its supervisor's approval before any other read.
+besides the driver's own stages and the probes. In a solo run (an agent
+running this skill directly, with no supervisor), the agent may make other
+read-only host reads during the run, and must record each one (command and
+outcome) with the evidence. Copying app state, databases or registries off
+the host, or into `/tmp` on either side, is not permitted. A dispatched
+validator needs its supervisor's approval before any other read.
 
 ## Failure
 
