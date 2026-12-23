@@ -42,6 +42,12 @@
 # Do not use its random provider: that includes keyed-only providers and fails
 # over only on 429. Keep shell/edit permission prompts when search is available;
 # search results are attacker-controlled and queries are an outbound channel.
+#
+# agent-kit's local skills are linked out of store from ~/src/agent-kit/skills
+# into ~/.claude/skills and ~/.pi/agent/skills with mkOutOfStoreSymlink so edits
+# are live without a switch. The list is fixed because the checkout is not
+# readable at pure eval time and agent-kit is not a flake input; the links
+# dangle harmlessly where there is no checkout.
 _: {
   flake.modules.homeManager.vibes =
     {
@@ -86,6 +92,23 @@ _: {
           env.LD_LIBRARY_PATH = "";
         }
       );
+
+      agentKitSkills = [
+        "delegate"
+        "issue-pipeline"
+      ];
+      agentKitSkill =
+        name:
+        config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/src/agent-kit/skills/${name}";
+
+      # A same-named repo and user skill resolves differently per runner, so
+      # catch the collision at eval time instead of relying on precedence.
+      repoSkillDirs = builtins.attrNames (
+        lib.filterAttrs (name: kind: kind == "directory" && name != "_shared") (
+          builtins.readDir ../../skills
+        )
+      );
+      collidingSkills = lib.intersectLists agentKitSkills repoSkillDirs;
 
       # The home-manager half of modules/system/sops.nix is pulled into
       # `sharedModules` by the *NixOS* half of that same file, so it is
@@ -349,7 +372,23 @@ _: {
           pkgsUnstable.worktrunk
         ];
 
-        home.file.".claude/settings.json".source = settings;
+        home.file =
+          lib.listToAttrs (
+            lib.concatMap (name: [
+              (lib.nameValuePair ".claude/skills/${name}" { source = agentKitSkill name; })
+              (lib.nameValuePair ".pi/agent/skills/${name}" { source = agentKitSkill name; })
+            ]) agentKitSkills
+          )
+          // {
+            ".claude/settings.json".source = settings;
+          };
+
+        assertions = [
+          {
+            assertion = collidingSkills == [ ];
+            message = "vibes: agent-kit skills [${lib.concatStringsSep ", " collidingSkills}] collide with this repo's skills/ directory; rename one side.";
+          }
+        ];
       };
     };
 }
