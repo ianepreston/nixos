@@ -10,12 +10,12 @@ let
   unity-gateway = python.buildPythonApplication rec {
     pname = "unity-gateway";
     # renovate: datasource=github-releases depName=databricks/unity-gateway
-    version = "0.2.11";
+    version = "0.2.12";
     src = pkgsUnstable.fetchFromGitHub {
       owner = "databricks";
       repo = "unity-gateway";
-      tag = "v0.2.11";
-      hash = "sha256-UthkWrUUYHhXEZO3B92SoVV+Aj+5Bv9iw2/UQlHP4ow=";
+      tag = "v0.2.12";
+      hash = "sha256-5Zbtixdd6OM+h03UFCTiguuyW8SRtW1PriKyfPE0OUg=";
     };
     pyproject = true;
 
