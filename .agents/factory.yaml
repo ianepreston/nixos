@@ -1,5 +1,6 @@
 # Read by agent-kit (github.com/ianepreston/agent-kit), which maps each phase
-# below to this repo's procedure. Authorization stays in AGENTS.md.
+# below to this repo's procedure and reads the repo, publish, label, preflight
+# and readiness values for its factory runs. Authorization stays in AGENTS.md.
 version: 2
 agents_md: AGENTS.md
 grants: AGENTS.md#authorization
@@ -15,3 +16,17 @@ dev_environment:
   command_prefix: nix develop -c
   apply_to_check: false
 validation_host: hpp-1
+repo: ianepreston/nixos
+publish:
+  account: ianepreston
+labels:
+  operator_required: operator-required
+preflight: task ssh:preflight HOST=hpp-1
+readiness:
+  generators:
+    - task docs:options
+  affected_checks: >-
+    Apply the Affected Linux checks rule in skills/validate-change/SKILL.md to
+    select the checks.x86_64-linux.<name> the diff affects. Build each selected
+    check with `nix build .#checks.x86_64-linux.<name> --no-link`, or run
+    `task check:linux` when the affected set is unclear.
