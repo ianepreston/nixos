@@ -25,6 +25,26 @@ guides it indexes; this skill is the procedure, not a second copy of them.
   the design is often renegotiated in the comments) or an explicit list. A
   caller may give a fixed acceptance bar; judge every finding against it.
 
+Before diffing, fetch what the revision is read from and check each fetch's
+exit status. For a PR, fetch the base branch into `origin/<base>` and
+`refs/pull/<N>/head`, then confirm `headRefOid` from `gh pr view` resolves
+locally (`git rev-parse --verify '<headRefOid>^{commit}'`) before reviewing.
+For a branch input, refresh the `origin/*` refs the diff reads; for a
+self-review diff, refresh `origin/<default>`. Fetch only into remote-tracking
+refs (`refs/remotes/origin/*`) or `FETCH_HEAD`, never into `refs/heads/*`:
+the fetch must move no branch or worktree checkout, so `gh pr checkout` is
+not a fetch route. Fetch through the configured remote with the bounded
+transport in [host-access](../_shared/host-access.md#git-against-origin). If
+that fails (on a workstation with no github.com master it fails with
+`Permission denied (publickey)`), repeat the same refspecs as an anonymous
+fetch of this public repo through host-access's
+[HTTPS fallback](../_shared/host-access.md#https-fallback), URL checks
+included. `gh` reads PR metadata only; it cannot supply the commits. If the
+head still does not resolve locally, stop and report it as unavailable.
+Never review whatever commit happens to be checked out in place of the
+requested head, and never use an unrefreshed `origin/<base>` as the merge
+base; if the base cannot be refreshed, stop and report that.
+
 Read the whole diff against the base (`git diff origin/<default>...HEAD`
 plus any uncommitted changes, when reviewing your own worktree), and the
 source around it where the diff alone does not settle a question.
@@ -131,6 +151,8 @@ and acceptance criteria rather than your conclusions.
 ## Report
 
 - The head SHA reviewed and the acceptance criteria used.
+- The base and head revisions and which source resolved each (direct fetch,
+  HTTPS fallback, or local commits for uncommitted edits).
 - Each checklist item: its findings or "clear".
 - Blocking findings in full, each with `file:line`, its label and the failure
   it causes; everything else as short non-blocking notes.
