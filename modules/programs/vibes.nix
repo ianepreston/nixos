@@ -95,6 +95,7 @@ _: {
 
       agentKitSkills = [
         "delegate"
+        "factory"
         "issue-pipeline"
       ];
       agentKitSkill =
