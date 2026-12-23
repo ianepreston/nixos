@@ -47,6 +47,9 @@ is unavailable, read the relevant `SKILL.md` directly.
   human-approved candidate evaluation issues: `skills/model-radar/SKILL.md`.
 - **pg-collation-fix** — when a host or app reports a PostgreSQL collation
   version mismatch: `skills/pg-collation-fix/SKILL.md`.
+- **publish-change** — when composing a commit message or PR body in this
+  repo, or when a workflow calls for its publish step:
+  `skills/publish-change/SKILL.md`.
 - **resolve-issue** — when explicitly asked to resolve, fix, implement or work
   a GitHub issue by number: `skills/resolve-issue/SKILL.md`.
 - **review-change** — when asked to review a PR, branch or diff in this repo
@@ -109,6 +112,8 @@ reference it and must not restate or loosen it.
 - Read-only inspection (including on production), local checks and host builds
   need none. A request to inspect ("take a look at #458", "what is #458")
   authorizes reading and reporting only: no implementation, commit, push or PR.
+- A request to resolve an issue authorizes a commit, a push of the task branch
+  and a PR, but never a merge.
 - Activation is host-specific: only activate a host the user named for that
   action. Authorization for one host or action never extends to another.
 - **`hpp-1` exception (user decision):** the user asking to resolve/fix/

@@ -1,8 +1,17 @@
 # Read by agent-kit (github.com/ianepreston/agent-kit), which maps each phase
 # below to this repo's procedure. Authorization stays in AGENTS.md.
-version: 1
+version: 2
 agents_md: AGENTS.md
+grants: AGENTS.md#authorization
 phases:
   implement: skills/resolve-issue/SKILL.md
   review: skills/review-change/SKILL.md
   validate: skills/validate-change/SKILL.md
+  publish: skills/publish-change/SKILL.md
+check:
+  command: task check
+  timeout: 2700
+dev_environment:
+  command_prefix: nix develop -c
+  apply_to_check: false
+validation_host: hpp-1

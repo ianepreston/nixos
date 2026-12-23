@@ -197,29 +197,12 @@ not a result.
 
 ## 8. Commit, PR, teardown
 
-Commit in the worktree normally, after the dev-shell setup above, with a subject
-in the house style (`<area>: <imperative>`, e.g. `valheim: publish a player-count
-gauge from the notifier roster`).
-
-The commit author is the checkout's configured Git identity; this step doesn't
-change it. Never put a personal email or account identifier in a trailer; follow
-the **PII never goes in git or GitHub** rule in `AGENTS.md`.
+Commit in the worktree normally, after the dev-shell setup above. The commit
+subject, author and trailer rules and the PR body format are in
+[publish-change](../publish-change/SKILL.md).
 
 Push the task branch with a working Git transport. See host-access for scoped
 fallbacks if the configured transport is unavailable. Then `gh pr create`.
-PR bodies here are substantial — match the repo's existing ones (`gh pr list
---state merged --limit 3 --json body` if you need a model):
-
-- `Closes #<N>.` on the first line.
-- `## What` — the change, with the concrete output/behaviour where it helps.
-- The design calls, each with the alternative you rejected and why. This is the
-  part the user actually reads; a decision the issue left open belongs here even
-  if they chose it in Phase 4.
-- `## What it does not do` — scope the issue explicitly excluded.
-- Drive-by / ancillary changes from Phase 6.
-- `## Validation` — commands and outcomes, including failed, skipped, and
-  deferred checks. For each incomplete check, name the reason, the steps
-  still to run, and the evidence that would complete validation.
 
 Pushing the branch and opening the PR need no confirmation. Before teardown,
 **verify publication** from GitHub. The local tracking ref can be stale:
