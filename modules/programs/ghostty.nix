@@ -4,14 +4,21 @@
 _: {
   flake.modules.homeManager.ghostty =
     { hostSpec, ... }:
+    let
+      commonSettings = {
+        theme = "Catppuccin Latte";
+        clipboard-read = "allow";
+        clipboard-write = "allow";
+      };
+    in
     if hostSpec.isDarwin then
       {
         home.file."Library/Application Support/com.mitchellh.ghostty/config" = {
           text = ''
-            theme = Catppuccin Latte
+            theme = ${commonSettings.theme}
             font-family = FiraCode Nerd Font Mono
-            clipboard-read = allow
-            clipboard-write = allow
+            clipboard-read = ${commonSettings.clipboard-read}
+            clipboard-write = ${commonSettings.clipboard-write}
             font-size = 14
           '';
         };
@@ -21,11 +28,8 @@ _: {
         programs.ghostty = {
           enable = true;
           enableZshIntegration = true;
-          settings = {
-            theme = "Catppuccin Latte";
+          settings = commonSettings // {
             font-family = "monospace";
-            clipboard-read = "allow";
-            clipboard-write = "allow";
             font-size = "11";
 
             # macOS parity with keyd full Ctrl↔Super swap.
