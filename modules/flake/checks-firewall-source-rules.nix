@@ -18,7 +18,9 @@ _: {
       };
       flaresolverr = rule "192.168.10.0/24" "tcp" 8191;
       omadaInfra = rule "192.168.15.0/24" "tcp" 8043;
+      omadaInfraUpgrade = rule "192.168.15.0/24" "tcp" 8044;
       omadaLan = rule "192.168.10.0/24" "tcp" 8043;
+      omadaLanUpgrade = rule "192.168.10.0/24" "tcp" 8044;
       vectorSyslog = rule "192.168.10.1" "udp" 514;
 
       add = m: "iptables -A nixos-fw ${m} -j nixos-fw-accept\n";
@@ -36,11 +38,15 @@ _: {
         omada = {
           rules = [
             omadaInfra
+            omadaInfraUpgrade
             omadaLan
+            omadaLanUpgrade
           ];
           want = pair [
             "-p tcp -s 192.168.15.0/24 --dport 8043"
+            "-p tcp -s 192.168.15.0/24 --dport 8044"
             "-p tcp -s 192.168.10.0/24 --dport 8043"
+            "-p tcp -s 192.168.10.0/24 --dport 8044"
           ];
         };
         vector = {
