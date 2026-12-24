@@ -167,7 +167,6 @@ _: {
     }:
     let
       tandoorHost = "tandoor.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
 
       address = "localhost";
       port = 8083;
@@ -208,7 +207,16 @@ _: {
       };
 
       myAuthentik.oidcApps.tandoor = {
-        blueprintsDir = ./tandoor-blueprints;
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://tandoor.@serverDomain@/accounts/oidc/authentik/login/callback/";
+          }
+        ];
         appRestartUnit = [ unit ];
         clientCredsInAppEnv = false;
         displayName = "Tandoor";
@@ -219,7 +227,7 @@ _: {
             config.sops.placeholder."tandoor/oidc_client_id"
           }","secret":"${
             config.sops.placeholder."tandoor/oidc_client_secret"
-          }","settings":{"server_url":"https://${authentikHost}/application/o/tandoor/.well-known/openid-configuration"}}]}}
+          }","settings":{"server_url":"${config.myAuthentik.oidcApps.tandoor.discoveryUrl}"}}]}}
         '';
         homepage = {
           group = "Home";

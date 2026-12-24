@@ -1,0 +1,17 @@
+# As of authentik 2025.10 the default email scope mapping returns
+# email_verified: false (goauthentik/authentik#16205). Omnigent identifies
+# OIDC users by a *verified* email claim and refuses the login otherwise, so
+# use a custom email scope that asserts true. Safe here because every
+# authentik user is admin-provisioned (same call as komga / manyfold).
+- model: authentik_providers_oauth2.scopemapping
+  id: scope-omnigent-email
+  identifiers:
+    name: "Omnigent email (verified)"
+  attrs:
+    scope_name: email
+    description: "Email scope returning email_verified: true for Omnigent"
+    expression: |
+      return {
+          "email": request.user.email,
+          "email_verified": True,
+      }

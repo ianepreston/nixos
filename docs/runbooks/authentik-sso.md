@@ -36,9 +36,10 @@ original store paths) all fail with "Invalid blueprint path". Real files via
 ## Adding an OIDC app to Authentik
 
 Apps that speak OIDC natively register via the `myAuthentik.oidcApps` aggregator
-from `modules/apps/authentik.nix`. The aggregator generates the sops secret
-pair, contributes the per-app blueprint dir, and stacks one merged worker-side
-env file onto authentik so blueprint `!Env` placeholders resolve.
+from `modules/apps/authentik.nix`. The aggregator generates the entry's
+provider/application/policy blueprint from the typed fields, generates the sops
+secret pair, and stacks one merged worker-side env file onto authentik so
+blueprint `!Env` placeholders resolve.
 
 Miniflux, Komga, and Actual Budget use the aggregator's generated client-ID and
 client-secret env vars. Tandoor and Paperless-ngx instead set
@@ -53,54 +54,69 @@ Blueprint secrets must reference `!Env <APP>_OIDC_CLIENT_ID` /
 `<APP>_OIDC_CLIENT_SECRET` (uppercased app name with hyphens → underscores) so
 they never land in `/nix/store`.
 
+Each registration owns its provider/application/policy fields:
+
+- `slug` (defaults to the attribute name), `displayName`, `authentikGroup`,
+  `clientType` and `publicClient`;
+- `grantTypes`, `propertyMappings` (`managed` stock scopes or `keyOf` ids of
+  custom scopes from `extraEntries`), `redirectUris` (`matchingMode` + `url`),
+  the three flow slugs, `signingKey` and validity fields;
+- `extraEntries` — raw YAML entry files for custom scope mappings or
+  `state: absent` migration records, prepended before the generated entries in
+  the same `<name>.yaml` blueprint so `!KeyOf` and delete-before-create order
+  work;
+- read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`, `logoutUrl`,
+  `authorizeUrl`, `tokenUrl` and `userInfoUrl`, derived from `slug` and the
+  host's Authentik domain with the provider's trailing slashes. Consumers read
+  those fields, never a hand-built `/application/o/...` path.
+
 Abridged aggregator wiring from
-[`modules/apps/bookorbit.nix`](../../modules/apps/bookorbit.nix). The full module
-also declares the container, database extensions, and a separate sops env
-template for `DATABASE_URL`, `JWT_SECRET`, and `SETUP_BOOTSTRAP_TOKEN`.
-BookOrbit's OIDC credentials are entered in Settings → OIDC / SSO, as described
-in the module header; they do not go in the container env file.
+[`modules/apps/tandoor.nix`](../../modules/apps/tandoor.nix). The module also
+declares the native service and its `myPostgresApp` connection; its env
+template reads `config.myAuthentik.oidcApps.tandoor.discoveryUrl` instead of
+constructing an Authentik URL.
 
 ```nix
-# Excerpt from modules/apps/bookorbit.nix
-_: {
-  flake.modules.nixos.bookorbit = { ... }: {
-    myPostgresApp.bookorbit.consumerService = [ "podman-bookorbit.service" ];
-
-    myAuthentik.oidcApps.bookorbit = {
-      blueprintsDir = ./bookorbit-blueprints;
-      clientCredsInAppEnv = false;
-      homepage = {
-        group = "Consumption";
-        icon = "bookorbit";
-        description = "Ebook + audiobook library";
-      };
-      displayName = "BookOrbit";
-    };
-
-    myCaddy.apps.bookorbit = {
-      # host defaults to "bookorbit.${hostSpec.serverDomain}"
-      upstream.port = 3017;
-    };
+# Excerpt from modules/apps/tandoor.nix
+myAuthentik.oidcApps.tandoor = {
+  grantTypes = [
+    "authorization_code"
+    "refresh_token"
+  ];
+  redirectUris = [
+    {
+      matchingMode = "strict";
+      url = "https://tandoor.@serverDomain@/accounts/oidc/authentik/login/callback/";
+    }
+  ];
+  appRestartUnit = [ unit ];
+  clientCredsInAppEnv = false;
+  displayName = "Tandoor";
+  extraEnvLines = ''
+    SOCIALACCOUNT_PROVIDERS=...${config.myAuthentik.oidcApps.tandoor.discoveryUrl}...
+  '';
+  homepage = {
+    group = "Home";
+    icon = "tandoor-recipes";
+    description = "Recipe manager";
   };
-}
+};
 ```
 
-Abridged blueprint from
-[`bookorbit.yaml`](../../modules/apps/bookorbit-blueprints/bookorbit.yaml):
+The generated `tandoor.yaml` blueprint has the repeated records:
 
 ```yaml
-# modules/apps/bookorbit-blueprints/bookorbit.yaml
 version: 1
-metadata: { name: bookorbit }
+metadata:
+  name: tandoor
 entries:
   - model: authentik_providers_oauth2.oauth2provider
-    id: prov-bookorbit
-    identifiers: { name: bookorbit }
+    id: prov-tandoor
+    identifiers: { name: tandoor }
     attrs:
       client_type: confidential
-      client_id: !Env BOOKORBIT_OIDC_CLIENT_ID
-      client_secret: !Env BOOKORBIT_OIDC_CLIENT_SECRET
-      grant_types: [authorization_code, refresh_token] # see note below — required on 2026.x
+      client_id: !Env TANDOOR_OIDC_CLIENT_ID
+      client_secret: !Env TANDOOR_OIDC_CLIENT_SECRET
       authentication_flow:
         !Find [authentik_flows.flow, [slug, default-authentication-flow]]
       authorization_flow:
@@ -110,28 +126,66 @@ entries:
         ]
       invalidation_flow:
         !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-      # ... property_mappings, redirect_uris, etc.
+      property_mappings:
+        - !Find [
+            authentik_providers_oauth2.scopemapping,
+            [managed, "goauthentik.io/providers/oauth2/scope-openid"],
+          ]
+        - !Find [
+            authentik_providers_oauth2.scopemapping,
+            [managed, "goauthentik.io/providers/oauth2/scope-email"],
+          ]
+        - !Find [
+            authentik_providers_oauth2.scopemapping,
+            [managed, "goauthentik.io/providers/oauth2/scope-profile"],
+          ]
+      signing_key:
+        !Find [
+          authentik_crypto.certificatekeypair,
+          [name, "authentik Self-signed Certificate"],
+        ]
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - matching_mode: strict
+          url: https://tandoor.@serverDomain@/accounts/oidc/authentik/login/callback/
+      # ... validity, sub_mode, issuer_mode
   - model: authentik_core.application
-    id: app-bookorbit
-    identifiers: { slug: bookorbit }
-    attrs: { name: BookOrbit, provider: !KeyOf prov-bookorbit }
+    id: app-tandoor
+    identifiers: { slug: tandoor }
+    attrs:
+      name: Tandoor
+      provider: !KeyOf prov-tandoor
+      group: Users
+      # ... launch URL, icon, policy_engine_mode
   - model: authentik_policies.policybinding
-    identifiers: { target: !KeyOf app-bookorbit, order: 0 }
+    identifiers:
+      target: !KeyOf app-tandoor
+      order: 0
     attrs:
       group: !Find [authentik_core.group, [name, Users]]
       enabled: true
 ```
 
-**Always set `grant_types` explicitly.** On authentik 2026.x,
-`OAuth2Provider.grant_types` defaults to an empty list and the authorize view
-rejects any flow whose grant isn't listed (`Invalid grant_type for provider`
-→ the app sees a malformed-request error and bounces back to its login page).
-Omitting the field looks fine until a provider is created **fresh** — a new
-app, a new host, or a `recovery:all` / `bootstrap:reinstall` rebuild (which
-recreates every provider at once and would otherwise break all SSO
-simultaneously). `[authorization_code, refresh_token]` is authentik's own UI
-default and the right value for every app here, including `public`/PKCE clients
-(grimmory). See the blueprint comments for the full constraint.
+**Set `grantTypes` explicitly for a provider on authentik 2026.x.** On
+authentik 2026.x, `OAuth2Provider.grant_types` defaults to an empty list and the
+authorize view rejects any flow whose grant isn't listed
+(`Invalid grant_type for provider` → the app sees a malformed-request error and
+bounces back to its login page). Omitting the field looks fine until a provider
+is created **fresh** — a new app, a new host, or a `recovery:all` /
+`bootstrap:reinstall` rebuild (which recreates every provider at once and would
+otherwise break all SSO simultaneously). `[authorization_code, refresh_token]`
+is authentik's own UI default and the right value for every app here, including
+`public`/PKCE clients. The option's `null` default omits the
+attribute; **Grafana deliberately leaves `grantTypes` unset** to preserve its
+existing blueprint, and deciding whether to set it for Grafana is a separate
+compatibility change. See
+[authentik.md](../agents/authentik.md#authentik-sso) for the full constraints.
+
+Custom scope mappings and delete-before-create migration entries stay as
+explicit YAML under the app's `*-blueprints/extra.yaml` and are spliced into
+the generated blueprint in order: reference a custom scope's `id` from
+`propertyMappings = [ { keyOf = "scope-example"; } ]`. Global retired-app
+deletions live in `authentik-blueprints/stale-objects.yaml`.
 
 Reference:
 [model fields](https://docs.goauthentik.io/customize/blueprints/v1/models),

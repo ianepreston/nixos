@@ -19,7 +19,6 @@ _: {
     }:
     let
       komgaHost = "komga.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
       port = 25600;
     in
     {
@@ -38,7 +37,22 @@ _: {
       };
 
       myAuthentik.oidcApps.komga = {
-        blueprintsDir = ./komga-blueprints;
+        extraEntries = [ ./komga-blueprints/extra.yaml ];
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        propertyMappings = [
+          { managed = "openid"; }
+          { keyOf = "scope-komga-email"; }
+          { managed = "profile"; }
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://komga.@serverDomain@/login/oauth2/code/authentik";
+          }
+        ];
         appRestartUnit = [ "komga.service" ];
         clientIdVar = "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHENTIK_CLIENT_ID";
         clientSecretVar = "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHENTIK_CLIENT_SECRET";
@@ -75,7 +89,8 @@ _: {
           SPRING_MVC_ASYNC_REQUEST_TIMEOUT = "-1";
           SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHENTIK_CLIENT_NAME = "Authentik";
           SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHENTIK_SCOPE = "openid,profile,email";
-          SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AUTHENTIK_ISSUER_URI = "https://${authentikHost}/application/o/komga/";
+          SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AUTHENTIK_ISSUER_URI =
+            config.myAuthentik.oidcApps.komga.issuerUrl;
           SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AUTHENTIK_USER_NAME_ATTRIBUTE = "preferred_username";
         };
         serviceConfig.EnvironmentFile = [ config.sops.templates."komga.env".path ];

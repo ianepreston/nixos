@@ -28,7 +28,9 @@
 # outpost's providers list, then contributes the dir via
 # `myAuthentik.extraBlueprints`.
 #
-# OIDC specifics: each registered OIDC app gets one sops secret pair
+# OIDC specifics: each registered OIDC app gets its generated provider/
+# application/policy blueprint from the typed `oidcApps` fields (plus any
+# extra blueprint entries it contributes) and one sops secret pair
 # (oidc_client_id / oidc_client_secret unless `publicClient`).
 # Worker-side env vars (consumed by `!Env` in the per-app blueprint)
 # are merged into a single env file stacked once onto authentik's
@@ -37,6 +39,11 @@
 # `clientCredsInAppEnv`, plus any `extraEnvLines` (e.g. credentials an
 # app reads from inline-JSON settings). Apps configured through their
 # own DB/UI set `clientCredsInAppEnv = false` and may leave it empty.
+#
+# `oidcApps.<name>` publishes read-only provider endpoint URLs
+# (issuerUrl, discoveryUrl, jwksUrl, logoutUrl and shared authorizeUrl,
+# tokenUrl, userInfoUrl) derived from the entry's `slug` and this host's
+# Authentik domain.
 #
 # Secrets in blueprints (user passwords, OAuth client secrets, token
 # values) are passed via `!Env VAR_NAME`; the `VAR_NAME` is rendered
@@ -91,10 +98,11 @@
         text = builtins.readFile ./_authentik/blueprint-ready.sh;
       };
 
-      # Blueprint files an app contributes (basenames; they land at the root
-      # of the merged blueprints dir, which is what the API reports as `path`).
-      blueprintFiles =
-        app: lib.filter (lib.hasSuffix ".yaml") (lib.attrNames (builtins.readDir app.blueprintsDir));
+      # Rendered blueprint file for each registered OIDC app. The filename
+      # stays `<app>.yaml` at the root of the merged dir, which is what the
+      # API reports as `path` for the per-app blueprint-ready gate.
+      oidcBlueprintFileName = appName: "${appName}.yaml";
+      blueprintFiles = appName: [ (oidcBlueprintFileName appName) ];
 
       blueprintGateName = appName: "authentik-blueprint-ready-${appName}";
 
@@ -192,23 +200,89 @@
 
       fwBlueprintDir = pkgs.writeTextDir "forward-auth-apps.yaml" fwBlueprintContent;
 
-      # Pre-render an OIDC app's blueprint dir: copy each *.yaml in and
-      # substitute `@serverDomain@` → `hostSpec.serverDomain`. Substitution
-      # happens per-contributor here rather than as a sed pass over the
-      # final merged dir — that pass would silently mangle any YAML value
-      # containing the literal string for an unrelated purpose.
-      # `fwBlueprintDir` above sidesteps the placeholder entirely
-      # by interpolating the domain into the Nix string at write time;
-      # any new blueprint-contribution path must do one or the other.
-      renderedBlueprintDir =
-        name: src:
-        pkgs.runCommandLocal "${name}-blueprints-rendered" { } ''
-          mkdir $out
-          cp -L ${src}/*.yaml $out/
-          chmod -R u+w $out
-          substituteInPlace $out/*.yaml \
-            --replace-quiet '@serverDomain@' '${hostSpec.serverDomain}'
-        '';
+      # The application tile icon follows the homepage tile icon when one is
+      # declared (a dashboard-icons slug becomes its PNG URL; a full URL is
+      # used as-is), otherwise the attribute name's dashboard-icons PNG.
+      # `metaIcon = null` omits the attribute (Omnigent's blueprint does not
+      # declare one).
+      oidcDefaultMetaIcon =
+        name: appConfig:
+        let
+          icon = if appConfig.homepage != null then appConfig.homepage.icon else name;
+        in
+        if lib.hasPrefix "https://" icon || lib.hasPrefix "http://" icon then
+          icon
+        else
+          "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/${icon}.png";
+
+      # The application launch URL follows the app's Caddy route host when one
+      # is registered (the same source the homepage tile href uses, including
+      # host overrides); otherwise the attribute name's host under the server
+      # domain. It never follows `slug`.
+      oidcDefaultLaunchUrl =
+        name:
+        if builtins.hasAttr name config.myCaddy.apps then
+          "https://${config.myCaddy.apps.${name}.host}"
+        else
+          "https://${name}.${hostSpec.serverDomain}";
+
+      # Typed provider/application/policy records rendered by the colocated
+      # Python generator. `extraEntries` are raw YAML entry sequences spliced
+      # before the generated records in the same blueprint file, preserving
+      # custom scope mappings (`!KeyOf` references) and delete-before-create
+      # ordering.
+      oidcBlueprintSpec = appName: app: {
+        name = appName;
+        inherit (app)
+          slug
+          displayName
+          authentikGroup
+          clientType
+          publicClient
+          grantTypes
+          authenticationFlow
+          authorizationFlow
+          invalidationFlow
+          signingKey
+          accessCodeValidity
+          accessTokenValidity
+          refreshTokenValidity
+          subMode
+          issuerMode
+          openInNewTab
+          metaIcon
+          launchUrl
+          ;
+        propertyMappings = map (m: { inherit (m) managed keyOf; }) app.propertyMappings;
+        redirectUris = map (u: { inherit (u) matchingMode url; }) app.redirectUris;
+      };
+
+      # Pre-render one app's blueprint dir at the contribution site: generate
+      # the provider/application/policy YAML from the typed options, splice in
+      # any raw extra entries, then substitute `@serverDomain@` →
+      # `hostSpec.serverDomain`. Merging is a plain `cp -rL`; a merge-time sed
+      # pass would mangle unrelated YAML (#154). Extra entry files are spliced
+      # before generation so their comments and expressions stay untouched.
+      renderedOidcBlueprintDir =
+        appName: app:
+        let
+          spec = pkgs.writeText "${appName}-oidc-blueprint-spec.json" (
+            builtins.toJSON (oidcBlueprintSpec appName app)
+          );
+          extraArgs = lib.concatMapStringsSep " " (p: "${p}") app.extraEntries;
+        in
+        pkgs.runCommandLocal "${appName}-blueprints-rendered"
+          {
+            nativeBuildInputs = [ pkgs.python3 ];
+          }
+          ''
+            mkdir $out
+            python3 ${./_authentik/render-oidc-blueprint.py} ${spec} \
+              $out/${oidcBlueprintFileName appName} ${extraArgs}
+            chmod -R u+w $out
+            substituteInPlace $out/*.yaml \
+              --replace-quiet '@serverDomain@' '${hostSpec.serverDomain}'
+          '';
 
       homepageSubmodule = lib.types.submodule (_: {
         options = {
@@ -292,7 +366,7 @@
       #
       # `@serverDomain@` substitution is not done here. Each contributor
       # that uses the placeholder renders its own files first: OIDC app
-      # blueprints go through `renderedBlueprintDir` above;
+      # blueprints go through `renderedOidcBlueprintDir` above;
       # `fwBlueprintDir` interpolates the domain via Nix strings. This
       # module's local `./authentik-blueprints/*.yaml` files don't
       # reference the placeholder, so they cp in unmodified.
@@ -534,10 +608,14 @@
           description = ''
             Apps that authenticate against Authentik via OIDC directly
             (the app speaks OIDC; we do not use the embedded outpost).
-            Each entry generates a sops client ID secret and, unless
-            `publicClient` is true, a client secret. It contributes a
-            blueprint directory and adds credentials to the merged worker
-            env file so blueprint `!Env` placeholders resolve.
+            Each entry generates its provider, application and policy-binding
+            blueprint from the typed fields below, plus a sops client ID
+            secret and, unless `publicClient` is true, a client secret. It
+            contributes the generated blueprint and adds credentials to the
+            merged worker env file so blueprint `!Env` placeholders resolve.
+            Read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`, `logoutUrl`,
+            `authorizeUrl`, `tokenUrl` and `userInfoUrl` publish the
+            provider's Authentik endpoints for consumers.
 
             Each entry also declares a per-app env template. Apps that
             read OIDC credentials from their own database or UI set
@@ -546,16 +624,219 @@
           '';
           type = lib.types.attrsOf (
             lib.types.submodule (
-              { name, ... }:
+              { name, config, ... }:
               {
                 options = {
-                  blueprintsDir = lib.mkOption {
-                    type = lib.types.path;
+                  slug = lib.mkOption {
+                    type = lib.types.strMatching "[a-z0-9][a-z0-9-]*";
+                    default = name;
                     description = ''
-                      Path to a directory of *.yaml blueprint files for
-                      this app. The dir is contributed via
-                      `myAuthentik.extraBlueprints` and merged into
-                      authentik's blueprints_dir.
+                      Provider name, application slug and provider URL path
+                      segment. Defaults to the attribute name; one lowercase
+                      label of letters, digits and hyphens.
+                    '';
+                  };
+                  clientType = lib.mkOption {
+                    type = lib.types.enum [
+                      "confidential"
+                      "public"
+                    ];
+                    default = "confidential";
+                    description = ''
+                      OAuth2 provider `client_type`. Independent of
+                      `publicClient`: this field renders the provider
+                      attribute, while `publicClient` controls whether the
+                      sops secret and app env carry a client secret.
+                    '';
+                  };
+                  grantTypes = lib.mkOption {
+                    type = lib.types.nullOr (
+                      lib.types.nonEmptyListOf (
+                        lib.types.enum [
+                          "authorization_code"
+                          "refresh_token"
+                        ]
+                      )
+                    );
+                    default = null;
+                    description = ''
+                      OAuth2 provider `grant_types`. `null` (the default)
+                      omits the attribute from the blueprint; set
+                      `[ "authorization_code" "refresh_token" ]` explicitly
+                      for providers on authentik 2026.x. Grafana deliberately
+                      leaves it unset, and setting it for Grafana is a
+                      separately decidable compatibility change.
+                    '';
+                  };
+                  propertyMappings = lib.mkOption {
+                    type = lib.types.listOf (
+                      lib.types.submodule {
+                        options = {
+                          managed = lib.mkOption {
+                            type = lib.types.nullOr (
+                              lib.types.enum [
+                                "openid"
+                                "email"
+                                "profile"
+                              ]
+                            );
+                            default = null;
+                            description = ''
+                              Stock authentik managed scope mapping
+                              (`scope-openid`, `scope-email` or
+                              `scope-profile`) referenced with `!Find`.
+                            '';
+                          };
+                          keyOf = lib.mkOption {
+                            type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*");
+                            default = null;
+                            description = ''
+                              Entry id of a custom scope mapping contributed
+                              through `extraEntries`, referenced with
+                              `!KeyOf`; its entry must precede the provider
+                              in the generated blueprint.
+                            '';
+                          };
+                        };
+                      }
+                    );
+                    default = [
+                      {
+                        managed = "openid";
+                      }
+                      {
+                        managed = "email";
+                      }
+                      {
+                        managed = "profile";
+                      }
+                    ];
+                    description = ''
+                      Ordered provider `property_mappings`. Set exactly one of
+                      `managed` and `keyOf` on each entry.
+                    '';
+                  };
+                  authenticationFlow = lib.mkOption {
+                    type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*";
+                    default = "default-authentication-flow";
+                    description = "Authentik flow slug (`!Find`) for provider `authentication_flow`.";
+                  };
+                  authorizationFlow = lib.mkOption {
+                    type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*";
+                    default = "default-provider-authorization-implicit-consent";
+                    description = "Authentik flow slug (`!Find`) for provider `authorization_flow`.";
+                  };
+                  invalidationFlow = lib.mkOption {
+                    type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*";
+                    default = "default-provider-invalidation-flow";
+                    description = "Authentik flow slug (`!Find`) for provider `invalidation_flow`.";
+                  };
+                  signingKey = lib.mkOption {
+                    type = lib.types.str;
+                    default = "authentik Self-signed Certificate";
+                    description = "Authentik certificate keypair name (`!Find`) for provider `signing_key`.";
+                  };
+                  redirectUris = lib.mkOption {
+                    type = lib.types.nonEmptyListOf (
+                      lib.types.submodule {
+                        options = {
+                          matchingMode = lib.mkOption {
+                            type = lib.types.enum [
+                              "strict"
+                              "regex"
+                            ];
+                            default = "strict";
+                            description = "Authentik redirect URI `matching_mode`.";
+                          };
+                          url = lib.mkOption {
+                            type = lib.types.strMatching "[A-Za-z][A-Za-z0-9+.-]*://[^[:space:][:cntrl:]]+";
+                            description = ''
+                              Redirect URI to register. Write `@serverDomain@`
+                              for this host's domain placeholder; it is
+                              substituted when the blueprint is rendered.
+                            '';
+                          };
+                        };
+                      }
+                    );
+                    description = "OAuth2 provider redirect URIs, in order.";
+                  };
+                  accessCodeValidity = lib.mkOption {
+                    type = lib.types.strMatching "[a-z]+=[0-9]+";
+                    default = "minutes=1";
+                    description = "Provider `access_code_validity`.";
+
+                  };
+                  accessTokenValidity = lib.mkOption {
+                    type = lib.types.strMatching "[a-z]+=[0-9]+";
+                    default = "minutes=10";
+                    description = "Provider `access_token_validity`.";
+                  };
+                  refreshTokenValidity = lib.mkOption {
+                    type = lib.types.strMatching "[a-z]+=[0-9]+";
+                    default = "days=30";
+                    description = "Provider `refresh_token_validity`.";
+                  };
+                  subMode = lib.mkOption {
+                    type = lib.types.str;
+                    default = "hashed_user_id";
+                    description = "Provider `sub_mode`.";
+                  };
+                  issuerMode = lib.mkOption {
+                    type = lib.types.str;
+                    default = "per_provider";
+                    description = "Provider `issuer_mode`.";
+                  };
+                  authentikGroup = lib.mkOption {
+                    type = lib.types.str;
+                    default = "Users";
+                    description = ''
+                      Authentik group for both the application's UI `group`
+                      and its policy binding, whose members may access the
+                      app. Defaults to Users; set Home or Infrastructure for
+                      those groups.
+                    '';
+                  };
+                  openInNewTab = lib.mkOption {
+                    type = lib.types.bool;
+                    default = true;
+                    description = ''
+                      Render `open_in_new_tab: true` on the application. Set
+                      false to omit the attribute, keeping Authentik's default.
+                    '';
+                  };
+                  metaIcon = lib.mkOption {
+                    type = lib.types.nullOr lib.types.str;
+                    default = oidcDefaultMetaIcon name config;
+                    defaultText = lib.literalMD "the `homepage.icon` dashboard-icon PNG URL (or full URL as-is), or the attribute name's dashboard-icon PNG URL when `homepage` is null";
+                    description = ''
+                      Application `meta_icon` URL. Defaults from `homepage.icon`
+                      or the attribute name; set `null` to omit the attribute.
+                    '';
+                  };
+                  launchUrl = lib.mkOption {
+                    type = lib.types.str;
+                    default = oidcDefaultLaunchUrl name;
+                    defaultText = lib.literalMD "`https://` plus this app's `myCaddy.apps.<name>.host` when the route exists, otherwise `https://<name>.<serverDomain>`";
+                    description = ''
+                      Application `meta_launch_url`. Defaults to the app's
+                      registered `myCaddy.apps.<name>.host`, including host
+                      overrides, and falls back to `<name>.<serverDomain>` when
+                      no route is registered; it does not follow `slug`.
+                    '';
+                  };
+                  extraEntries = lib.mkOption {
+                    type = lib.types.listOf lib.types.path;
+                    default = [ ];
+                    description = ''
+                      Paths to YAML files containing a sequence of extra
+                      blueprint entries (for example a custom scope mapping
+                      referenced by `propertyMappings.keyOf`, or a
+                      `state: absent` migration record) prepended before the
+                      generated provider/application/policy entries in this
+                      app's blueprint file. Entries stay in the same
+                      blueprint so `!KeyOf` references and delete-before-create
+                      ordering work.
                     '';
                   };
                   appRestartUnit = lib.mkOption {
@@ -658,6 +939,58 @@
                       Human-facing app name (authentik tile + homepage
                       label). Defaults to the attribute name.
                     '';
+                  };
+                  issuerUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/${config.slug}/";
+                    defaultText = lib.literalMD "this provider's Authentik issuer URL, with its trailing slash";
+                    description = ''
+                      Read-only OIDC issuer URL for this app's provider,
+                      including the per-provider trailing slash.
+                    '';
+                  };
+                  discoveryUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/${config.slug}/.well-known/openid-configuration";
+                    defaultText = lib.literalMD "the provider discovery document URL";
+                    description = "Read-only OIDC discovery document URL for this app's provider.";
+                  };
+                  jwksUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/${config.slug}/jwks/";
+                    defaultText = lib.literalMD "the provider JWKS URL";
+                    description = "Read-only provider JWKS URL, with its trailing slash.";
+                  };
+                  logoutUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/${config.slug}/end-session/";
+                    defaultText = lib.literalMD "the provider end-session URL";
+                    description = "Read-only provider logout endpoint URL, with its trailing slash.";
+                  };
+                  authorizeUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/authorize/";
+                    defaultText = lib.literalMD "this host's shared Authentik authorize URL";
+                    description = "Read-only shared Authentik OIDC authorize endpoint URL.";
+                  };
+                  tokenUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/token/";
+                    defaultText = lib.literalMD "this host's shared Authentik token URL";
+                    description = "Read-only shared Authentik OIDC token endpoint URL.";
+                  };
+                  userInfoUrl = lib.mkOption {
+                    type = lib.types.str;
+                    readOnly = true;
+                    default = "https://${authentikHost}/application/o/userinfo/";
+                    defaultText = lib.literalMD "this host's shared Authentik userinfo URL";
+                    description = "Read-only shared Authentik OIDC userinfo endpoint URL.";
                   };
                 };
               }
@@ -1000,7 +1333,16 @@
             ++ lib.mapAttrsToList (name: _: {
               assertion = builtins.hasAttr name config.myCaddy.apps;
               message = oidcHomepageRouteMessage name;
-            }) oidcHomepageApps;
+            }) oidcHomepageApps
+            ++ lib.concatLists (
+              lib.mapAttrsToList (
+                appName: app:
+                lib.imap0 (i: mapping: {
+                  assertion = (mapping.managed != null) != (mapping.keyOf != null);
+                  message = "myAuthentik.oidcApps.${appName}.propertyMappings[${toString i}]: set exactly one of `managed` and `keyOf`.";
+                }) app.propertyMappings
+              ) oidcApps
+            );
 
           # OIDC client_id/_secret per app, plus any extras the app declares.
           sops.secrets =
@@ -1077,7 +1419,7 @@
             # the same transaction as an app restart orders the re-run after
             # authentik-ready (itself PartOf-restarted) and the worker.
             (lib.mapAttrs' (
-              appName: app:
+              appName: _:
               lib.nameValuePair (blueprintGateName appName) {
                 description = "Wait for authentik to apply the ${appName} blueprint";
                 after = [
@@ -1110,7 +1452,7 @@
                   # `require`) the gate, so they start after it and degrade
                   # to local auth.
                   TimeoutStartSec = "180s";
-                  ExecStart = "${blueprintReady}/bin/authentik-blueprint-ready ${lib.escapeShellArgs (blueprintFiles app)}";
+                  ExecStart = "${blueprintReady}/bin/authentik-blueprint-ready ${lib.escapeShellArgs (blueprintFiles appName)}";
                 };
               }
             ) oidcApps)
@@ -1132,9 +1474,7 @@
             ))
           ];
 
-          myAuthentik.extraBlueprints = lib.mapAttrsToList (
-            appName: app: renderedBlueprintDir appName app.blueprintsDir
-          ) oidcApps;
+          myAuthentik.extraBlueprints = lib.mapAttrsToList renderedOidcBlueprintDir oidcApps;
 
           myHomepage.tiles = lib.mapAttrs (
             name: app:

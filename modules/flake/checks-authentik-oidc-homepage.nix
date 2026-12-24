@@ -40,7 +40,11 @@
         myCaddy.apps.miniflux.host = lib.mkForce "feeds.fixture.example";
         # A tile opt-out must not require a route, even for a registered app.
         myAuthentik.oidcApps.fixture-no-tile = {
-          blueprintsDir = ../apps/miniflux-blueprints;
+          redirectUris = [
+            {
+              url = "https://fixture-no-tile.example/callback";
+            }
+          ];
           homepage = null;
         };
       };

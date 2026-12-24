@@ -106,9 +106,16 @@ over the module as well. Checklist:
       connection in `consumerService`; the app still owns its own ordering on
       `connection.readinessUnits` and its env template's `restartUnits`
 - [ ] For an OIDC app, `myAuthentik.oidcApps.<app>` under the route's name
-      + `<app>-blueprints/`; for forward-auth, verified `bypassAuthPaths` and
-      any bearer policy. Optional homepage tile via the entry's `homepage`
-      attr, or `myHomepage.tiles` for a direct non-OIDC route
+      with typed `slug`, `displayName`, `authentikGroup`, `clientType` /
+      `publicClient`, `grantTypes`, `propertyMappings` and `redirectUris`;
+      read the published `issuerUrl` / `discoveryUrl` / `jwksUrl` /
+      `logoutUrl` (and shared `authorizeUrl` / `tokenUrl` / `userInfoUrl`)
+      instead of constructing `/application/o/...` paths. Add
+      `extraEntries` YAML sequences only for custom scope mappings or
+      `state: absent` migration records, keeping their custom tags and
+      ordering intact. Optional homepage tile via the entry's `homepage`
+      attr, or `myHomepage.tiles` for a direct non-OIDC route. For forward-auth,
+      verified `bypassAuthPaths` and any bearer policy
       ([authentik.md](../../docs/agents/authentik.md))
 - [ ] `myAppState.<app>` (preservation + backup; per-app restic excludes
       through its `backup` policy)

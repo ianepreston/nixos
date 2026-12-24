@@ -40,7 +40,6 @@ _: {
     }:
     let
       manyfoldHost = "manyfold.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
       port = 3214;
       redisPort = 6380;
       pg = config.myPostgresApp.manyfold;
@@ -76,7 +75,22 @@ _: {
       # DATABASE_PASSWORD and SECRET_KEY_BASE ride along in the
       # oidcApps-generated env file.
       myAuthentik.oidcApps.manyfold = {
-        blueprintsDir = ./manyfold-blueprints;
+        extraEntries = [ ./manyfold-blueprints/extra.yaml ];
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        propertyMappings = [
+          { managed = "openid"; }
+          { keyOf = "scope-manyfold-email"; }
+          { managed = "profile"; }
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://manyfold.@serverDomain@/users/auth/openid_connect/callback";
+          }
+        ];
         appRestartUnit = [ "podman-manyfold.service" ];
         displayName = "Manyfold";
         extraEnvLines = ''
@@ -189,7 +203,7 @@ _: {
 
           # OIDC_ISSUER is authentik's per-provider issuer; the matching
           # /.well-known/openid-configuration lives directly under it.
-          OIDC_ISSUER = "https://${authentikHost}/application/o/manyfold/";
+          OIDC_ISSUER = config.myAuthentik.oidcApps.manyfold.issuerUrl;
           OIDC_NAME = "Authentik";
           FORCE_OIDC = "enabled";
         };

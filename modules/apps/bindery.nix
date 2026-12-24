@@ -89,7 +89,23 @@ _: {
       };
 
       myAuthentik.oidcApps.bindery = {
-        blueprintsDir = ./bindery-blueprints;
+        extraEntries = [ ./bindery-blueprints/extra.yaml ];
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        propertyMappings = [
+          { managed = "openid"; }
+          { managed = "email"; }
+          { managed = "profile"; }
+          { keyOf = "scope-bindery-groups"; }
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://bindery.@serverDomain@/api/v1/auth/oidc/authentik/callback";
+          }
+        ];
         # Bindery keeps OIDC provider config (issuer, client id/secret, scopes)
         # in its own database, entered under Settings -> Security -> OIDC
         # Providers. Nothing to put in the app's env, so no restart units

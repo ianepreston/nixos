@@ -157,8 +157,12 @@ to the services that consume them (in `modules/system/` or, for `myAuthentik.*`,
   extensions and grants, and publishes the connection fields, so apps get a
   database without per-app SQL or restated hosts and ports.
 - `myAuthentik.oidcApps.<name>` — for apps that speak OIDC: declares the sops
-  secret pair, contributes a blueprint dir, stacks the necessary worker-side env
-  vars onto authentik, and optionally renders a per-app env file consumed by the
+  secret pair, generates the provider/application/policy blueprint from typed
+  fields (`slug`, `displayName`, `authentikGroup`, `clientType`, `grantTypes`,
+  `propertyMappings`, `redirectUris`, flows, signing key and validity) with
+  optional raw extra entries for custom mappings or migrations, publishes the
+  provider's read-only endpoint URLs, stacks the necessary worker-side env vars
+  onto authentik, and optionally renders a per-app env file consumed by the
   upstream image.
 - `myAuthentik.forwardAuthApps.<name>` — for hosts Authentik gates at the edge:
   generates the proxy provider/application/policy binding blueprint and a Caddy

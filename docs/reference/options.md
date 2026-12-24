@@ -1593,10 +1593,14 @@ docs/runbooks/jellyfin.md for the bind setup.
 
 Apps that authenticate against Authentik via OIDC directly
 (the app speaks OIDC; we do not use the embedded outpost).
-Each entry generates a sops client ID secret and, unless
-`publicClient` is true, a client secret. It contributes a
-blueprint directory and adds credentials to the merged worker
-env file so blueprint `!Env` placeholders resolve.
+Each entry generates its provider, application and policy-binding
+blueprint from the typed fields below, plus a sops client ID
+secret and, unless `publicClient` is true, a client secret. It
+contributes the generated blueprint and adds credentials to the
+merged worker env file so blueprint `!Env` placeholders resolve.
+Read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`, `logoutUrl`,
+`authorizeUrl`, `tokenUrl` and `userInfoUrl` publish the
+provider's Authentik endpoints for consumers.
 
 Each entry also declares a per-app env template. Apps that
 read OIDC credentials from their own database or UI set
@@ -1605,6 +1609,22 @@ the template; `extraEnvLines` still contributes its content.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.accessCodeValidity`
+
+Provider `access_code_validity`.
+
+- **Type:** `string matching the pattern [a-z]+=[0-9]+`
+- **Default:** `"minutes=1"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.accessTokenValidity`
+
+Provider `access_token_validity`.
+
+- **Type:** `string matching the pattern [a-z]+=[0-9]+`
+- **Default:** `"minutes=10"`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.appRestartUnit`
@@ -1620,15 +1640,40 @@ requests restarts of Authentik's own units.
 - **Default:** `[ ]`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
-### `myAuthentik.oidcApps.<name>.blueprintsDir`
+### `myAuthentik.oidcApps.<name>.authenticationFlow`
 
-Path to a directory of *.yaml blueprint files for
-this app. The dir is contributed via
-`myAuthentik.extraBlueprints` and merged into
-authentik's blueprints_dir.
+Authentik flow slug (`!Find`) for provider `authentication_flow`.
 
-- **Type:** `absolute path`
-- **Default:** none (required)
+- **Type:** `string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
+- **Default:** `"default-authentication-flow"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.authentikGroup`
+
+Authentik group for both the application's UI `group`
+and its policy binding, whose members may access the
+app. Defaults to Users; set Home or Infrastructure for
+those groups.
+
+- **Type:** `string`
+- **Default:** `"Users"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.authorizationFlow`
+
+Authentik flow slug (`!Find`) for provider `authorization_flow`.
+
+- **Type:** `string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
+- **Default:** `"default-provider-authorization-implicit-consent"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.authorizeUrl`
+
+Read-only shared Authentik OIDC authorize endpoint URL.
+
+- **Type:** `string`
+- **Default:** this host's shared Authentik authorize URL
+- **Read-only:** set by the declaring module
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.clientCredsInAppEnv`
@@ -1658,6 +1703,26 @@ Env var name the upstream image reads for the OIDC client secret.
 - **Default:** `"OIDC_CLIENT_SECRET"`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
+### `myAuthentik.oidcApps.<name>.clientType`
+
+OAuth2 provider `client_type`. Independent of
+`publicClient`: this field renders the provider
+attribute, while `publicClient` controls whether the
+sops secret and app env carry a client secret.
+
+- **Type:** `one of "confidential", "public"`
+- **Default:** `"confidential"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.discoveryUrl`
+
+Read-only OIDC discovery document URL for this app's provider.
+
+- **Type:** `string`
+- **Default:** the provider discovery document URL
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
 ### `myAuthentik.oidcApps.<name>.displayName`
 
 Human-facing app name (authentik tile + homepage
@@ -1675,6 +1740,21 @@ service via `config.sops.templates."<name>".path`.
 
 - **Type:** `string`
 - **Default:** `"‹name›.env"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.extraEntries`
+
+Paths to YAML files containing a sequence of extra
+blueprint entries (for example a custom scope mapping
+referenced by `propertyMappings.keyOf`, or a
+`state: absent` migration record) prepended before the
+generated provider/application/policy entries in this
+app's blueprint file. Entries stay in the same
+blueprint so `!KeyOf` references and delete-before-create
+ordering work.
+
+- **Type:** `list of absolute path`
+- **Default:** `[ ]`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.extraEnvLines`
@@ -1699,6 +1779,19 @@ via `extraEnvLines`.
 
 - **Type:** `attribute set of (attribute set)`
 - **Default:** `{ }`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.grantTypes`
+
+OAuth2 provider `grant_types`. `null` (the default)
+omits the attribute from the blueprint; set
+`[ "authorization_code" "refresh_token" ]` explicitly
+for providers on authentik 2026.x. Grafana deliberately
+leaves it unset, and setting it for Grafana is a
+separately decidable compatibility change.
+
+- **Type:** `null or (non-empty (list of (one of "authorization_code", "refresh_token")))`
+- **Default:** `null`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.homepage`
@@ -1746,6 +1839,123 @@ https://gethomepage.dev/widgets/ for per-type fields.
 - **Default:** `null`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
+### `myAuthentik.oidcApps.<name>.invalidationFlow`
+
+Authentik flow slug (`!Find`) for provider `invalidation_flow`.
+
+- **Type:** `string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
+- **Default:** `"default-provider-invalidation-flow"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.issuerMode`
+
+Provider `issuer_mode`.
+
+- **Type:** `string`
+- **Default:** `"per_provider"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.issuerUrl`
+
+Read-only OIDC issuer URL for this app's provider,
+including the per-provider trailing slash.
+
+- **Type:** `string`
+- **Default:** this provider's Authentik issuer URL, with its trailing slash
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.jwksUrl`
+
+Read-only provider JWKS URL, with its trailing slash.
+
+- **Type:** `string`
+- **Default:** the provider JWKS URL
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.launchUrl`
+
+Application `meta_launch_url`. Defaults to the app's
+registered `myCaddy.apps.<name>.host`, including host
+overrides, and falls back to `<name>.<serverDomain>` when
+no route is registered; it does not follow `slug`.
+
+- **Type:** `string`
+- **Default:** `https://` plus this app's `myCaddy.apps.<name>.host` when the route exists, otherwise `https://<name>.<serverDomain>`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.logoutUrl`
+
+Read-only provider logout endpoint URL, with its trailing slash.
+
+- **Type:** `string`
+- **Default:** the provider end-session URL
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.metaIcon`
+
+Application `meta_icon` URL. Defaults from `homepage.icon`
+or the attribute name; set `null` to omit the attribute.
+
+- **Type:** `null or string`
+- **Default:** the `homepage.icon` dashboard-icon PNG URL (or full URL as-is), or the attribute name's dashboard-icon PNG URL when `homepage` is null
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.openInNewTab`
+
+Render `open_in_new_tab: true` on the application. Set
+false to omit the attribute, keeping Authentik's default.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.propertyMappings`
+
+Ordered provider `property_mappings`. Set exactly one of
+`managed` and `keyOf` on each entry.
+
+- **Type:** `list of (submodule)`
+- **Default:**
+
+  ```nix
+  [
+    {
+      managed = "openid";
+    }
+    {
+      managed = "email";
+    }
+    {
+      managed = "profile";
+    }
+  ]
+  ```
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.propertyMappings.*.keyOf`
+
+Entry id of a custom scope mapping contributed
+through `extraEntries`, referenced with
+`!KeyOf`; its entry must precede the provider
+in the generated blueprint.
+
+- **Type:** `null or string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
+- **Default:** `null`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.propertyMappings.*.managed`
+
+Stock authentik managed scope mapping
+(`scope-openid`, `scope-email` or
+`scope-profile`) referenced with `!Find`.
+
+- **Type:** `null or one of "openid", "email", "profile"`
+- **Default:** `null`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
 ### `myAuthentik.oidcApps.<name>.publicClient`
 
 True for OIDC public clients (PKCE, no
@@ -1755,6 +1965,58 @@ both sops and the env files.
 
 - **Type:** `boolean`
 - **Default:** `false`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.redirectUris`
+
+OAuth2 provider redirect URIs, in order.
+
+- **Type:** `non-empty (list of (submodule))`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.redirectUris.*.matchingMode`
+
+Authentik redirect URI `matching_mode`.
+
+- **Type:** `one of "strict", "regex"`
+- **Default:** `"strict"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.redirectUris.*.url`
+
+Redirect URI to register. Write `@serverDomain@`
+for this host's domain placeholder; it is
+substituted when the blueprint is rendered.
+
+- **Type:** `string matching the pattern [A-Za-z][A-Za-z0-9+.-]*://[^[:space:][:cntrl:]]+`
+- **Default:** none (required)
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.refreshTokenValidity`
+
+Provider `refresh_token_validity`.
+
+- **Type:** `string matching the pattern [a-z]+=[0-9]+`
+- **Default:** `"days=30"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.signingKey`
+
+Authentik certificate keypair name (`!Find`) for provider `signing_key`.
+
+- **Type:** `string`
+- **Default:** `"authentik Self-signed Certificate"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.slug`
+
+Provider name, application slug and provider URL path
+segment. Defaults to the attribute name; one lowercase
+label of letters, digits and hyphens.
+
+- **Type:** `string matching the pattern [a-z0-9][a-z0-9-]*`
+- **Default:** `"‹name›"`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.startupProbeUnits`
@@ -1768,6 +2030,32 @@ this app's blueprint-applied gate exactly like
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.subMode`
+
+Provider `sub_mode`.
+
+- **Type:** `string`
+- **Default:** `"hashed_user_id"`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.tokenUrl`
+
+Read-only shared Authentik OIDC token endpoint URL.
+
+- **Type:** `string`
+- **Default:** this host's shared Authentik token URL
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
+### `myAuthentik.oidcApps.<name>.userInfoUrl`
+
+Read-only shared Authentik OIDC userinfo endpoint URL.
+
+- **Type:** `string`
+- **Default:** this host's shared Authentik userinfo URL
+- **Read-only:** set by the declaring module
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ## Routing and dashboard

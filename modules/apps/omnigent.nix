@@ -15,8 +15,8 @@
 # so there is no db_password to manage. Restic snapshots /var/backup/postgresql.
 #
 # Auth: native OIDC against authentik (`auth.provider = "oidc"`), registered
-# through `myAuthentik.oidcApps.omnigent` with the blueprint in
-# ./omnigent-blueprints. Not `myAuthentik.forwardAuthApps`: the CLI, the
+# through `myAuthentik.oidcApps.omnigent` (extra entries in
+# ./omnigent-blueprints/extra.yaml). Not `myAuthentik.forwardAuthApps`: the CLI, the
 # omnigent-host/runner WebSocket tunnels under /v1/* and the desktop's native
 # login under /auth/* are non-browser clients that cannot follow an authentik
 # redirect, so Caddy is a plain reverse proxy and Omnigent does the login.
@@ -56,7 +56,6 @@
       cfg = config.myOmnigent;
       server = config.services.omnigent;
       omnigentHost = "omnigent.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
     in
     {
       imports = [
@@ -90,7 +89,7 @@
           postgresql.createLocally = true;
           environmentFile = config.sops.templates."omnigent.env".path;
           environment = {
-            OMNIGENT_OIDC_ISSUER = "https://${authentikHost}/application/o/omnigent/";
+            OMNIGENT_OIDC_ISSUER = config.myAuthentik.oidcApps.omnigent.issuerUrl;
             OMNIGENT_OIDC_REDIRECT_URI = "https://${omnigentHost}/auth/callback";
             # A path, not a secret: the roster itself is the sops template below.
             OMNIGENT_ADMIN_LIST_PATH = config.sops.templates."omnigent-admins".path;
@@ -114,7 +113,24 @@
         };
 
         myAuthentik.oidcApps.omnigent = {
-          blueprintsDir = ./omnigent-blueprints;
+          metaIcon = null;
+          extraEntries = [ ./omnigent-blueprints/extra.yaml ];
+          authentikGroup = "Infrastructure";
+          grantTypes = [
+            "authorization_code"
+            "refresh_token"
+          ];
+          propertyMappings = [
+            { managed = "openid"; }
+            { keyOf = "scope-omnigent-email"; }
+            { managed = "profile"; }
+          ];
+          redirectUris = [
+            {
+              matchingMode = "strict";
+              url = "https://omnigent.@serverDomain@/auth/callback";
+            }
+          ];
           displayName = "Omnigent";
           appRestartUnit = [ "omnigent.service" ];
           clientIdVar = "OMNIGENT_OIDC_CLIENT_ID";

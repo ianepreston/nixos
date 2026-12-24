@@ -34,7 +34,6 @@
     }:
     let
       homeassistantHost = "homeassistant.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
       pg = config.myPostgresApp.homeassistant;
       port = 8123;
       iotEnabled = hostSpec.iotTrunkInterface != null;
@@ -202,7 +201,17 @@
       myMosquitto.users.homeassistant.acl = [ "readwrite #" ];
 
       myAuthentik.oidcApps.homeassistant = {
-        blueprintsDir = ./homeassistant-blueprints;
+        authentikGroup = "Home";
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://homeassistant.@serverDomain@/auth/oidc/callback";
+          }
+        ];
         # auth_oidc reads the creds from HA's secrets.yaml (rendered below),
         # not an env file. The sops pair + blueprint are still provisioned.
         clientCredsInAppEnv = false;
@@ -341,13 +350,13 @@
 
           recorder.db_url = "postgresql://@/${pg.connection.database}";
 
-          # `!secret` values resolve from secrets.yaml. slug/issuer come from
-          # homeassistant-blueprints/homeassistant.yaml
-          # (per_provider issuer_mode, app slug `homeassistant`).
+          # `!secret` values resolve from secrets.yaml. The issuer comes from
+          # myAuthentik.oidcApps.homeassistant (per_provider issuer_mode, app
+          # slug `homeassistant`).
           auth_oidc = {
             client_id = "!secret oidc_client_id";
             client_secret = "!secret oidc_client_secret";
-            discovery_url = "https://${authentikHost}/application/o/homeassistant/.well-known/openid-configuration";
+            discovery_url = config.myAuthentik.oidcApps.homeassistant.discoveryUrl;
             display_name = "authentik";
           };
         };

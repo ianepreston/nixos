@@ -1,0 +1,17 @@
+# authentik's default email scope mapping returns email_verified: false
+# (since 2025.10, goauthentik/authentik#16205).
+# Komga rejects OIDC logins whose email_verified claim isn't true
+# (gotson/komga#1054), so use a custom email scope that hardcodes true.
+# Safe here because all authentik users are admin-provisioned.
+- model: authentik_providers_oauth2.scopemapping
+  id: scope-komga-email
+  identifiers:
+    name: "Komga email (verified)"
+  attrs:
+    scope_name: email
+    description: "Email scope returning email_verified: true for Komga"
+    expression: |
+      return {
+          "email": request.user.email,
+          "email_verified": True,
+      }

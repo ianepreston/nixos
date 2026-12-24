@@ -147,7 +147,6 @@
     let
       sparkyPkgs = inputs.sparkyfitness.packages.${pkgs.stdenv.hostPlatform.system};
       sparkyHost = "sparkyfitness.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
 
       port = 3010;
       stateDir = "/var/lib/sparkyfitness";
@@ -226,7 +225,16 @@
       };
 
       myAuthentik.oidcApps.sparkyfitness = {
-        blueprintsDir = ./sparkyfitness-blueprints;
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://sparkyfitness.@serverDomain@/api/auth/sso/callback/authentik";
+          }
+        ];
         appRestartUnit = [ unit ];
         clientIdVar = "SPARKY_FITNESS_OIDC_CLIENT_ID";
         clientSecretVar = "SPARKY_FITNESS_OIDC_CLIENT_SECRET";
@@ -251,7 +259,7 @@
           SPARKY_FITNESS_API_ENCRYPTION_KEY=${config.sops.placeholder."sparkyfitness/api_encryption_key"}
           BETTER_AUTH_SECRET=${config.sops.placeholder."sparkyfitness/better_auth_secret"}
           SPARKY_FITNESS_OIDC_AUTH_ENABLED=true
-          SPARKY_FITNESS_OIDC_ISSUER_URL=https://${authentikHost}/application/o/sparkyfitness/
+          SPARKY_FITNESS_OIDC_ISSUER_URL=${config.myAuthentik.oidcApps.sparkyfitness.issuerUrl}
           SPARKY_FITNESS_OIDC_PROVIDER_SLUG=${oidcSlug}
           SPARKY_FITNESS_OIDC_PROVIDER_NAME=Authentik
           SPARKY_FITNESS_OIDC_AUTO_REGISTER=true
