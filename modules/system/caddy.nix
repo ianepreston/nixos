@@ -17,6 +17,10 @@
 # The block body comes from exactly one of a typed `upstream`, a typed
 # `static` root, or raw `routeConfig`; the typed fields and their
 # renderers live in ./_caddy/routes.nix.
+#
+# App modules also contribute access-log exclusions through
+# `myCaddy.accessLogExclusions.<name>`, rendered as named matchers before
+# the routes and default 404 handler.
 _: {
   flake.modules.nixos.caddy =
     {
@@ -106,31 +110,58 @@ _: {
         }
       '';
 
-      # gatus probes every app in this vhost once a minute from the host
-      # itself, and that is 88.1% of all access records (64,774 of 73,532
-      # over 30.7h on hpp-1) describing nothing but the machine talking to
-      # itself (#587 is the same problem in the host journal). Dropping them
-      # leaves real clients at p50 0.07/s,
-      # max 2.87/s — far enough under `JournalLogRateHigh` (50/s, see
-      # modules/system/victoriametrics.nix) that its calibration stands.
-      # gatus's own UI and alerts remain the proof the proxy is serving.
-      #
-      # Both conditions are required. A `User-Agent` is client-controlled, so
-      # on its own it would let any caller erase its own access record just by
-      # claiming to be gatus, defeating the forensics this logging exists
-      # for (#668). Pinning the source to this host's own LAN address closes
-      # that: every one of the 64,990 probes measured arrived from it, and
-      # real clients arrive from the podman bridge or the LAN. The UA half
-      # stays because the host also makes non-probe requests to itself (30 in
-      # the same sample), and is wildcarded so a gatus version bump can't
-      # silently restore the noise.
-      skipGatusProbes = ''
-        @gatusProbe {
-          header User-Agent Gatus/*
-          remote_ip ${hostSpec.serverLanIp}
+      # Safe Caddyfile tokens for app-contributed access-log exclusions.
+      # `userAgent` is one `header` argument token; `remoteIps` are exact
+      # dotted-quad addresses so no network, wildcard or placeholder can
+      # widen the skip to other clients.
+      accessLogUserAgent = lib.types.strMatching "[-A-Za-z0-9._*/+]+";
+      accessLogIpv4 =
+        let
+          octet = "(0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5])";
+        in
+        lib.types.strMatching "${octet}\\.${octet}\\.${octet}\\.${octet}";
+      accessLogMatcherName = "[A-Za-z0-9][A-Za-z0-9_-]*";
+      accessLogExclusionsType = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            userAgent = lib.mkOption {
+              type = accessLogUserAgent;
+              description = ''
+                `User-Agent` pattern for `header User-Agent <pattern>`,
+                one Caddyfile token; `*` is Caddy's wildcard.
+              '';
+            };
+            remoteIps = lib.mkOption {
+              type = lib.types.nonEmptyListOf accessLogIpv4;
+              description = ''
+                Exact client IPv4 addresses for `remote_ip <addr>...`,
+                at least one. Networks, wildcards and placeholders are
+                refused so the exclusion cannot cover other clients.
+              '';
+            };
+          };
         }
-        log_skip @gatusProbe
-      '';
+      );
+
+      # One named matcher per exclusion, rendered in name order. Both
+      # predicates are mandatory by type; see `myCaddy.accessLogExclusions`
+      # for the log-forgery rationale.
+      renderAccessLogExclusion =
+        name: exclusion:
+        let
+          matcher =
+            if builtins.match accessLogMatcherName name != null then
+              "@${name}Probe"
+            else
+              throw "myCaddy.accessLogExclusions: matcher name ${builtins.toJSON name} must be a Caddyfile identifier ([A-Za-z0-9][A-Za-z0-9_-]*).";
+        in
+        ''
+          ${matcher} {
+            header User-Agent ${exclusion.userAgent}
+            remote_ip ${lib.concatStringsSep " " exclusion.remoteIps}
+          }
+          log_skip ${matcher}
+        '';
 
       # Host ownership (see `myCaddy.apps.<name>.host`). A matcher lists
       # whitespace-separated Caddyfile tokens, which may be quoted. Caddy's
@@ -215,6 +246,29 @@ _: {
 
     in
     {
+      options.myCaddy.accessLogExclusions = lib.mkOption {
+        type = accessLogExclusionsType;
+        default = { };
+        description = ''
+          App-contributed exclusions from the wildcard vhost's access log.
+          Each entry `<name>` renders a named matcher `@<name>Probe`
+          requiring both `header User-Agent <userAgent>` and `remote_ip
+          <remoteIps...>`, followed by `log_skip @<name>Probe`. The matcher
+          name must be a Caddyfile identifier
+          (`[A-Za-z0-9][A-Za-z0-9_-]*`).
+
+          Both predicates are required. A `User-Agent` is client-controlled,
+          so on its own it would let any caller erase its own access record
+          just by claiming the excluded client, defeating the forensics this
+          logging exists for (#668). The source list is therefore a
+          non-empty list of exact IPv4 addresses: no network, wildcard or
+          placeholder can widen the skip to other clients (containers on the
+          podman bridge, other LAN hosts), whose records stay logged. The
+          contributor still supplies both values so non-probe requests from
+          its own host are not skipped.
+        '';
+      };
+
       options.myCaddy.apps = lib.mkOption {
         type = lib.types.attrsOf (
           lib.types.submodule (
@@ -340,10 +394,13 @@ _: {
                     ${body app}
                   }
                 '';
+                exclusions = lib.concatStrings (
+                  lib.mapAttrsToList renderAccessLogExclusion config.myCaddy.accessLogExclusions
+                );
                 routes = lib.concatStringsSep "\n" (lib.mapAttrsToList mkRoute config.myCaddy.apps);
               in
               ''
-                ${skipGatusProbes}
+                ${exclusions}
                 ${routes}
                 handle {
                   respond "Unknown service" 404

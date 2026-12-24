@@ -185,7 +185,7 @@ in
             serverLanIp = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
-              description = "Static LAN IPv4 address for this server. Used by local consumers that need the server's L3 address (e.g. Caddy's Gatus probe-log filter). null on non-server hosts.";
+              description = "Static LAN IPv4 address for this server. Used by local consumers that need the server's L3 address, such as Caddy access-log exclusions pinning a probe's source. null on non-server hosts.";
             };
             lanAddress = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
