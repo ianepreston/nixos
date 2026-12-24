@@ -62,20 +62,21 @@
 # and drops the record (upstream defect, #585). So a failed scheduled upgrade
 # leaves no trace in the UI; `OmadaFirmwareUpgradeFailed` below detects it from
 # the application log instead. That WARN also fires on successful upgrades, so
-# it is not itself a failure signal. Re-check on controller bumps: the log
-# shapes were last confirmed on 6.3.0.44-openj9, and 6.4.0.53 is not yet
-# confirmed for firmware upgrades (see `_omada/README.md` for the manual
-# `upgrade_https` step).
+# it is not itself a failure signal. Re-check on controller bumps: the alert's
+# failure line shape is confirmed on 6.4.0.53-openj9, and upgrades complete on
+# 6.4.0.53 once `upgrade_https` is set to 8044 (see `_omada/README.md`). The
+# audit-log WARN shape was last confirmed on 6.3.0.44-openj9, not re-checked on
+# 6.4.0.53.
 _: {
   flake.modules.nixos.omada =
     { config, lib, ... }:
     let
       # Management HTTPS: the UI Caddy proxies to, and the admin UI.
-      # Deliberately NOT in the flat allowlist; source-scoped in
-      # networking.firewall below.
+      # Deliberately NOT in the flat allowlist; source-scoped in the
+      # networking.firewall block.
       manageHttpsPort = 8043;
       # Firmware upgrade HTTPS listener (controller 6.4+). Also kept out of
-      # the flat allowlist and source-scoped below.
+      # the flat allowlist and source-scoped in the networking.firewall block.
       upgradeHttpsPort = 8044;
       # Guest portal HTTPS. Not firewalled open: no guest portal is in use.
       portalHttpsPort = 8843;
@@ -225,8 +226,8 @@ _: {
             (builtins.readFile ./_omada/materialize-config.sh);
       };
 
-      # Device-facing ports. 8043 and 8044 are source-scoped in
-      # networking.firewall below rather than in the flat allowlist. 8088 and
+      # Device-facing ports. 8043 and 8044 are source-scoped in the
+      # networking.firewall block rather than in the flat allowlist. 8088 and
       # the portal (8843) stay closed; Caddy reaches the UI over loopback. The
       # phone app's controller discovery ports (19810/27001 UDP) are also
       # closed because nothing uses the app; open them if it is ever wanted.
