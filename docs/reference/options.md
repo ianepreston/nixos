@@ -1774,6 +1774,48 @@ this app's blueprint-applied gate exactly like
 
 Reverse-proxy routes on the wildcard vhost and homepage tiles.
 
+### `myCaddy.accessLogExclusions`
+
+App-contributed exclusions from the wildcard vhost's access log.
+Each entry `<name>` renders a named matcher `@<name>Probe`
+requiring both `header User-Agent <userAgent>` and `remote_ip
+&lt;remoteIps...&gt;`, followed by `log_skip @&lt;name&gt;Probe`. The matcher
+name must be a Caddyfile identifier
+(`[A-Za-z0-9][A-Za-z0-9_-]*`).
+
+Both predicates are required. A `User-Agent` is client-controlled,
+so on its own it would let any caller erase its own access record
+just by claiming the excluded client, defeating the forensics this
+logging exists for (#668). The source list is therefore a
+non-empty list of exact IPv4 addresses: no network, wildcard or
+placeholder can widen the skip to other clients (containers on the
+podman bridge, other LAN hosts), whose records stay logged. The
+contributor still supplies both values so non-probe requests from
+its own host are not skipped.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.accessLogExclusions.<name>.remoteIps`
+
+Exact client IPv4 addresses for `remote_ip <addr>...`,
+at least one. Networks, wildcards and placeholders are
+refused so the exclusion cannot cover other clients.
+
+- **Type:** `non-empty (list of string matching the pattern (0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.(0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.(0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.(0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5]))`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
+### `myCaddy.accessLogExclusions.<name>.userAgent`
+
+`User-Agent` pattern for `header User-Agent <pattern>`,
+one Caddyfile token; `*` is Caddy's wildcard.
+
+- **Type:** `string matching the pattern [-A-Za-z0-9._*/+]+`
+- **Default:** none (required)
+- **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
+
 ### `myCaddy.apps`
 
 Apps routed via the wildcard `*.${hostSpec.serverDomain}` virtualHost.

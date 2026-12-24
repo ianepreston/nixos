@@ -22,7 +22,8 @@
 # gatus's own admin route and authentik.
 #
 # Alerts and the /metrics scrape policy are contributed through
-# myObservability, with notifications through alertmanager → discord.
+# myObservability, with notifications through alertmanager → discord. Its
+# Caddy route and probe access-log exclusion are contributed through myCaddy.
 #
 # Not asserted: the forward-auth redirect *target* (`[HEADERS].Location`),
 # since the exact URL depends on embedded outpost state.
@@ -277,6 +278,27 @@ _: {
       myServiceEndpoints.gatus = lib.mkIf config.services.gatus.enable {
         url = "http://127.0.0.1:${toString port}";
         unit = "gatus.service";
+      };
+
+      # Gatus probes every app in the wildcard vhost once a minute from this
+      # host, and that is 88.1% of all access records (64,774 of 73,532 over
+      # 30.7h on hpp-1) describing nothing but the machine talking to itself
+      # (#587 is the same problem in the host journal). Dropping them leaves
+      # real clients at p50 0.07/s, max 2.87/s — far enough under
+      # `JournalLogRateHigh` (50/s, see modules/system/victoriametrics.nix)
+      # that its calibration stands. Gatus's own UI and alerts remain the
+      # proof the proxy is serving.
+      #
+      # Every one of the 64,990 probes measured arrived from
+      # `hostSpec.serverLanIp`; the wildcard `Gatus/` User-Agent keeps a
+      # version bump from restoring the noise. Both predicates are mandatory
+      # in `myCaddy.accessLogExclusions` (modules/system/caddy.nix), so real
+      # clients cannot suppress their records by claiming that User-Agent.
+      myCaddy.accessLogExclusions = lib.mkIf config.services.gatus.enable {
+        gatus = {
+          userAgent = "Gatus/*";
+          remoteIps = [ hostSpec.serverLanIp ];
+        };
       };
 
       # Public status host: same backend, no forward auth.
