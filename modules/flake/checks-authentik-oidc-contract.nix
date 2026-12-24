@@ -1,0 +1,193 @@
+# OIDC provider endpoint contract and typed blueprint option validation
+# (modules/apps/authentik.nix).
+#
+# Extends tests-server with bambuddy so every registered OIDC app is present.
+# Checks:
+#   - every entry publishes issuer/discovery/JWKS/logout and shared
+#     authorize/token/userinfo URLs from its slug and the host's Authentik
+#     domain, with the expected trailing slashes;
+#   - a slug override moves all provider URLs together but leaves the
+#     launch URL and default icon on the attribute/Caddy host;
+#   - a Caddy host override changes the launch URL and leaves the icon;
+#   - Grafana keeps grantTypes unset while the other entries declare them;
+#   - malformed slug, clientType, grantType, matchingMode or redirect URL
+#     values fail option evaluation;
+#   - propertyMappings entries with neither or both of managed/keyOf report
+#     the focused assertion message.
+{ inputs, hostSpecs, ... }:
+{
+  perSystem =
+    {
+      pkgs,
+      lib,
+      system,
+      ...
+    }:
+    let
+      base = inputs.self.nixosConfigurations.tests-server.extendModules {
+        modules = [ inputs.self.modules.nixos.bambuddy ];
+      };
+      extend = module: (base.extendModules { modules = [ module ]; }).config;
+      domain = hostSpecs.tests-server.serverDomain;
+      apps = base.config.myAuthentik.oidcApps;
+      prefix = "myAuthentik.oidcApps.";
+
+      expectedEndpoints =
+        slug:
+        let
+          baseUrl = "https://authentik.${domain}/application/o";
+        in
+        {
+          issuerUrl = "${baseUrl}/${slug}/";
+          discoveryUrl = "${baseUrl}/${slug}/.well-known/openid-configuration";
+          jwksUrl = "${baseUrl}/${slug}/jwks/";
+          logoutUrl = "${baseUrl}/${slug}/end-session/";
+          authorizeUrl = "${baseUrl}/authorize/";
+          tokenUrl = "${baseUrl}/token/";
+          userInfoUrl = "${baseUrl}/userinfo/";
+        };
+      endpointFailures = lib.concatLists (
+        lib.mapAttrsToList (
+          name: app:
+          let
+            want = expectedEndpoints app.slug;
+            got = lib.getAttrs (lib.attrNames want) app;
+          in
+          lib.optional (got != want) "${name}: endpoints ${builtins.toJSON got} != ${builtins.toJSON want}"
+        ) apps
+      );
+
+      slugOverride = extend {
+        myAuthentik.oidcApps.miniflux.slug = "feed-reader";
+      };
+      slugOverrideGot = lib.getAttrs (lib.attrNames (expectedEndpoints "x")) slugOverride.myAuthentik.oidcApps.miniflux;
+      slugOverrideWant = expectedEndpoints "feed-reader";
+      minifluxLaunch = "https://miniflux.${domain}";
+      minifluxIcon = "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/png/miniflux.png";
+      slugOverrideLaunch = slugOverride.myAuthentik.oidcApps.miniflux.launchUrl;
+      slugOverrideIcon = slugOverride.myAuthentik.oidcApps.miniflux.metaIcon;
+      hostOverride = extend {
+        myCaddy.apps.miniflux.host = lib.mkForce "feeds.fixture.example";
+      };
+      hostOverrideLaunch = hostOverride.myAuthentik.oidcApps.miniflux.launchUrl;
+      hostOverrideIcon = hostOverride.myAuthentik.oidcApps.miniflux.metaIcon;
+
+      grafanaGrant = apps.grafana.grantTypes;
+      otherGrantMissing = lib.filter (name: apps.${name}.grantTypes == null) (
+        lib.filter (name: name != "grafana") (lib.attrNames apps)
+      );
+
+      rejects = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
+      invalidSlug = extend {
+        myAuthentik.oidcApps.miniflux.slug = "Bad/Slug";
+      };
+      invalidClientType = extend {
+        myAuthentik.oidcApps.miniflux.clientType = "private";
+      };
+      invalidGrantType = extend {
+        myAuthentik.oidcApps.miniflux.grantTypes = [ "password" ];
+      };
+      invalidMatchingMode = extend {
+        myAuthentik.oidcApps.miniflux.redirectUris = [
+          {
+            matchingMode = "prefix";
+            url = "https://miniflux.example/callback";
+          }
+        ];
+      };
+      invalidRedirect = extend {
+        myAuthentik.oidcApps.miniflux.redirectUris = [
+          {
+            url = "https://miniflux.example/callback with space";
+          }
+        ];
+      };
+
+      failures =
+        cfg:
+        lib.sort lib.lessThan (
+          lib.filter (lib.hasPrefix prefix) (map (a: a.message) (lib.filter (a: !a.assertion) cfg.assertions))
+        );
+      badMappings = extend {
+        myAuthentik.oidcApps.miniflux.propertyMappings = [
+          {
+            managed = "openid";
+            keyOf = "scope-fixture";
+          }
+          { }
+        ];
+      };
+      expectedMappingFailures = [
+        "myAuthentik.oidcApps.miniflux.propertyMappings[0]: set exactly one of `managed` and `keyOf`."
+        "myAuthentik.oidcApps.miniflux.propertyMappings[1]: set exactly one of `managed` and `keyOf`."
+      ];
+
+      baselineFailures = failures base.config;
+      gotMappingFailures = failures badMappings;
+      problems =
+        lib.optional (endpointFailures != [ ]) "endpoint contract: ${builtins.toJSON endpointFailures}"
+        ++ lib.optional (
+          slugOverrideGot != slugOverrideWant
+        ) "slug override: ${builtins.toJSON slugOverrideGot} != ${builtins.toJSON slugOverrideWant}"
+        ++
+          lib.optional (apps.miniflux.launchUrl != minifluxLaunch)
+            "baseline launchUrl: ${builtins.toJSON apps.miniflux.launchUrl} != ${builtins.toJSON minifluxLaunch}"
+        ++ lib.optional (
+          apps.miniflux.metaIcon != minifluxIcon
+        ) "baseline metaIcon: ${builtins.toJSON apps.miniflux.metaIcon} != ${builtins.toJSON minifluxIcon}"
+        ++
+          lib.optional (slugOverrideLaunch != minifluxLaunch)
+            "slug override changed launchUrl: ${builtins.toJSON slugOverrideLaunch} != ${builtins.toJSON minifluxLaunch}"
+        ++
+          lib.optional (slugOverrideIcon != minifluxIcon)
+            "slug override changed metaIcon: ${builtins.toJSON slugOverrideIcon} != ${builtins.toJSON minifluxIcon}"
+        ++ lib.optional (
+          hostOverrideLaunch != "https://feeds.fixture.example"
+        ) "Caddy host override did not change launchUrl: ${builtins.toJSON hostOverrideLaunch}"
+        ++
+          lib.optional (hostOverrideIcon != minifluxIcon)
+            "Caddy host override changed metaIcon: ${builtins.toJSON hostOverrideIcon} != ${builtins.toJSON minifluxIcon}"
+        ++ lib.optional (
+          grafanaGrant != null
+        ) "grafana must keep grantTypes unset, got ${builtins.toJSON grafanaGrant}"
+        ++ lib.optional (
+          otherGrantMissing != [ ]
+        ) "non-Grafana entries missing explicit grantTypes: ${builtins.toJSON otherGrantMissing}"
+        ++ lib.optional (
+          !(rejects invalidSlug.myAuthentik.oidcApps.miniflux.slug)
+        ) "invalid slug was accepted"
+        ++ lib.optional (
+          !(rejects invalidClientType.myAuthentik.oidcApps.miniflux.clientType)
+        ) "invalid clientType was accepted"
+        ++ lib.optional (
+          !(rejects invalidGrantType.myAuthentik.oidcApps.miniflux.grantTypes)
+        ) "invalid grantType was accepted"
+        ++ lib.optional (
+          !(rejects (builtins.deepSeq invalidMatchingMode.myAuthentik.oidcApps.miniflux.redirectUris true))
+        ) "invalid matchingMode was accepted"
+        ++ lib.optional (
+          !(rejects (builtins.deepSeq invalidRedirect.myAuthentik.oidcApps.miniflux.redirectUris true))
+        ) "invalid redirect URL was accepted"
+        ++ lib.optional (
+          baselineFailures != [ ]
+        ) "baseline produced oidcApps assertions: ${builtins.toJSON baselineFailures}"
+        ++
+          lib.optional (gotMappingFailures != expectedMappingFailures)
+            "propertyMappings assertion messages: ${builtins.toJSON gotMappingFailures} != ${builtins.toJSON expectedMappingFailures}";
+      report = lib.concatStringsSep "\n" problems;
+    in
+    {
+      checks = lib.optionalAttrs (system == "x86_64-linux") {
+        authentik-oidc-contract =
+          pkgs.runCommand "authentik-oidc-contract"
+            {
+              passAsFile = [ "report" ];
+              inherit report;
+            }
+            ''
+              ${if report == "" then ''echo "authentik-oidc-contract passed"'' else ''cat "$reportPath"; exit 1''}
+              touch "$out"
+            '';
+      };
+    };
+}

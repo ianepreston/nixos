@@ -21,7 +21,6 @@ _: {
     }:
     let
       minifluxHost = "miniflux.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
     in
     {
       myObservability.monitoredSystemdUnits = [ "miniflux" ];
@@ -37,7 +36,16 @@ _: {
       };
 
       myAuthentik.oidcApps.miniflux = {
-        blueprintsDir = ./miniflux-blueprints;
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://miniflux.@serverDomain@/oauth2/oidc/callback";
+          }
+        ];
         appRestartUnit = [ "miniflux.service" ];
         clientIdVar = "OAUTH2_CLIENT_ID";
         clientSecretVar = "OAUTH2_CLIENT_SECRET";
@@ -56,7 +64,7 @@ _: {
           BASE_URL = "https://${minifluxHost}";
           CREATE_ADMIN = false;
           OAUTH2_PROVIDER = "oidc";
-          OAUTH2_OIDC_DISCOVERY_ENDPOINT = "https://${authentikHost}/application/o/miniflux/";
+          OAUTH2_OIDC_DISCOVERY_ENDPOINT = config.myAuthentik.oidcApps.miniflux.issuerUrl;
           OAUTH2_OIDC_PROVIDER_NAME = "Authentik";
           OAUTH2_REDIRECT_URL = "https://${minifluxHost}/oauth2/oidc/callback";
           OAUTH2_USER_CREATION = 1;

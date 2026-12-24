@@ -148,7 +148,17 @@ _: {
 
       config = {
         myAuthentik.oidcApps.bambuddy = {
-          blueprintsDir = ./bambuddy-blueprints;
+          authentikGroup = "Home";
+          grantTypes = [
+            "authorization_code"
+            "refresh_token"
+          ];
+          redirectUris = [
+            {
+              matchingMode = "strict";
+              url = "https://bambuddy.@serverDomain@/api/v1/auth/oidc/callback";
+            }
+          ];
           # Creds are pasted into bambuddy's own UI, not read from env.
           clientCredsInAppEnv = false;
           displayName = "Bambuddy";

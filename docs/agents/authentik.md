@@ -28,17 +28,35 @@ in `modules/apps/authentik.nix` beside the IDP.
   `myCaddy.apps` itself would be an evaluation cycle. LLM front doors come
   from `myLlmGateway.backends`; never hand-write their entries.
 - **App-native OIDC is not an edge gate.** `myAuthentik.oidcApps.<name>`
-  provisions the client (provider blueprint, credentials, env, readiness gate)
-  and renders no route; the app's own login enforces access, so configure it
-  to refuse anonymous use. Name it after the app's `myCaddy.apps` route and
-  contribute its `blueprintsDir`. A non-null
+  provisions the client (provider, credentials, env, readiness gate) and
+  renders no route; the app's own login enforces access, so configure it
+  to refuse anonymous use. Name it after the app's `myCaddy.apps` route. The
+  entry generates its provider/application/policy blueprint from typed fields
+  (`slug`, `displayName`, `authentikGroup`, `clientType`, `grantTypes`,
+  `propertyMappings`, `redirectUris`, flows, signing key and validity fields);
+  do not hand-write the provider YAML. Use `extraEntries` for a custom scope
+  mapping expression or a `state: absent` migration record: entries are spliced
+  before the generated records in the same `<name>.yaml` blueprint so `!KeyOf`
+  references and delete-before-create ordering hold, and a custom mapping's id
+  is referenced with `propertyMappings.keyOf`. `grantTypes` defaults to `null`,
+  which omits `grant_types`; declare `[ "authorization_code" "refresh_token" ]`
+  explicitly for a provider on authentik 2026.x. Grafana deliberately leaves it
+  unset, and changing that is a separately decidable compatibility concern.
+  Each entry also publishes read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`,
+  `logoutUrl`, `authorizeUrl`, `tokenUrl` and `userInfoUrl` derived from its
+  `slug` and the host's Authentik domain, with trailing slashes matching the
+  provider endpoints; consumers read those fields instead of constructing
+  `/application/o/...` paths. Its `launchUrl` follows the app's
+  `myCaddy.apps.<name>.host` (falling back to `<name>.<serverDomain>`) and
+  `metaIcon` defaults from `homepage.icon` or the attribute name, so neither
+  follows a `slug` override. A non-null
   `homepage` requires a matching `myCaddy.apps.<name>` route: the tile's href
   is `https://` plus that route's `host`, including host overrides. Set
   `homepage = null` (the default) to opt out of the tile without requiring a
-  route for it. Keep provider blueprints and issuer/discovery URLs in the
-  app's integration (generated blueprints are tracked in
-  [#1270](https://github.com/ianepreston/nixos/issues/1270)). The
-  `authentik-oidc-homepage` flake check exercises an overridden Caddy host.
+  route for it. The
+  `authentik-oidc-homepage` flake check exercises an overridden Caddy host,
+  and `authentik-oidc-contract` checks the published endpoints and typed
+  option validation.
 - **`bypassAuthPaths` for key-gated APIs.** When registering
   `myAuthentik.forwardAuthApps.<app>`, declare `bypassAuthPaths` for routes the
   app gates with its own API key (`/api/*`, healthchecks, feeds), with a
@@ -68,13 +86,13 @@ in `modules/apps/authentik.nix` beside the IDP.
   symlinkJoin's entries dereference to other store paths ("Invalid blueprint
   path"). Use `pkgs.runCommandLocal` + `cp -rL`, as `authentik.nix` does.
 - **Domain placeholder substitution happens per contributor, not at merge.**
-  OIDC blueprint dirs are pre-rendered by `renderedBlueprintDir`;
-  `fwBlueprintDir` interpolates the domain directly; the merge step is a plain
-  `cp -rL` (a merge-time `sed` mangled unrelated YAML, #154). A new way of
-  contributing blueprints must substitute at the contribution site.
-  `renderedBlueprintDir` substitutes whole-file, comments included, so never
-  spell the placeholder in blueprint prose — write "per-host domain
-  placeholder" instead (#743).
+  OIDC blueprints are rendered by `renderedOidcBlueprintDir` (typed generator
+  plus raw extra entries) and `fwBlueprintDir` interpolates the domain
+  directly; the merge step is a plain `cp -rL` (a merge-time `sed` mangled
+  unrelated YAML, #154). A new way of contributing blueprints must substitute
+  at the contribution site. Rendering substitutes whole-file, comments
+  included, so never spell the placeholder in blueprint prose — write
+  "per-host domain placeholder" instead (#743).
 - **Blueprint secrets** (`password`, `client_secret`, token `key`) use
   `!Env VAR_NAME`. The var must be in the *worker's* `EnvironmentFile` (the
   worker applies blueprints); authentik-nix wires one `environmentFile` to all
@@ -82,14 +100,17 @@ in `modules/apps/authentik.nix` beside the IDP.
 - **Don't override `authentik-nix`'s `nixpkgs`** via `inputs.follows` — it
   breaks its pinned python deps.
 - **Blueprint YAML uses custom tags** pyyaml can't safe-load.
-  `modules/flake/git-hooks.nix` excludes `^modules/apps/authentik-blueprints/`
-  from `check-yaml`; extend `excludes` for new blueprint dirs.
+  `modules/flake/git-hooks.nix` excludes `^modules/(apps|system)/[^/]*-blueprints[^/]*/`
+  from `check-yaml`.
 - **Database:** `services.authentik.createDatabase = true` (default) uses the
   shared postgres over the unix socket with peer auth. Don't add a
   `db_password` secret for it.
 - **Migrating an app from `forwardAuthApps` to `oidcApps`** leaves a stale
   ProxyProvider that hijacks the new OIDC provider and clobbers its
-  redirect URIs; remove it with a `state: absent` blueprint entry (#428).
+  redirect URIs; remove it with a `state: absent` entry contributed through
+  `oidcApps.<name>.extraEntries` before the generated provider in that app's
+  blueprint (or in `authentik-blueprints/stale-objects.yaml` once the app is
+  retired everywhere) (#428).
 - Reference:
   [model fields](https://docs.goauthentik.io/customize/blueprints/v1/models),
   [YAML tags](https://docs.goauthentik.io/customize/blueprints/v1/tags).

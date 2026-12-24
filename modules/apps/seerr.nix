@@ -33,7 +33,20 @@ _: {
       };
 
       myAuthentik.oidcApps.seerr = {
-        blueprintsDir = ./seerr-blueprints;
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://seerr.@serverDomain@/login";
+          }
+          {
+            matchingMode = "strict";
+            url = "https://seerr.@serverDomain@/profile/settings/linked-accounts";
+          }
+        ];
         clientCredsInAppEnv = false;
         homepage = {
           group = "Requests";

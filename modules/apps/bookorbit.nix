@@ -69,7 +69,21 @@ _: {
       };
 
       myAuthentik.oidcApps.bookorbit = {
-        blueprintsDir = ./bookorbit-blueprints;
+        openInNewTab = false;
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://bookorbit.@serverDomain@/oauth2-callback";
+          }
+          {
+            matchingMode = "strict";
+            url = "bookorbit://oauth2-callback";
+          }
+        ];
         clientCredsInAppEnv = false;
         homepage = {
           group = "Consumption";

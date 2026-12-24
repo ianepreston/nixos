@@ -2,10 +2,10 @@
 # Authentik via myAuthentik.oidcApps.
 #
 # Auth model. Every UI exposed by the observability stack is gated on
-# Authentik group `Infrastructure`. Grafana speaks OIDC natively; the Authentik blueprint (./grafana-blueprints/) pins
-# the launcher tile to the Infrastructure group and Grafana itself
-# accepts anyone who completes OIDC, then maps roles from the
-# `groups` claim.
+# Authentik group `Infrastructure`. Grafana speaks OIDC natively; the
+# generated Authentik application pins the launcher tile to the
+# Infrastructure group and Grafana itself accepts anyone who completes OIDC,
+# then maps roles from the `groups` claim.
 #
 # OIDC plumbing is dogfooded through `myAuthentik.oidcApps.grafana`:
 # sops secrets land at grafana/oidc_client_{id,secret} and the platform
@@ -23,7 +23,6 @@ _: {
     }:
     let
       grafanaHost = "grafana.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
 
       grafanaPort = 3000;
       # VictoriaMetrics speaks the Prometheus query API natively at its
@@ -60,7 +59,16 @@ _: {
       # OIDC client_id/_secret via the platform aggregator, which owns the
       # sops secrets (see the header).
       myAuthentik.oidcApps.grafana = {
-        blueprintsDir = ./grafana-blueprints;
+        authentikGroup = "Infrastructure";
+        # Deliberately leaves grantTypes unset: the generated blueprint keeps
+        # the existing provider without `grant_types`; setting it is a
+        # separately decidable compatibility concern for Grafana.
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://grafana.@serverDomain@/login/generic_oauth";
+          }
+        ];
         clientCredsInAppEnv = true;
         appRestartUnit = [ "grafana.service" ];
         clientIdVar = "GF_AUTH_GENERIC_OAUTH_CLIENT_ID";
@@ -131,9 +139,9 @@ _: {
             enabled = true;
             name = "Authentik";
             scopes = "openid email profile";
-            auth_url = "https://${authentikHost}/application/o/authorize/";
-            token_url = "https://${authentikHost}/application/o/token/";
-            api_url = "https://${authentikHost}/application/o/userinfo/";
+            auth_url = config.myAuthentik.oidcApps.grafana.authorizeUrl;
+            token_url = config.myAuthentik.oidcApps.grafana.tokenUrl;
+            api_url = config.myAuthentik.oidcApps.grafana.userInfoUrl;
             login_attribute_path = "preferred_username";
             email_attribute_path = "email";
             name_attribute_path = "name";
@@ -207,9 +215,9 @@ _: {
 
       # ========== Caddy route ==========
       # Grafana speaks OIDC natively, so no forward_auth here. The
-      # Authentik app binding (in ./grafana-blueprints/) still pins
-      # the launcher tile to the Infrastructure group; this route is
-      # the destination of the OIDC redirect.
+      # generated Authentik application binding still pins the launcher tile
+      # to the Infrastructure group; this route is the destination of the
+      # OIDC redirect.
       myCaddy.apps.grafana = {
         host = grafanaHost;
         upstream.port = grafanaPort;

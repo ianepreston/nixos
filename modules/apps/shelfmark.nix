@@ -55,7 +55,6 @@
     let
       sopsFolder = (builtins.toString inputs.nix-secrets) + "/sops";
       shelfmarkHost = "shelfmark.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
       # Native host services, reached over the podman bridge. The empty
       # fallback leaves the diagnostic to the assertion below.
       upstreams = [
@@ -109,7 +108,23 @@
       };
 
       myAuthentik.oidcApps.shelfmark = {
-        blueprintsDir = ./shelfmark-blueprints;
+        extraEntries = [ ./shelfmark-blueprints/extra.yaml ];
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        propertyMappings = [
+          { managed = "openid"; }
+          { keyOf = "scope-shelfmark-email"; }
+          { managed = "profile"; }
+          { keyOf = "scope-shelfmark-groups"; }
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://shelfmark.@serverDomain@/api/auth/oidc/callback";
+          }
+        ];
         appRestartUnit = [ "podman-shelfmark.service" ];
         displayName = "Shelfmark";
         # Anna's Archive donator key, which buys fast (no-wait,
@@ -161,7 +176,7 @@
           # button alone. This is also what makes OIDC usable without
           # first registering a local admin.
           DISABLE_LOCAL_AUTH = "true";
-          OIDC_DISCOVERY_URL = "https://${authentikHost}/application/o/shelfmark/.well-known/openid-configuration";
+          OIDC_DISCOVERY_URL = config.myAuthentik.oidcApps.shelfmark.discoveryUrl;
           OIDC_USE_ADMIN_GROUP = "true";
           OIDC_GROUP_CLAIM = "groups";
           OIDC_ADMIN_GROUP = "Infrastructure";

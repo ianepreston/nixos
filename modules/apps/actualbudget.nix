@@ -12,7 +12,6 @@ _: {
     }:
     let
       actualHost = "actualbudget.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
       port = 5006;
     in
     {
@@ -31,7 +30,17 @@ _: {
       };
 
       myAuthentik.oidcApps.actualbudget = {
-        blueprintsDir = ./actualbudget-blueprints;
+        authentikGroup = "Home";
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://actualbudget.@serverDomain@/openid/callback";
+          }
+        ];
         appRestartUnit = [ "podman-actualbudget.service" ];
         clientIdVar = "ACTUAL_OPENID_CLIENT_ID";
         clientSecretVar = "ACTUAL_OPENID_CLIENT_SECRET";
@@ -56,7 +65,7 @@ _: {
           ACTUAL_ALLOWED_LOGIN_METHODS = "password,openid";
           ACTUAL_USER_CREATION_MODE = "login";
           ACTUAL_OPENID_AUTH_METHOD = "openid";
-          ACTUAL_OPENID_DISCOVERY_URL = "https://${authentikHost}/application/o/actualbudget/.well-known/openid-configuration";
+          ACTUAL_OPENID_DISCOVERY_URL = config.myAuthentik.oidcApps.actualbudget.discoveryUrl;
           ACTUAL_OPENID_SERVER_HOSTNAME = "https://${actualHost}";
           ACTUAL_TRUSTED_PROXIES = "${config.myContainerNetwork.default.subnet},127.0.0.1/32";
         };

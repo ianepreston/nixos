@@ -52,7 +52,6 @@ _: {
     let
       lubeloggerHost = "lubelogger.${hostSpec.serverDomain}";
       pg = config.myPostgresApp.lubelogger;
-      authentikOidc = "https://authentik.${hostSpec.serverDomain}/application/o";
       port = 8092;
       stateDir = "/var/lib/lubelogger";
       secretsDir = "/run/lubelogger/secrets";
@@ -99,7 +98,16 @@ _: {
       };
 
       myAuthentik.oidcApps.lubelogger = {
-        blueprintsDir = ./lubelogger-blueprints;
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://lubelogger.@serverDomain@/Login/RemoteAuth";
+          }
+        ];
         appRestartUnit = [ "lubelogger.service" ];
         clientIdVar = "OpenIDConfig__ClientId";
         clientSecretVar = "OpenIDConfig__ClientSecret";
@@ -149,11 +157,11 @@ _: {
             EnableRootUserOIDC = "true";
 
             OpenIDConfig__Name = "Authentik";
-            OpenIDConfig__AuthURL = "${authentikOidc}/authorize/";
-            OpenIDConfig__TokenURL = "${authentikOidc}/token/";
-            OpenIDConfig__UserInfoURL = "${authentikOidc}/userinfo/";
-            OpenIDConfig__JwksURL = "${authentikOidc}/lubelogger/jwks/";
-            OpenIDConfig__LogOutURL = "${authentikOidc}/lubelogger/end-session/";
+            OpenIDConfig__AuthURL = config.myAuthentik.oidcApps.lubelogger.authorizeUrl;
+            OpenIDConfig__TokenURL = config.myAuthentik.oidcApps.lubelogger.tokenUrl;
+            OpenIDConfig__UserInfoURL = config.myAuthentik.oidcApps.lubelogger.userInfoUrl;
+            OpenIDConfig__JwksURL = config.myAuthentik.oidcApps.lubelogger.jwksUrl;
+            OpenIDConfig__LogOutURL = config.myAuthentik.oidcApps.lubelogger.logoutUrl;
             OpenIDConfig__RedirectURL = "https://${lubeloggerHost}/Login/RemoteAuth";
             OpenIDConfig__Scope = "openid email profile";
             OpenIDConfig__UsePKCE = "true";

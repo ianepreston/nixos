@@ -1,0 +1,17 @@
+# Bindery reads the user's groups from the ID token (falling back to the
+# userinfo document) to drive BINDERY_OIDC_ADMIN_GROUP. authentik's stock
+# `profile` mapping already emits the claim, but the provider's scope list is
+# typed into bindery's UI by hand — registering `groups` as a real scope means
+# `openid email profile groups` works there as written, instead of depending
+# on the operator knowing the claim rides along inside `profile`.
+- model: authentik_providers_oauth2.scopemapping
+  id: scope-bindery-groups
+  identifiers:
+    name: "Bindery groups"
+  attrs:
+    scope_name: groups
+    description: "Group membership claim consumed by Bindery's admin-group mapping"
+    expression: |
+      return {
+          "groups": [group.name for group in request.user.ak_groups.all()],
+      }

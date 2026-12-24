@@ -44,7 +44,6 @@
       paperlessPackage = pkgsUnstable.paperless-ngx;
 
       paperlessHost = "paperless-ngx.${hostSpec.serverDomain}";
-      authentikHost = "authentik.${hostSpec.serverDomain}";
       port = 8010;
       dataDir = "/var/lib/paperless-ngx";
       paperlessUnits = [
@@ -144,7 +143,22 @@
       };
 
       myAuthentik.oidcApps.paperless-ngx = {
-        blueprintsDir = ./paperless-ngx-blueprints;
+        clientType = "public";
+        authentikGroup = "Home";
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
+        redirectUris = [
+          {
+            matchingMode = "strict";
+            url = "https://paperless-ngx.@serverDomain@/accounts/oidc/authentik/login/callback/";
+          }
+          {
+            matchingMode = "strict";
+            url = "x-paperless://oidc-callback";
+          }
+        ];
         appRestartUnit = paperlessUnits;
         clientCredsInAppEnv = false;
         displayName = "Paperless-ngx";
@@ -156,7 +170,7 @@
             config.sops.placeholder."paperless-ngx/oidc_client_id"
           }","secret":"${
             config.sops.placeholder."paperless-ngx/oidc_client_secret"
-          }","settings":{"server_url":"https://${authentikHost}/application/o/paperless-ngx/.well-known/openid-configuration","fetch_userinfo":true}}],"SCOPE":["openid","profile","email"]}}'
+          }","settings":{"server_url":"${config.myAuthentik.oidcApps.paperless-ngx.discoveryUrl}","fetch_userinfo":true}}],"SCOPE":["openid","profile","email"]}}'
         '';
         homepage = {
           group = "Home";
@@ -195,7 +209,7 @@
           PAPERLESS_APPS = "allauth.socialaccount.providers.openid_connect";
           PAPERLESS_SOCIAL_AUTO_SIGNUP = true;
           PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS = true;
-          PAPERLESS_LOGOUT_REDIRECT_URL = "https://${authentikHost}/application/o/paperless-ngx/end-session/";
+          PAPERLESS_LOGOUT_REDIRECT_URL = config.myAuthentik.oidcApps.paperless-ngx.logoutUrl;
 
           # AI-assisted classification (#527): correspondent / type /
           # tags / title suggestions from terra's `text` (Basalt). Text-only:
