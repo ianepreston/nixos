@@ -29,8 +29,15 @@
 # the controller binds from its own mongo copy, `systemsetting.web_port_setting`,
 # unless `web.config.override` makes properties win. The controller never
 # writes the resolved value back, so removing the override reverts to whatever
-# mongo holds. Consequence: a web port changed in the Omada UI is reverted on
-# the next container start — change ports here.
+# mongo holds. Consequence: a web listener port changed in the Omada UI is
+# reverted on the next container start — change the listener ports here.
+#
+# The override only moves the listeners. Controller 6.4 serves firmware
+# images on the upgrade HTTPS listener (8044) and answers 404 for them on the
+# management port (8043). The download link it hands devices is built from
+# the stored `web_port_setting.upgrade_https`, which the override does not
+# rewrite; point it at 8044 by hand before upgrading a device — see
+# `_omada/README.md`.
 #
 # ## Auth
 #
@@ -55,16 +62,22 @@
 # and drops the record (upstream defect, #585). So a failed scheduled upgrade
 # leaves no trace in the UI; `OmadaFirmwareUpgradeFailed` below detects it from
 # the application log instead. That WARN also fires on successful upgrades, so
-# it is not itself a failure signal. Re-check on controller bumps; last
-# confirmed on 6.3.0.44-openj9.
+# it is not itself a failure signal. Re-check on controller bumps: the alert's
+# failure line shape is confirmed on 6.4.0.53-openj9, and upgrades complete on
+# 6.4.0.53 once `upgrade_https` is set to 8044 (see `_omada/README.md`). The
+# audit-log WARN shape was last confirmed on 6.3.0.44-openj9, not re-checked on
+# 6.4.0.53.
 _: {
   flake.modules.nixos.omada =
     { config, lib, ... }:
     let
-      # Management HTTPS: the UI Caddy proxies to, and where adopted
-      # devices pull firmware. Deliberately NOT in the flat allowlist;
-      # source-scoped in networking.firewall below.
+      # Management HTTPS: the UI Caddy proxies to, and the admin UI.
+      # Deliberately NOT in the flat allowlist; source-scoped in the
+      # networking.firewall block.
       manageHttpsPort = 8043;
+      # Firmware upgrade HTTPS listener (controller 6.4+). Also kept out of
+      # the flat allowlist and source-scoped in the networking.firewall block.
+      upgradeHttpsPort = 8044;
       # Guest portal HTTPS. Not firewalled open: no guest portal is in use.
       portalHttpsPort = 8843;
       # Device-facing TCP range. 29811-29813 serve v4 firmware, 29814
@@ -112,7 +125,7 @@ _: {
               labels.severity = "warning";
               annotations = {
                 summary = "Omada firmware upgrade failed for {{ $labels.omada_mac }} ({{ $labels.omada_stage }})";
-                description = "The Omada controller on {{ $labels.host }} gave up upgrading {{ $labels.omada_mac }} {{ $value }} time(s) in 5 minutes, in stage {{ $labels.omada_stage }}. Adopted devices fetch the image from the controller over 8043, so start with whether this one can still reach it — see the firewall block in modules/apps/omada.nix. Do not expect the controller's audit log to corroborate: it records nothing for scheduled upgrades.";
+                description = "The Omada controller on {{ $labels.host }} gave up upgrading {{ $labels.omada_mac }} {{ $value }} time(s) in 5 minutes, in stage {{ $labels.omada_stage }}. Adopted devices fetch the image from the controller's upgrade listener on 8044 (the management port 8043 returns 404 for it on controller 6.4), so check that the device can reach 8044 and that mongo systemsetting.web_port_setting.upgrade_https is 8044 — see the firewall block in modules/apps/omada.nix and modules/apps/_omada/README.md. Do not expect the controller's audit log to corroborate: it records nothing for scheduled upgrades.";
               };
             }
           ];
@@ -155,9 +168,10 @@ _: {
         ];
         environment = {
           MANAGE_HTTPS_PORT = toString manageHttpsPort;
+          UPGRADE_HTTPS_PORT = toString upgradeHttpsPort;
           PORTAL_HTTPS_PORT = toString portalHttpsPort;
           # Permanent, not a migration flag: without it the controller binds
-          # the web ports from its mongo copy and ignores the two above.
+          # the web ports from its mongo copy and ignores the ports above.
           WEB_CONFIG_OVERRIDE = "true";
           # Cap the JVM: with no container memory limit it sizes its heap
           # from host RAM, far more than one site needs. Upstream's tuning
@@ -212,10 +226,11 @@ _: {
             (builtins.readFile ./_omada/materialize-config.sh);
       };
 
-      # Device-facing ports. 8044/8088 and the portal (8843) stay closed;
-      # Caddy reaches the UI over loopback. The phone app's controller
-      # discovery ports (19810/27001 UDP) are also closed because nothing
-      # uses the app; open them if it is ever wanted.
+      # Device-facing ports. 8043 and 8044 are source-scoped in the
+      # networking.firewall block rather than in the flat allowlist. 8088 and
+      # the portal (8843) stay closed; Caddy reaches the UI over loopback. The
+      # phone app's controller discovery ports (19810/27001 UDP) are also
+      # closed because nothing uses the app; open them if it is ever wanted.
       networking.firewall = {
         # 29810 is how a factory-default device finds the controller;
         # it arrives as a broadcast, which the allowlist accept matches
@@ -224,28 +239,32 @@ _: {
         allowedTCPPorts = deviceTcpPorts;
       }
       // sourceRules.render [
-        # 8043 (firmware images): adopted devices fetch firmware from the
-        # controller over the management port, not TP-Link's CDN (#584).
-        # With it closed every upgrade stalls silently (logRefusedConnections
-        # is off) and times out after ten minutes with
-        # DEVICE_FILE_DOWNLOAD_FAIL, while adoption and config on
-        # 29811-29817 keep working.
-        #
-        # Allowed from both the infra VLAN (switch management VLAN 15,
+        # 8043 (management HTTPS) and 8044 (firmware upgrade HTTPS). Adopted
+        # devices live on the infra VLAN (switch management VLAN 15,
         # 192.168.15.0/24) and the trusted LAN (APs manage untagged,
-        # 192.168.10.0/24) — managed devices sit on both (#673). Don't narrow
-        # to per-device /32s: the next device adopted onto the LAN would
-        # silently fail upgrades again. Security cost, knowingly accepted:
-        # 8043 is also the admin UI, so LAN clients reach Omada's login page
-        # without the authentik forward-auth layer (Omada's own admin login
-        # still applies).
+        # 192.168.10.0/24); allow both ports from both networks (#673). Don't
+        # narrow to per-device /32s: the next device adopted onto the LAN
+        # would silently fail upgrades again.
+        #
+        # Controller 6.4 serves firmware images on the upgrade listener 8044
+        # and answers 404 on 8043 for `/upgrade/files/...`; the download link
+        # it hands devices is built from mongo
+        # `systemsetting.web_port_setting.upgrade_https`, which the env
+        # override does not rewrite — set it to 8044 by hand before upgrading
+        # (see `_omada/README.md`). With the firmware port closed, every
+        # download stalls silently (logRefusedConnections is off) and times
+        # out after ten minutes with DEVICE_FILE_DOWNLOAD_FAIL, while
+        # adoption and config on 29811-29817 keep working (#584).
+        #
+        # Security cost, knowingly accepted: 8043 is also the admin UI, so LAN
+        # clients reach Omada's login page without the authentik forward-auth
+        # layer (Omada's own admin login still applies), and what else 8044
+        # exposes is unverified (`/` answers 302), so keep both source-scoped
+        # rather than opening them to all sources.
         #
         # Source CIDRs rather than an interface, because the LAN NIC name
         # differs per host. IPv4-only. vlan30 stays out regardless (see the
         # header).
-        #
-        # 8044 (v6.3+ upgrade-ES listener) stays closed until a capture shows
-        # devices need it.
         {
           protocol = "tcp";
           source = "192.168.15.0/24";
@@ -253,8 +272,18 @@ _: {
         }
         {
           protocol = "tcp";
+          source = "192.168.15.0/24";
+          destinationPorts = [ upgradeHttpsPort ];
+        }
+        {
+          protocol = "tcp";
           source = "192.168.10.0/24";
           destinationPorts = [ manageHttpsPort ];
+        }
+        {
+          protocol = "tcp";
+          source = "192.168.10.0/24";
+          destinationPorts = [ upgradeHttpsPort ];
         }
       ];
 

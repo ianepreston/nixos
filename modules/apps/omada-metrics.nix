@@ -105,7 +105,7 @@ _: {
               labels.severity = "warning";
               annotations = {
                 summary = "Omada device {{ $labels.name }} has a pending firmware upgrade";
-                description = "{{ $labels.name }} ({{ $labels.model }}, {{ $labels.mac }}) has had a newer firmware build available for 48h, which is two missed runs of the controller's daily auto-upgrade. omada_device_firmware_info carries the running and available versions. Adopted devices fetch images from the controller on 8043, so start there — see the firewall block in modules/apps/omada.nix, and check OmadaFirmwareUpgradeFailed.";
+                description = "{{ $labels.name }} ({{ $labels.model }}, {{ $labels.mac }}) has had a newer firmware build available for 48h, which is two missed runs of the controller's daily auto-upgrade. omada_device_firmware_info carries the running and available versions. Adopted devices fetch images from the controller's upgrade listener on 8044 (the management port 8043 returns 404 for it on controller 6.4), so check the device can reach 8044 and that mongo systemsetting.web_port_setting.upgrade_https is 8044 — see the firewall block in modules/apps/omada.nix and modules/apps/_omada/README.md, and check OmadaFirmwareUpgradeFailed.";
               };
             }
             {
