@@ -62,7 +62,7 @@
     # excludes it from nixpkgs. Keep upstream's nixpkgs for its coupled pnpm builds.
     # Move the tag *and* run `nix flake update sparkyfitness`; eval reads flake.lock.
     # Input update workflow: docs/agents/app-packaging.md.
-    sparkyfitness.url = "github:CodeWithCJ/SparkyFitness/v1.13.2";
+    sparkyfitness.url = "github:CodeWithCJ/SparkyFitness/v1.14.1";
     # Keep QMD's own nixpkgs: its node_modules hash depends on that pin's bun.
     # Move the tag *and* run `nix flake update qmd`; eval reads flake.lock.
     # Input update workflow: docs/agents/app-packaging.md.
