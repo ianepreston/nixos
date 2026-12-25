@@ -7,8 +7,9 @@
 #     `header User-Agent` and `remote_ip` (every listed address), followed
 #     by `log_skip`, in key order;
 #   - an exclusion with no `userAgent`, an empty/multi-token/control-character
-#     UA pattern, empty `remoteIps`, a non-IPv4/network/unsafe source, or an
-#     unsafe matcher name fails evaluation.
+#     UA pattern, an all-`*` UA pattern, empty `remoteIps`, a
+#     non-IPv4/network/unsafe source, or an unsafe matcher name fails
+#     evaluation.
 { inputs, ... }:
 {
   perSystem =
@@ -106,6 +107,14 @@
         };
         newline-user-agent.gatus = {
           userAgent = "Gatus/*\nlog_skip @other";
+          remoteIps = [ "192.0.2.10" ];
+        };
+        bare-star-user-agent.gatus = {
+          userAgent = "*";
+          remoteIps = [ "192.0.2.10" ];
+        };
+        double-star-user-agent.gatus = {
+          userAgent = "**";
           remoteIps = [ "192.0.2.10" ];
         };
         empty-remote-ips.gatus = {
