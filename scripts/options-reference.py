@@ -59,8 +59,30 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
 def escape_html(text: str) -> str:
-    """Escape `<`/`>` outside code so `<name>` placeholders stay visible."""
-    out, fence = [], None
+    """Escape `<`/`>` outside code so `<name>` placeholders stay visible.
+
+    A code span may wrap onto the next line, so match spans across each
+    unfenced paragraph rather than one line at a time.
+    """
+    out: list[str] = []
+    paragraph: list[str] = []
+    fence = None
+
+    def flush() -> None:
+        if not paragraph:
+            return
+        block = "\n".join(paragraph)
+        parts, last = [], 0
+        for c in CODE_SPAN.finditer(block):
+            parts.append(
+                block[last : c.start()].replace("<", "&lt;").replace(">", "&gt;")
+            )
+            parts.append(c.group(0))
+            last = c.end()
+        parts.append(block[last:].replace("<", "&lt;").replace(">", "&gt;"))
+        out.append("".join(parts))
+        paragraph.clear()
+
     for line in text.split("\n"):
         m = FENCE.match(line)
         if fence:
@@ -69,18 +91,16 @@ def escape_html(text: str) -> str:
             out.append(line)
             continue
         if m:
+            flush()
             fence = m.group(1)
             out.append(line)
             continue
-        parts, last = [], 0
-        for c in CODE_SPAN.finditer(line):
-            parts.append(
-                line[last : c.start()].replace("<", "&lt;").replace(">", "&gt;")
-            )
-            parts.append(c.group(0))
-            last = c.end()
-        parts.append(line[last:].replace("<", "&lt;").replace(">", "&gt;"))
-        out.append("".join(parts))
+        if not line.strip():
+            flush()
+            out.append(line)
+            continue
+        paragraph.append(line)
+    flush()
     return "\n".join(out)
 
 

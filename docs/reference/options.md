@@ -512,7 +512,7 @@ The systemd unit, with its `.service` suffix.
 ### `myRecovery.apps`
 
 Recovery metadata contributed by server-app modules. `task
-recovery:app APP=&lt;name&gt;` evaluates the generated manifest and
+recovery:app APP=<name>` evaluates the generated manifest and
 passes these values to the existing restore templates.
 
 - **Type:** `attribute set of (submodule)`
@@ -2067,7 +2067,7 @@ Reverse-proxy routes on the wildcard vhost and homepage tiles.
 App-contributed exclusions from the wildcard vhost's access log.
 Each entry `<name>` renders a named matcher `@<name>Probe`
 requiring both `header User-Agent <userAgent>` and `remote_ip
-&lt;remoteIps...&gt;`, followed by `log_skip @&lt;name&gt;Probe`. The matcher
+<remoteIps...>`, followed by `log_skip @<name>Probe`. The matcher
 name must be a Caddyfile identifier
 (`[A-Za-z0-9][A-Za-z0-9_-]*`).
 
