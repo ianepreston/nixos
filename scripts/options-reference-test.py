@@ -123,6 +123,23 @@ class RenderTest(unittest.TestCase):
         )
         self.assertIn("Defaults to &lt;name&gt;.&lt;domain&gt;, see `a <b>`.", out)
 
+    def test_code_span_wrapping_a_line_keeps_brackets(self):
+        _, out, _ = run(
+            doc(
+                opt(
+                    description=(
+                        "Defaults to <name>, see `remote_ip\n<remoteIps...>` "
+                        "and `log_skip @<tag>Probe`."
+                    )
+                )
+            )
+        )
+        self.assertIn(
+            "Defaults to &lt;name&gt;, see `remote_ip\n<remoteIps...>` "
+            "and `log_skip @<tag>Probe`.",
+            out,
+        )
+
     def test_roles_and_missing_description(self):
         _, out, _ = run(
             doc(
