@@ -111,10 +111,11 @@ _: {
       '';
 
       # Safe Caddyfile tokens for app-contributed access-log exclusions.
-      # `userAgent` is one `header` argument token; `remoteIps` are exact
-      # dotted-quad addresses so no network, wildcard or placeholder can
-      # widen the skip to other clients.
-      accessLogUserAgent = lib.types.strMatching "[-A-Za-z0-9._*/+]+";
+      # `userAgent` is one `header` argument token and must contain a
+      # non-`*` character so it cannot match every client's User-Agent;
+      # `remoteIps` are exact dotted-quad addresses so no network, wildcard
+      # or placeholder can widen the skip to other clients.
+      accessLogUserAgent = lib.types.strMatching "[-A-Za-z0-9._*/+]*[-A-Za-z0-9._/+][-A-Za-z0-9._*/+]*";
       accessLogIpv4 =
         let
           octet = "(0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5])";
@@ -128,7 +129,9 @@ _: {
               type = accessLogUserAgent;
               description = ''
                 `User-Agent` pattern for `header User-Agent <pattern>`,
-                one Caddyfile token; `*` is Caddy's wildcard.
+                one Caddyfile token; `*` is Caddy's wildcard. Must contain
+                at least one character other than `*`, so it cannot match
+                every client's User-Agent.
               '';
             };
             remoteIps = lib.mkOption {

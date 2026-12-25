@@ -2098,9 +2098,11 @@ refused so the exclusion cannot cover other clients.
 ### `myCaddy.accessLogExclusions.<name>.userAgent`
 
 `User-Agent` pattern for `header User-Agent <pattern>`,
-one Caddyfile token; `*` is Caddy's wildcard.
+one Caddyfile token; `*` is Caddy's wildcard. Must contain
+at least one character other than `*`, so it cannot match
+every client's User-Agent.
 
-- **Type:** `string matching the pattern [-A-Za-z0-9._*/+]+`
+- **Type:** `string matching the pattern [-A-Za-z0-9._*/+]*[-A-Za-z0-9._/+][-A-Za-z0-9._*/+]*`
 - **Default:** none (required)
 - **Declared in:** [`modules/system/caddy.nix`](../../modules/system/caddy.nix)
 
