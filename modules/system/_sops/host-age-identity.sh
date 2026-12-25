@@ -15,15 +15,6 @@ host_key="$CREDENTIALS_DIRECTORY/host-key"
 
 mkdir -p "$age_dir"
 
-# Before #504, sops-nix linked the operator key here from shared.yaml's
-# `keys/age`. That secret is gone, so the link dangles; remove it so the sops
-# CLI falls through cleanly and home-manager can install the operator stubs at
-# this path on authoring hosts without a "file is in the way" collision.
-legacy="$age_dir/keys.txt"
-if [ -L "$legacy" ] && [ "$(readlink "$legacy")" = /run/secrets/keys/age ]; then
-  rm -f "$legacy"
-fi
-
 # The unit's UMask=0077 makes this 0600 from creation, and the rename means
 # home-manager sops never reads a half-written file.
 tmp=$(mktemp "$age_dir/.host.txt.XXXXXX")
