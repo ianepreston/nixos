@@ -1,6 +1,6 @@
 {
   stylix.targets.gnome = {
     enable = true;
-    useWallpaper = true;
+    image.enable = true;
   };
 }
