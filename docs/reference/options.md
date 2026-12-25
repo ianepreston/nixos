@@ -34,7 +34,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
 - [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
-- [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myOpenCode`, `myVibes`
+- [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myOpenCode`, `myVibes`, `myAgentMcp`
 
 ## Container plumbing
 
@@ -4601,7 +4601,87 @@ unset that too.
 
 ## Coding agents (home-manager)
 
-Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with only the `vibes` module (`modules/programs/pi.nix`, `modules/programs/opencode.nix`, `modules/programs/vibes.nix`).
+Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with the `vibes` module (`modules/programs/pi.nix`, `modules/programs/opencode.nix`, `modules/programs/vibes.nix`) and `agent-mcp` (`modules/programs/agent-mcp.nix`).
+
+### `myAgentMcp.servers`
+
+MCP servers scoped to agent sessions started in the vault. Entries
+render into pi (&lt;vault&gt;/.pi/mcp.json), Claude Code
+(&lt;vault&gt;/.mcp.json) and opencode (&lt;vault&gt;/.opencode/opencode.json),
+never into the global configs. Credentials are runtime references.
+
+- **Type:** `attribute set of (submodule)`
+- **Default:** `{ }`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.auth`
+
+Optional request authentication.
+
+- **Type:** `submodule`
+- **Default:** `{ }`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.auth.bearerTokenFile`
+
+Absolute path to a runtime file holding a bearer token, for
+example a sops-nix decrypted secret. Never a token value:
+each client receives a runtime reference to this file.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.description`
+
+One-line server description for pi's mcpServers entry. Omitted
+from clients whose schema has no description field.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.pi`
+
+pi-only rendering controls.
+
+- **Type:** `submodule`
+- **Default:** `{ }`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.pi.exposure`
+
+pi exposure for this server; null leaves pi's default codemode.
+
+- **Type:** `null or one of "codemode", "deferred", "direct", "hidden"`
+- **Default:** `null`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.pi.toolExposure`
+
+pi per-tool exposure overrides, keyed by tool name or glob.
+
+- **Type:** `attribute set of (one of "codemode", "deferred", "direct", "hidden")`
+- **Default:** `{ }`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.servers.<name>.url`
+
+Streamable HTTP MCP endpoint URL.
+
+- **Type:** `string matching the pattern https?://[^[:space:]]+`
+- **Default:** none (required)
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
+
+### `myAgentMcp.vaultPath`
+
+Absolute path to the Obsidian vault whose project directories
+receive client MCP configs. Written files are real files, not
+store symlinks.
+
+- **Type:** `string`
+- **Default:** `"${config.home.homeDirectory}/src/second-brain"`
+- **Declared in:** [`modules/programs/agent-mcp.nix`](../../modules/programs/agent-mcp.nix)
 
 ### `myOpenCode.enable`
 
