@@ -61,6 +61,13 @@
         (pkgsUnstable.home-assistant.override {
           packageOverrides = lib.composeExtensions (import ../../lib/orjsonMeteorjson.nix) (
             _final: prev: {
+              # nixpkgs pins pytest-asyncio 0.26 for HA's own test set, and it
+              # fails collection under pytest 9.2 (`_arg2fixturedefs`). The
+              # libraries are only dependencies here, so skip their suites.
+              aioflo = prev.aioflo.overridePythonAttrs { doCheck = false; };
+              pyopenuv = prev.pyopenuv.overridePythonAttrs { doCheck = false; };
+              forecast-solar = prev.forecast-solar.overridePythonAttrs { doCheck = false; };
+              aiopurpleair = prev.aiopurpleair.overridePythonAttrs { doCheck = false; };
               airgradient = prev.airgradient.overridePythonAttrs (old: {
                 patches = (old.patches or [ ]) ++ [
                   ./_homeassistant/airgradient-null-temperature-unit.patch

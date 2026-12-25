@@ -6,7 +6,15 @@
 # the build substitutes the pinned version instead.
 { pkgsUnstable, lib, ... }:
 let
-  python = pkgsUnstable.python3Packages;
+  # databricks-sdk uses langchain-openai only in its test phase, and
+  # langchain-openai's own suite fails against httpx2 on the pinned nixpkgs.
+  # Skipping the sdk's tests keeps that package out of the closure. Tracked in
+  # #1543.
+  python = pkgsUnstable.python3Packages.overrideScope (
+    _final: prev: {
+      databricks-sdk = prev.databricks-sdk.overridePythonAttrs { doCheck = false; };
+    }
+  );
   unity-gateway = python.buildPythonApplication rec {
     pname = "unity-gateway";
     # renovate: datasource=github-releases depName=databricks/unity-gateway

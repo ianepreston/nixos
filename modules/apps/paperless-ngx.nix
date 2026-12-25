@@ -41,7 +41,14 @@
         inherit (pkgs.stdenv.hostPlatform) system;
         inherit (pkgs) config;
       };
-      paperlessPackage = pkgsUnstable.paperless-ngx;
+      # ocrmypdf's suite fails on the pinned nixpkgs (grafted-text-layer and
+      # PDF/A validation-timing tests) and takes 30-50 minutes on CI; the
+      # tests exercise ocrmypdf, not this deployment. Tracked in #1543.
+      paperlessPackage = pkgsUnstable.paperless-ngx.override {
+        extraPythonPackageOverrides = _final: prev: {
+          ocrmypdf = prev.ocrmypdf.overridePythonAttrs { doCheck = false; };
+        };
+      };
 
       paperlessHost = "paperless-ngx.${hostSpec.serverDomain}";
       port = 8010;
