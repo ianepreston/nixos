@@ -374,6 +374,9 @@ _: {
         home.packages = [
           config.myVibes.agentPackages.claude-code
           pkgsUnstable.worktrunk
+          # Ad-hoc parsing and scripts in agent shell commands expect
+          # python/python3 on PATH; stable nixpkgs, not the unstable toolchain.
+          pkgs.python3
         ];
 
         home.file =
