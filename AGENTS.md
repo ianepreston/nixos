@@ -62,6 +62,15 @@ is unavailable, read the relevant `SKILL.md` directly.
   dev host, or when a workflow calls for its live validation (never
   production rollout): `skills/validate-change/SKILL.md`.
 
+## Risk routing
+
+`.agents/factory.yaml` carries the repo's `risk:` rules for agent-kit's
+review router: a security path or keyword match routes the change to a
+higher-tier critic, and a `backup` match adds a restore-verification note to
+the PR. Keep those paths and keywords current when security or backup modules,
+checks, scripts or runbooks move; generated output
+(`docs/reference/options.md`) and `flake.lock` stay in `ignore`.
+
 ## PII never goes in git or GitHub
 
 This repo, its issues, PRs, and history are public. Personal data — third

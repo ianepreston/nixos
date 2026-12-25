@@ -30,3 +30,72 @@ readiness:
     select the checks.x86_64-linux.<name> the diff affects. Build each selected
     check with `nix build .#checks.x86_64-linux.<name> --no-link`, or run
     `task check:linux` when the affected set is unclear.
+risk:
+  ignore:
+    - docs/reference/options.md
+    - flake.lock
+  security:
+    paths:
+      - modules/system/sops.nix
+      - modules/system/_sops/**
+      - modules/flake/sops-config.nix
+      - scripts/_sops-matrix/**
+      - .sops.yaml
+      - .secretsignore
+      - "**/secrets*"
+      - modules/system/_firewall/**
+      - modules/system/caddy.nix
+      - modules/system/_caddy/**
+      - modules/apps/authentik.nix
+      - modules/apps/_authentik/**
+      - modules/apps/authentik-blueprints*/**
+      - modules/system/server-users.nix
+      - modules/profiles/_ssh-keys/**
+      - modules/flake/checks-firewall-source-rules.nix
+      - modules/flake/checks-sops-matrix.nix
+      - modules/flake/checks-secrets-publish.nix
+      - modules/flake/checks-caddy-routes.nix
+      - modules/flake/checks-authentik-*.nix
+    keywords:
+      - openFirewall
+      - allowedTCPPorts
+      - allowedUDPPorts
+      - trustedInterfaces
+      - networking.firewall
+      - tailscale
+      - services.openssh
+      - PermitRootLogin
+      - PasswordAuthentication
+      - authorizedKeys
+      - hashedPassword
+      - security.sudo
+      - wheelNeedsPassword
+      - sops.secrets
+      - forward_auth
+      - reverse_proxy
+  backup:
+    paths:
+      - modules/system/server-backups.nix
+      - modules/system/_server-backups/**
+      - modules/system/app-state.nix
+      - modules/system/_app-state/**
+      - modules/system/recovery.nix
+      - modules/flake/checks-recovery.nix
+      - modules/flake/_recovery-contract/**
+      - modules/system/preservation-server.nix
+      - modules/system/sqlite-quiesce.nix
+      - modules/system/_sqlite-quiesce/**
+      - modules/system/postgresql.nix
+      - modules/system/_postgresql/**
+      - modules/flake/_postgres-app/**
+      - modules/flake/checks-postgres-app.nix
+      - docs/runbooks/**
+    keywords:
+      - restic
+      - retention
+      - prune
+      - keep-daily
+      - keep-weekly
+      - zfs
+      - disko
+      - fileSystems
