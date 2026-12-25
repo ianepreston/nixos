@@ -729,11 +729,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797823697,
-        "narHash": "sha256-JvsQTxh4HJTi69uCX3Zx22XZdEy9qjEbrQwLTsKwvxA=",
+        "lastModified": 1798211084,
+        "narHash": "sha256-E2jbYIEfJhtkty/UpWcTC0AVKXc5UKUU+JRFxonQf/s=",
         "owner": "ianepreston",
         "repo": "omnigent-nix",
-        "rev": "cd5374b736815cc7f6ddd5be99f419466f398131",
+        "rev": "b3c24cabc17865ee8a0efab0704fae33603f5b44",
         "type": "github"
       },
       "original": {
