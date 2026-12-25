@@ -42,6 +42,9 @@
 # Do not use its random provider: that includes keyed-only providers and fails
 # over only on 429. Keep shell/edit permission prompts when search is available;
 # search results are attacker-controlled and queries are an outbound channel.
+# Vault-scoped MCP servers are separate: myAgentMcp (modules/programs/agent-mcp.nix)
+# renders them only into the vault's project configs, never the global configs
+# here; see docs/runbooks/vault-scoped-mcp.md.
 #
 # agent-kit's local skills are linked out of store from ~/src/agent-kit/skills
 # into ~/.claude/skills and ~/.pi/agent/skills with mkOutOfStoreSymlink so edits

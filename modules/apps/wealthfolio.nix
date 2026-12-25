@@ -38,14 +38,31 @@ _: {
       myObservability.monitoredSystemdUnits = [ "wealthfolio" ];
 
       myAuthentik.forwardAuthApps.wealthfolio = {
-        upstream = { inherit port; };
+        upstream = {
+          inherit port;
+          # /mcp is Streamable HTTP with SSE; Caddy must not buffer replies.
+          flushInterval = "-1";
+        };
         displayName = "Wealthfolio";
         authentikGroup = "Home";
+        # /mcp enforces its own Personal Access Token bearer auth and fails
+        # closed without one, so external MCP clients bypass forward-auth
+        # instead of getting redirected to the Authentik login flow.
+        bypassAuthPaths = [ "/mcp*" ];
         homepage = {
           group = "Home";
           icon = "wealthfolio";
           description = "Investment tracker";
         };
+      };
+
+      # Wealthfolio's native Agent Access / MCP endpoint mounts /mcp only
+      # with WF_MCP_ENABLED=true. Tokens are Personal Access Tokens minted in
+      # the app with read-only scopes; the server enforces them per tool. The
+      # allowed Host pins the endpoint to this app's vhost behind Caddy.
+      systemd.services.wealthfolio.environment = {
+        WF_MCP_ENABLED = "true";
+        WF_MCP_ALLOWED_HOSTS = wealthfolioHost;
       };
 
       sops.secrets."wealthfolio/secret_key" = {

@@ -53,6 +53,9 @@
           omnigent
           # Read-only Paperless search for those agent sessions (#1045).
           paperless-lookup
+          # Vault-scoped MCP servers (Wealthfolio read-only) for sessions
+          # started in the vault; see docs/runbooks/vault-scoped-mcp.md.
+          agent-mcp
           # orca-slicer — code kept but dormant; printing through bambuddy is
           # blocked upstream (see #298). Re-add when fixed.
           browser
@@ -196,7 +199,26 @@
         # (omnigent-host); list entries merge with upstream's.
         home-manager.users.${hostSpecs.terra.username} =
           { config, ... }:
+          let
+            wealthfolioMcpTokenPath = "${config.xdg.configHome}/sops-nix/secrets/wealthfolio-mcp-api-token";
+          in
           {
+            # The read-only Wealthfolio PAT goes in terra's nix-secrets file
+            # as `wealthfolio-mcp/api_token`; never in the store or vault.
+            # The key must be published and pinned before this declaration
+            # merges: sops-nix aborts the whole terra secret manifest on a
+            # missing key, breaking all HM secrets and terra's auto-upgrade.
+            sops.secrets."wealthfolio-mcp/api_token".path = wealthfolioMcpTokenPath;
+
+            myAgentMcp.servers.wealthfolio = {
+              url = "https://wealthfolio.${hostSpecs.amos1.serverDomain}/mcp";
+              description = "Read-only Wealthfolio portfolio: accounts, holdings, valuations, performance, activities, income, goals, health, spending and budgets.";
+              auth.bearerTokenFile = wealthfolioMcpTokenPath;
+              # Direct so a small router model can call the read tools
+              # without writing a codemode script; the PAT is read-only.
+              pi.exposure = "direct";
+            };
+
             programs.omnigent.host = {
               enable = true;
               serverUrl = "https://omnigent.${hostSpecs.amos1.serverDomain}";

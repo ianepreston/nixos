@@ -10,8 +10,9 @@
 #     added), re-evaluated with a placeholder hostSpec and a
 #     stub `nix-secrets` input, so no private value can reach a default and
 #     generation needs no access to the private secrets flake;
-#   - home-manager: a stub user with only the `vibes` module (which imports
-#     `pi` and `opencode`), for `myPi`, `myOpenCode` and `myVibes`.
+#   - home-manager: a stub user with the `vibes` module (which imports
+#     `pi` and `opencode`) and `agent-mcp`, for `myPi`, `myOpenCode`,
+#     `myVibes` and `myAgentMcp`.
 # Only declarations, descriptions and declared defaults are read. Nothing is
 # built for a host, no secret is decrypted and no host is contacted: an
 # options walk forces no service
@@ -78,6 +79,7 @@ let
     };
     modules = [
       inputs.self.modules.homeManager.vibes
+      inputs.self.modules.homeManager.agent-mcp
       {
         home = {
           username = "fixture";
@@ -185,8 +187,9 @@ let
         "myPi"
         "myOpenCode"
         "myVibes"
+        "myAgentMcp"
       ];
-      intro = "Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with only the `vibes` module (`modules/programs/pi.nix`, `modules/programs/opencode.nix`, `modules/programs/vibes.nix`).";
+      intro = "Home-manager options, set under a user's `home-manager.users.<name>` (or a standalone home configuration); evaluated here in a stub home-manager configuration with the `vibes` module (`modules/programs/pi.nix`, `modules/programs/opencode.nix`, `modules/programs/vibes.nix`) and `agent-mcp` (`modules/programs/agent-mcp.nix`).";
     }
   ];
 
