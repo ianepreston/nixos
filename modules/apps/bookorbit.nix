@@ -66,7 +66,7 @@
 #   - leave plugin auto-update off
 let
   # renovate: datasource=git-refs depName=orbit-plugins/bookorbit-plugins-extra
-  rev = "e0ae1050baf723e21c3a4f83e65c31f2d5275e6c";
+  rev = "cd36dff78b6ea96dd6817fb699fd20561d658330";
 
   # Also published as flake packages so `task hashes` can reach each content
   # hash through the `regen-hash:` markers below.
