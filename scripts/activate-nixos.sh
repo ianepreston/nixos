@@ -409,6 +409,10 @@ bounded() {
 # (preflight_remote=true) a failure prints only `preflight-error: <code>` and
 # the local side renders a fixed message for a code it recognises.
 preflight_remote=false
+# Set by probe_agent when a verified single-host master lets a missing or empty
+# effective agent continue, so a later failing leg names SSH_AUTH_SOCK and the
+# expected socket instead of only a generic auth failure.
+missing_agent_hint=""
 
 preflight_fail() {
   if [ "$preflight_remote" = true ]; then
@@ -546,9 +550,14 @@ ssh_failure_message() { # fixed text per class; no status, host or output
 # LEG is locally supplied (our own arguments or our own builder-list parse).
 # Remotely this only runs for builder probes, hence the builder-<class> code.
 ssh_probe_failure() { # ssh_probe_failure LEG STATUS OUTPUT
-  local class
+  local class hint=""
   class=$(ssh_failure_class "$2" "$3")
-  preflight_fail_code "builder-$class" "$1: $(ssh_failure_message "$class")"
+  if [ -n "${missing_agent_hint:-}" ]; then
+    case $class in
+      signing | denied | handshake | failed) hint=" $missing_agent_hint" ;;
+    esac
+  fi
+  preflight_fail_code "builder-$class" "$1: $(ssh_failure_message "$class")$hint"
 }
 
 # The fixed local message for a remote build-environment code, or status 1 if
@@ -641,11 +650,12 @@ remote_failure_rank() { # remote_failure_rank CLASS|code:CODE SECRETS_CHECKED
 # probe_agent ENDPOINT MASTER [SSH_OPTS...]: MASTER=true when a live master for
 # ENDPOINT was verified with the same options just before. That master carries
 # authentication for every later single-host leg, and an sk key's agent entry
-# caches nothing anyway (modules/system/ssh.nix), so an empty agent is then
-# only reported. A hung, refusing or unreachable agent still fails: it can
-# stall or break a later leg.
+# caches nothing anyway (modules/system/ssh.nix), so an empty agent or no
+# effective agent socket is then only reported. A hung, refusing or unreachable
+# agent still fails: it can stall or break a later leg.
 probe_agent() {
   local endpoint=$1 master=$2 cfg agent var status output
+  local agent_source=default identity_var="" std_sock state
   shift 2
   require_preflight_tools awk
   cfg=$(bounded 4s ssh "${probe_opts[@]}" "$@" -G -T "$endpoint" </dev/null 2>/dev/null) ||
@@ -666,12 +676,44 @@ probe_agent() {
       [[ $var =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] ||
         preflight_fail "cannot resolve IdentityAgent for $endpoint. Check the configured socket."
       agent=${!var:-}
+      agent_source=identity
+      identity_var=$var
       ;;
   esac
   agent=${agent/#\%d/$HOME}
   case $agent in
     *%*) preflight_fail "cannot resolve IdentityAgent tokens for $endpoint. Check the configured socket." ;;
-    '') preflight_fail "$endpoint: no effective SSH agent socket. Start the SSH agent and load the SSH keys." ;;
+    '')
+      std_sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent
+      if [ "$agent_source" = default ]; then
+        if [ -z "${SSH_AUTH_SOCK+x}" ]; then
+          state="SSH_AUTH_SOCK is unset"
+        else
+          state="SSH_AUTH_SOCK is empty"
+        fi
+      else
+        state="IdentityAgent \$$identity_var is unset or empty"
+      fi
+      if [ -e "$std_sock" ]; then
+        state="$state; the systemd user agent socket exists at $std_sock"
+      else
+        state="$state; no systemd user agent socket exists at $std_sock"
+      fi
+      if [ "$master" = true ]; then
+        if [ -e "$std_sock" ]; then
+          printf 'preflight: %s: no effective SSH agent socket (%s); the verified SSH master carries authentication (to use the agent later, run export SSH_AUTH_SOCK=%s)\n' "$endpoint" "$state" "$std_sock" >&2
+          missing_agent_hint="No effective SSH agent socket was resolved ($state); if this leg still needs the agent, run export SSH_AUTH_SOCK=$std_sock."
+        else
+          printf 'preflight: %s: no effective SSH agent socket (%s); the verified SSH master carries authentication\n' "$endpoint" "$state" >&2
+          missing_agent_hint="No effective SSH agent socket was resolved ($state); if this leg still needs the agent, start an agent at $std_sock and export SSH_AUTH_SOCK=$std_sock."
+        fi
+        return
+      fi
+      if [ -e "$std_sock" ]; then
+        preflight_fail "$endpoint: no effective SSH agent socket ($state). Run export SSH_AUTH_SOCK=$std_sock rather than starting another agent."
+      fi
+      preflight_fail "$endpoint: no effective SSH agent socket ($state). Start the SSH agent, load the SSH keys, and export SSH_AUTH_SOCK."
+      ;;
   esac
   if [ "$agent" = "${SSH_AUTH_SOCK:-}" ]; then
     printf 'preflight: %s uses the SSH_AUTH_SOCK agent\n' "$endpoint" >&2
@@ -686,6 +728,7 @@ probe_agent() {
       *"The agent has no identities"*)
         if [ "$master" = true ]; then
           printf 'preflight: %s: SSH agent is empty; the verified SSH master carries authentication\n' "$endpoint" >&2
+          missing_agent_hint="The effective SSH agent socket $agent is empty and SSH_AUTH_SOCK=${SSH_AUTH_SOCK:-unset}; if this leg still needs the agent, load the SSH keys into $agent or export SSH_AUTH_SOCK=$agent."
           return
         fi
         preflight_fail "$endpoint: SSH agent has no identities (a locked agent also lists none) and no verified SSH master carries authentication. Unlock the effective agent or load the SSH keys into it."
@@ -805,6 +848,11 @@ REMOTE
     class=$(ssh_failure_class "$status" "$output")
     best=$(remote_failure_rank "$class" "$secrets")
     reason="build environment on $endpoint: $(ssh_failure_message "$class")"
+    if [ -n "${missing_agent_hint:-}" ]; then
+      case $class in
+        signing | denied | handshake | failed) reason="$reason $missing_agent_hint" ;;
+      esac
+    fi
     while IFS= read -r line; do
       case $line in "preflight-error: "*) ;; *) continue ;; esac
       code=${line#preflight-error: }

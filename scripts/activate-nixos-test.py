@@ -13,6 +13,7 @@ import json
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -357,10 +358,17 @@ class Harness(unittest.TestCase):
         return c
 
     def run_helper(self, *args, helper=None, **env):
+        merged = {
+            **self.env,
+            **{k: str(v) for k, v in env.items() if v is not None},
+        }
+        for key, value in env.items():
+            if value is None:
+                merged.pop(key, None)
         return subprocess.run(
             ["bash", str(helper or self.helper), *args],
             check=False,
-            env={**self.env, **{k: str(v) for k, v in env.items()}},
+            env=merged,
             capture_output=True,
             text=True,
             stdin=subprocess.DEVNULL,
@@ -1260,6 +1268,136 @@ class TransportPreflight(Harness):
         self.assert_probe_failed(
             self.probe(STUB_AGENT="hang"), "SSH agent unresponsive"
         )
+
+    def make_agent_socket(self, runtime=None):
+        runtime = runtime or self.tmp / "runtime"
+        runtime.mkdir(exist_ok=True)
+        path = runtime / "ssh-agent"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        return path
+
+    def test_missing_ssh_auth_sock_with_live_master_is_advisory(self):
+        sock = self.make_agent_socket()
+        r = self.probe(
+            SSH_AUTH_SOCK=None,
+            STUB_IDENTITY_AGENT="",
+            XDG_RUNTIME_DIR=str(sock.parent),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ipreston@hpp-1: no effective SSH agent socket", r.stderr)
+        self.assertIn("SSH_AUTH_SOCK is unset", r.stderr)
+        self.assertIn(f"the systemd user agent socket exists at {sock}", r.stderr)
+        self.assertIn(f"export SSH_AUTH_SOCK={sock}", r.stderr)
+        self.assertIn("verified SSH master carries authentication", r.stderr)
+        self.assertNotIn("load the SSH keys", r.stderr)
+        self.assertIn("preflight: passed for hpp-1", r.stderr)
+        self.assertEqual(self.lines("ssh-add"), [])
+        self.assertTrue([x for x in self.lines("nix") if x[1].startswith("store info")])
+        self.assertTrue(self.lines("ssh")[-1][1].endswith("ipreston@hpp-1 hostname"))
+
+    def test_missing_ssh_auth_sock_without_master_fails_with_socket_guidance(self):
+        sock = self.make_agent_socket()
+        r = self.probe(
+            "--remote-flake", "src/nixos", STUB_MASTER_RC=255,
+            SSH_AUTH_SOCK=None, STUB_IDENTITY_AGENT="",
+            XDG_RUNTIME_DIR=str(sock.parent),
+        )  # fmt: skip
+        self.assertIn("warning: no usable SSH master", r.stderr)
+        self.assert_probe_failed(r, "ipreston@hpp-1: no effective SSH agent socket")
+        self.assertIn("SSH_AUTH_SOCK is unset", r.stderr)
+        self.assertIn(f"the systemd user agent socket exists at {sock}", r.stderr)
+        self.assertIn(f"export SSH_AUTH_SOCK={sock}", r.stderr)
+        self.assertNotIn("Start the SSH agent", r.stderr)
+        self.assertEqual(
+            [x for x in self.lines("nix") if x[1].startswith("store ")], []
+        )
+
+    def test_missing_ssh_auth_sock_without_socket_names_expected_path(self):
+        runtime = self.tmp / "empty-runtime"
+        runtime.mkdir()
+        r = self.probe(
+            "--remote-flake", "src/nixos", STUB_MASTER_RC=255,
+            SSH_AUTH_SOCK="", STUB_IDENTITY_AGENT="",
+            XDG_RUNTIME_DIR=str(runtime),
+        )  # fmt: skip
+        expected = runtime / "ssh-agent"
+        self.assert_probe_failed(
+            r, f"no systemd user agent socket exists at {expected}"
+        )
+        self.assertIn("SSH_AUTH_SOCK is empty", r.stderr)
+        self.assertIn("Start the SSH agent", r.stderr)
+        self.assertNotIn("export SSH_AUTH_SOCK=", r.stderr)
+
+    def test_missing_ssh_auth_sock_in_split_host_mode_fails(self):
+        sock = self.make_agent_socket(self.tmp / "split-runtime")
+        r = self.probe(
+            "--build-host", "builder@build1",
+            SSH_AUTH_SOCK=None, STUB_IDENTITY_AGENT="",
+            XDG_RUNTIME_DIR=str(sock.parent),
+        )  # fmt: skip
+        self.assert_probe_failed(r, "ipreston@hpp-1: no effective SSH agent socket")
+        self.assertIn(f"export SSH_AUTH_SOCK={sock}", r.stderr)
+        self.assertFalse([row for row in self.lines("ssh") if "-O check" in row[1]])
+
+    def test_explicit_identity_agent_works_without_ssh_auth_sock(self):
+        runtime = self.tmp / "explicit-runtime"
+        runtime.mkdir()
+        r = self.probe(
+            SSH_AUTH_SOCK=None,
+            STUB_IDENTITY_AGENT="/stub/effective-agent.sock",
+            XDG_RUNTIME_DIR=str(runtime),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("uses IdentityAgent, which differs from SSH_AUTH_SOCK", r.stderr)
+        self.assertNotIn("no effective SSH agent socket", r.stderr)
+        self.assertEqual(
+            self.lines("ssh-add")[0][2], "SOCKET=[/stub/effective-agent.sock]"
+        )
+
+    def test_disabled_identity_agent_needs_no_ssh_auth_sock(self):
+        runtime = self.tmp / "disabled-runtime"
+        runtime.mkdir()
+        r = self.probe(
+            SSH_AUTH_SOCK=None,
+            STUB_IDENTITY_AGENT="none",
+            XDG_RUNTIME_DIR=str(runtime),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("IdentityAgent is disabled for ipreston@hpp-1", r.stderr)
+        self.assertNotIn("no effective SSH agent socket", r.stderr)
+        self.assertEqual(self.lines("ssh-add"), [])
+
+    def test_missing_agent_advisory_later_auth_failure_names_the_socket(self):
+        sock = self.make_agent_socket()
+        r = self.probe(
+            SSH_AUTH_SOCK=None,
+            STUB_IDENTITY_AGENT="",
+            XDG_RUNTIME_DIR=str(sock.parent),
+            STUB_STORE_ERROR="sign_and_send_pubkey: signing failed: "
+            "agent refused operation",
+            STUB_STORE_RC=1,
+        )
+        self.assert_probe_failed(
+            r, "store transport ssh://ipreston@hpp-1: SSH signing failed"
+        )
+        self.assertIn("No effective SSH agent socket was resolved", r.stderr)
+        self.assertIn(f"export SSH_AUTH_SOCK={sock}", r.stderr.splitlines()[-1])
+
+    def test_empty_agent_advisory_later_auth_failure_names_the_socket(self):
+        r = self.probe(
+            STUB_AGENT="empty",
+            STUB_STORE_ERROR="sign_and_send_pubkey: signing failed: "
+            "agent refused operation",
+            STUB_STORE_RC=1,
+        )
+        self.assert_probe_failed(
+            r, "store transport ssh://ipreston@hpp-1: SSH signing failed"
+        )
+        line = r.stderr.splitlines()[-1]
+        self.assertIn("SSH_AUTH_SOCK", line)
+        self.assertIn("/stub/effective-agent.sock", line)
 
     def test_protocol_mismatch_blocks_check_before_build(self):
         r = self.run_helper(

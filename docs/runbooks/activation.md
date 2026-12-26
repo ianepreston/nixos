@@ -10,10 +10,16 @@ the machine's hostname, the closure name
 to probe the SSH agent, Nix store transport, builders and target hostname
 without building. An open SSH master alone only confirms the control socket
 responds. Bootstrap rebuilds warn if there is no master and continue with
-the other probes. With a live single-host master an empty SSH agent is only
-noted, since the master carries hardware-key auth; it still fails when no
-master was verified and in split-host mode (#1150). An empty agent is
-therefore no reason for `SKIP_PREFLIGHT`: open the master instead.
+the other probes. With a live single-host master, an empty SSH agent or an
+unset/empty `SSH_AUTH_SOCK` with no resolved effective agent is only noted,
+since the master carries hardware-key auth; it still fails when no master
+was verified and in split-host mode. The agent probe reports
+`${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent` and whether that systemd
+user socket exists. When it exists, export `SSH_AUTH_SOCK` to that socket
+rather than starting another agent; check `SSH_AUTH_SOCK` and that socket
+before loading keys or asking the operator for another agent. A missing
+agent socket or an empty agent is therefore no reason for `SKIP_PREFLIGHT`:
+open the master instead.
 `ACTION=check` probes the store and skips the copy to the
 target. Use `SKIP_PREFLIGHT=true` with deploy, rebuild, or bootstrap rebuild
 tasks, or pass `--skip-preflight` directly to the helper, to bypass the

@@ -94,6 +94,11 @@ connections. Keep target and builder SSH options separate as described below.
 
 Use the probe's result to identify what is missing (for example network access,
 host trust, an effective agent, a usable master or interactive authentication).
+Before starting an agent or asking the operator to open another, check
+`SSH_AUTH_SOCK` and the systemd user agent socket at
+`${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent`: when the socket exists but
+`SSH_AUTH_SOCK` is unset or empty, export `SSH_AUTH_SOCK` to it (or run the
+step with that assignment) rather than starting another agent.
 Ask the operator to authenticate in their own terminal with the same
 destination, user, port, and connection settings. When a tool requires a
 master, set `target` in that terminal to the verified SSH destination. The
@@ -222,18 +227,27 @@ the run before the build.
 What each probe proves:
 
 - **Agent.** `ssh-add -l` against the effective agent, with a deadline. The
-  preflight reports three cases separately. A hang means the agent is
+  preflight reports the effective socket and its cases separately. When no
+  effective agent resolves (for example `SSH_AUTH_SOCK` is unset or empty and
+  `IdentityAgent` is unset or `SSH_AUTH_SOCK`), the message names
+  `SSH_AUTH_SOCK` and the systemd user agent socket
+  `${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent` and whether it exists;
+  when it exists, export `SSH_AUTH_SOCK` to that socket rather than starting
+  another agent. Check `SSH_AUTH_SOCK` and that socket before starting an
+  agent or asking the operator to open another. A hang means the agent is
   unresponsive (look for a pending touch or PIN prompt). An empty identity
   list means no keys are loaded. A locked OpenSSH agent (`ssh-add -x`)
   normally reports an empty list too, so unlock it before loading keys again.
-  In single-host mode, when the master check just passed, an empty agent is
-  only a note: the master carries authentication, and an `sk` key's agent
-  entry caches nothing (`modules/system/ssh.nix`), so an empty agent is the
-  normal state between sessions (#1150). Without a verified master (the
-  bootstrap warning path) and in split-host mode it still fails. A hung or
-  refusing agent fails in every mode.
-  A signing or authentication failure in a later leg (`agent refused
-  operation`, `Permission denied`) is reported per leg.
+  In single-host mode, when the master check just passed, an empty agent or
+  a missing effective agent socket is only a note: the master carries
+  authentication, and an `sk` key's agent entry caches nothing
+  (`modules/system/ssh.nix`), so an empty agent is the normal state between
+  sessions (#1150). Without a verified master (the bootstrap warning path)
+  and in split-host mode a missing socket or empty agent still fails. A hung
+  or refusing agent fails in every mode. A signing or authentication failure
+  in a later leg (`agent refused operation`, `Permission denied`) is reported
+  per leg; when the agent was missing or empty under a verified master, that
+  failure also names `SSH_AUTH_SOCK` and the expected socket path.
 - **Store transport.** `nix store info` through Nix's own ssh, with BatchMode,
   strict host keys and a deadline. The plain probes' `PermitLocalCommand=no`
   is left out of this leg. Nix puts `NIX_SSHOPTS` first and appends its own
