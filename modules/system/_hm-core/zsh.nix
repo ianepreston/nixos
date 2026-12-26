@@ -32,6 +32,15 @@ _:
         eval "$(starship init zsh)"
       fi
     '';
+    # Claude Code sets CLAUDECODE in its Bash-tool subprocesses, where agents
+    # expect bash-like globbing (no NOMATCH error) and scalar word splitting;
+    # its shell snapshot captures setopt options. Gate on it so ordinary zsh
+    # shells keep zsh's defaults. .zshenv is sourced by non-interactive shells.
+    envExtra = ''
+      if [[ -n "$CLAUDECODE" ]]; then
+        setopt NO_NOMATCH SH_WORD_SPLIT
+      fi
+    '';
   };
   # Lands in hm-session-vars.sh (sourced by ~/.zshenv) so it is available to
   # non-interactive shells too, not just interactive ones via .zshrc.
