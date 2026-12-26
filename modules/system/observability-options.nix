@@ -345,6 +345,15 @@ in
     scrapeJobs = composeScrapeJobs;
   };
 
+  # Declared here rather than beside each renderer: modules/profiles/base.nix
+  # imports this file on every host, including workstations that contribute
+  # myObservability values without the server-only renderer modules
+  # (victoriametrics.nix, log-alerts.nix, sandbox-observe.nix). Declaration
+  # order follows the renderers' implementation order — victoriametrics
+  # consumes the textfile directory, monitored units, Redis targets, scrape
+  # jobs and metric rule groups; log-alerts consumes log rule groups;
+  # sandbox-observe consumes sandbox-inspectable units — so declarations and
+  # implementations cannot share one file order across these modules.
   options.myObservability = {
     nodeExporterTextfileDirectory = lib.mkOption {
       type = lib.types.str;
@@ -371,21 +380,51 @@ in
       example = [ "podman-example" ];
     };
 
-    sandboxInspectableUnits = lib.mkOption {
-      type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9@:._-]*\\.(service|timer)");
-      default = [ ];
+    redisScrapeTargets = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            url = mkOption {
+              type = types.strMatching "redis://[^/[:space:]]+:[0-9]+";
+              description = ''
+                The `redis://<host>:<port>` address redis_exporter connects
+                to. It must be a TCP listener the exporter can reach: a
+                unix-socket-only server has no target.
+              '';
+              example = "redis://127.0.0.1:6382";
+            };
+            instanceLabel = mkOption {
+              type = types.nonEmptyStr;
+              description = ''
+                Stable `redis_instance` label for the target, which RedisDown
+                and dashboards name it by. Keep it unchanged for as long as
+                the server exists so its series stay continuous.
+              '';
+              example = "paperless";
+            };
+          };
+        }
+      );
+      default = { };
       description = ''
-        Exact systemd unit names (with their `.service` or `.timer`
-        suffix) whose status and bounded journal a coding sandbox with
-        this host's SSH observation grant may read
-        (modules/system/sandbox-observe.nix, #782). The module that owns a
-        unit contributes it, and doing so is a deliberate decision that the
-        unit's logs are fit for an untrusted sandbox to read. A unit
-        nobody lists stays withheld. This is not
-        `monitoredSystemdUnits`: those are collector regular expressions,
-        while these are literal command authorizations.
+        Redis/Valkey servers scraped through the host's one multi-target
+        redis_exporter, keyed by the contributing module. The module that
+        declares a `services.redis.servers` instance contributes its target
+        here, gated on that server being enabled with a TCP port, so a
+        disabled or socket-only server is never scraped. The monitoring stack
+        renders the `redis` scrape job from these entries and never inspects
+        `services.redis.servers` itself. Two entries may share neither a
+        `url` nor an `instanceLabel`; a shared one fails evaluation, naming
+        every claimant.
       '';
-      example = [ "nixos-upgrade.service" ];
+      example = lib.literalExpression ''
+        {
+          paperless-ngx = {
+            url = "redis://127.0.0.1:6382";
+            instanceLabel = "paperless";
+          };
+        }
+      '';
     };
 
     scrapeJobs = mkOption {
@@ -452,53 +491,6 @@ in
       '';
     };
 
-    redisScrapeTargets = mkOption {
-      type = types.attrsOf (
-        types.submodule {
-          options = {
-            url = mkOption {
-              type = types.strMatching "redis://[^/[:space:]]+:[0-9]+";
-              description = ''
-                The `redis://<host>:<port>` address redis_exporter connects
-                to. It must be a TCP listener the exporter can reach: a
-                unix-socket-only server has no target.
-              '';
-              example = "redis://127.0.0.1:6382";
-            };
-            instanceLabel = mkOption {
-              type = types.nonEmptyStr;
-              description = ''
-                Stable `redis_instance` label for the target, which RedisDown
-                and dashboards name it by. Keep it unchanged for as long as
-                the server exists so its series stay continuous.
-              '';
-              example = "paperless";
-            };
-          };
-        }
-      );
-      default = { };
-      description = ''
-        Redis/Valkey servers scraped through the host's one multi-target
-        redis_exporter, keyed by the contributing module. The module that
-        declares a `services.redis.servers` instance contributes its target
-        here, gated on that server being enabled with a TCP port, so a
-        disabled or socket-only server is never scraped. The monitoring stack
-        renders the `redis` scrape job from these entries and never inspects
-        `services.redis.servers` itself. Two entries may share neither a
-        `url` nor an `instanceLabel`; a shared one fails evaluation, naming
-        every claimant.
-      '';
-      example = lib.literalExpression ''
-        {
-          paperless-ngx = {
-            url = "redis://127.0.0.1:6382";
-            instanceLabel = "paperless";
-          };
-        }
-      '';
-    };
-
     metricRuleGroups = contributions {
       kind = "VictoriaMetrics/vmalert";
       group = { };
@@ -525,6 +517,23 @@ in
 
         ${schema}
       '';
+    };
+
+    sandboxInspectableUnits = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9@:._-]*\\.(service|timer)");
+      default = [ ];
+      description = ''
+        Exact systemd unit names (with their `.service` or `.timer`
+        suffix) whose status and bounded journal a coding sandbox with
+        this host's SSH observation grant may read
+        (modules/system/sandbox-observe.nix, #782). The module that owns a
+        unit contributes it, and doing so is a deliberate decision that the
+        unit's logs are fit for an untrusted sandbox to read. A unit
+        nobody lists stays withheld. This is not
+        `monitoredSystemdUnits`: those are collector regular expressions,
+        while these are literal command authorizations.
+      '';
+      example = [ "nixos-upgrade.service" ];
     };
   };
 }

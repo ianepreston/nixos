@@ -18,6 +18,7 @@
         iot-network
         mariadb
         mosquitto
+        networkmanager
         nfsclient
         nix-maintenance
         nut-client

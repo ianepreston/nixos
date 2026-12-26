@@ -1153,12 +1153,15 @@
             restartUnits = restartAuthentik;
           };
 
-          # See myAppStateAudit in modules/system/app-state.nix.
+          # Authentik's Redis is a cache and Celery broker only; durable
+          # identity, configuration and blueprints live in PostgreSQL and are
+          # re-applied/synced idempotently. See myAppStateAudit in
+          # modules/system/app-state.nix.
           myAppStateAudit.exemptions.authentik-redis = {
             unit = "redis.service";
             directories = [ "/var/lib/redis" ];
-            disposition = "pending";
-            reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+            disposition = "disposable";
+            reason = "Redis is a cache and Celery broker; durable identity, configuration and blueprints live in PostgreSQL and are re-applied/synced idempotently.";
           };
 
           services = {

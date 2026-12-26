@@ -249,17 +249,17 @@
           restartUnits = map (r: "${r.unit}.service") instances;
         };
 
-        # Each runner's StateDirectory. Not preserved; see myAppStateAudit
-        # in modules/system/app-state.nix. `ephemeral` below already wipes
-        # it after every job for isolation (#180), but nobody has
-        # re-declared it `disposable` yet.
+        # Each runner's StateDirectory is disposable: `ephemeral = true`
+        # below wipes it after every job for isolation (#180), so no state
+        # survives between jobs. See myAppStateAudit in
+        # modules/system/app-state.nix.
         myAppStateAudit.exemptions = perInstance (
           r:
           lib.nameValuePair r.auditKey {
             unit = "${r.unit}.service";
             directories = [ r.stateDir ];
-            disposition = "pending";
-            reason = "Runner state is ephemeral for job isolation (#180); the owner has yet to record a `disposable` disposition.";
+            disposition = "disposable";
+            reason = "Runner workspace and registration state are wiped after every job for isolation (#180); no state survives between jobs.";
           }
         );
 

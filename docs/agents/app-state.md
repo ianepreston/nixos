@@ -71,10 +71,12 @@ those still depend on the owner declaring `myAppState`.
 
 Preserve it: declare `myAppState.<app>` in the owning module (with
 `dynamicUser = true` and the private path for a DynamicUser unit). That also
-backs it up unless `backup = false`.
+backs it up unless `backup = false`, which is for state that must survive
+reboots but not host loss, such as queued jobs, journal cursors and DHCP
+leases.
 
-Or, if the owner decides the state may be lost, declare an exemption **beside
-the service**, never in a central list:
+Or, if the owner decides the state may be lost on every reboot, declare an
+exemption **beside the service**, never in a central list:
 
 ```nix
 myAppStateAudit.exemptions.<owner> = {
@@ -85,23 +87,45 @@ myAppStateAudit.exemptions.<owner> = {
 };
 ```
 
-`disposition = "pending"` records a known uncovered directory whose owner has
-not decided yet. It passes eval but prints a warning on every build, so it is
-never silent. Gate an exemption on the evaluated unit, the way the audit
-sees it (`lib.mkIf (config.systemd.services.<unit>.enable or false)`), not on
-the options that usually produce the unit, or turning the unit off another way
-leaves a stale exemption. `checks.x86_64-linux.state-directory-audit-hosts`
-exercises this for the dhcpcd and NetworkManager exemptions on hpp-1. Eval also fails on an exemption with an empty `reason`, on one
-that names a directory that unit no longer leaves uncovered (renamed, removed
-or already preserved), and when two owners claim the same unit and directory,
-so exemptions cannot outlive or duplicate what they excuse.
+`disposition = "pending"` is time-boxed audit debt, not an enduring
+exemption. Use it only while the preserve-or-discard decision for an
+uncovered directory is open. Every pending entry requires:
 
-Current exemptions (`rg -n 'myAppStateAudit.exemptions' modules`) are all
-`pending` from the #1024 audit: the redis instances (`authentik.nix`,
-`paperless-ngx.nix`, `manyfold.nix`), `homepage.nix`, `vector.nix`,
-`llm-metrics.nix`, `github-runner.nix`, NetworkManager in each server host
-file that enables it (`modules/hosts/{amos1,hpp-1,tests-server}.nix`), and
-dhcpcd in `homeassistant.nix`, whose IoT-VLAN lease is what enables it.
+- `issue`: the positive GitHub issue number tracking the decision; eval
+  fails when a pending exemption leaves it null;
+- an accountable owner: the exemption key is declared beside the service in
+  the owning module and carries no personal data; and
+- `reason`: the review deadline and exit condition for the decision.
+
+With a linked issue, a pending entry passes eval and prints a warning on
+every build naming the owner, issue and reason. Find declarations with
+`rg -n 'myAppStateAudit.exemptions' modules`: `disposable` entries record a
+durable owner decision, while `pending` entries are short-lived audit debt
+that must not become an enduring exemption.
+
+Gate an exemption on the evaluated unit, the way the audit sees it
+(`lib.mkIf (config.systemd.services.<unit>.enable or false)`), not on the
+options that usually produce the unit, or turning the unit off another way
+leaves a stale exemption.
+
+Gate a `myAppState` declaration with its `enable` option when its unit can be
+disabled, so it leaves no preservation entry. What it may gate on depends on
+`backup`:
+
+- Backed-up state (the default) must gate on a value that does not read
+  `systemd.services`, for example `enable = config.services.<app>.enable`. The
+  restic module defines its units from the backed-up paths, so a gate that
+  reads any unit fails the whole host's eval with infinite recursion.
+- Only `backup = false` state may gate on the evaluated unit
+  (`enable = config.systemd.services.<unit>.enable or false`).
+
+`checks.x86_64-linux.state-directory-audit-hosts` exercises the evaluated-unit
+gates of the dhcpcd exemption and NetworkManager state on hpp-1. Eval also
+fails on an exemption with an empty `reason`, a pending entry without
+`issue`, one that names a directory that unit no longer leaves uncovered
+(renamed, removed or already preserved), and when two owners claim the same
+unit and directory, so exemptions cannot outlive or duplicate what they
+excuse.
 
 `nix build .#checks.x86_64-linux.state-directory-audit --no-link` runs the
 synthetic compositions and `.#checks.x86_64-linux.state-directory-audit-hosts`

@@ -206,13 +206,14 @@ _: {
         # new value on its own.
         sops.secrets.${credential.key}.sopsFile = credential.sopsFile;
 
-        # The collector's per-model memory (see the header). Not
-        # preserved; see myAppStateAudit in modules/system/app-state.nix.
+        # The collector's per-model memory (see the header) is disposable:
+        # losing it costs one or two extra reads. See myAppStateAudit in
+        # modules/system/app-state.nix.
         myAppStateAudit.exemptions.llama-metrics = {
           unit = "llama-metrics.service";
           directories = [ "/var/lib/llama-metrics" ];
-          disposition = "pending";
-          reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+          disposition = "disposable";
+          reason = "Holds only the collector's per-model backoff and sampling memory; losing it costs one or two extra reads.";
         };
 
         systemd.services.llama-metrics = {

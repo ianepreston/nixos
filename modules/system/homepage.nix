@@ -174,13 +174,15 @@ _: {
       };
 
       config = {
-        # DynamicUser, so its StateDirectory is the private path. Not
-        # preserved; see myAppStateAudit in modules/system/app-state.nix.
+        # DynamicUser: its StateDirectory holds no user-authored state — all
+        # configuration is generated from Nix into /etc/homepage-dashboard
+        # and cache lives elsewhere — so it is disposable. See myAppStateAudit
+        # in modules/system/app-state.nix.
         myAppStateAudit.exemptions.homepage-dashboard = {
           unit = "homepage-dashboard.service";
           directories = [ "/var/lib/private/homepage-dashboard" ];
-          disposition = "pending";
-          reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+          disposition = "disposable";
+          reason = "Configuration is generated from Nix into /etc/homepage-dashboard and cache lives elsewhere; the StateDirectory holds no user-authored state.";
         };
 
         services.homepage-dashboard = {

@@ -66,7 +66,9 @@
       # Undeclared StateDirectory paths are checked separately by myAppStateAudit;
       # neither guard sees undeclared state written elsewhere.
       # State ownership and guard contracts: docs/agents/app-state.md.
-      expectedPreservedDirs = map (a: a.stateDir) (lib.attrValues config.myAppState);
+      expectedPreservedDirs = map (a: a.stateDir) (
+        lib.filter (a: a.enable) (lib.attrValues config.myAppState)
+      );
 
       preservedDirs = map (d: d.directory) (config.preservation.preserveAt."/persist".directories or [ ]);
 
