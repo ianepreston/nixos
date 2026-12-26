@@ -26,25 +26,28 @@
 # binary, so NATIVE_REDIRECT_URI must stay unset here — overriding it only
 # desynchronizes bookorbit's own allowlist from authentik's.
 #
-# ## Requests: pinned LibGen indexer plugin
+# ## Requests: pinned indexer plugins
 #
-# BookOrbit ships no shadow-library indexer source. The community LibGen
-# indexer from orbit-plugins/bookorbit-plugins-extra (MIT) is pinned by commit
-# and content hash, then copied to
-# /var/lib/containers/bookorbit/data/plugins/indexers/libgen/index.mjs before
-# every container start (the container's /data/plugins/indexers/libgen/).
-# Plugins run inside BookOrbit's Node process with its database credentials,
-# encryption keys and library mounts — the loader wrapper is not a sandbox.
-# Keep the UI's signed plugin auto-update off: a UI update survives only until
-# the next restart, when the pre-start copy overwrites it with the pinned file.
-# The copy, not a symlink, is required because the container cannot see
-# /nix/store.
+# BookOrbit ships no shadow-library indexer source. Two community indexers
+# from orbit-plugins/bookorbit-plugins-extra (MIT) — LibGen and Z-Library —
+# are pinned by commit and content hash, then copied to
+# /var/lib/containers/bookorbit/data/plugins/indexers/libgen/index.mjs and
+# /var/lib/containers/bookorbit/data/plugins/indexers/zlibrary/index.mjs
+# before every container start (the container's
+# /data/plugins/indexers/{libgen,zlibrary}/). Nix places no other plugin
+# directory. Plugins run inside BookOrbit's Node process with its database
+# credentials, encryption keys and library mounts — the loader wrapper is not
+# a sandbox. Keep the UI's signed plugin auto-update off: a UI update survives
+# only until the next restart, when the pre-start copy overwrites it with the
+# pinned file. The copy, not a symlink, is required because the container
+# cannot see /nix/store.
 #
-# Renovate tracks orbit-plugins/bookorbit-plugins-extra main and moves the
-# pinned commit; the renovate-hashes workflow regenerates the content hash
-# through the `regen-hash:` marker below. For a manual bump, change the commit
-# and take the new index.mjs SHA-256 from the repository's updates/libgen.json
-# (or run `task hashes`).
+# Renovate tracks orbit-plugins/bookorbit-plugins-extra main through one
+# shared commit pin, so both plugins move to the same commit; the
+# renovate-hashes workflow regenerates both content hashes through the
+# `regen-hash:` markers below. For a manual bump, change the commit and take
+# the new index.mjs SHA-256 values from the repository's
+# updates/{libgen,zlibrary}.json (or run `task hashes`).
 #
 # Requests needs BOOK_REQUEST_ENCRYPTION_KEY
 # (`bookorbit/book_request_encryption_key` in sops) before a source or download
@@ -54,29 +57,45 @@
 #
 # One-time UI setup after first boot, per host (Settings -> Server -> Requests):
 #   - add a LibGen source (default base URL https://libgen.li)
+#   - add a Z-Library source: enter a trusted HTTPS base URL that serves the
+#     Z-Library API directly, and enter either the account e-mail + password
+#     (password in the Session ID field) or the session cookies
+#     `remix_userid:remix_userkey`; resolving a file spends one of the
+#     account's daily downloads
 #   - set the default destination to the ebook library
 #   - leave plugin auto-update off
 let
-  # Also published as a flake package so `task hashes` can reach the content
-  # hash through the `regen-hash:` marker below.
+  # renovate: datasource=git-refs depName=orbit-plugins/bookorbit-plugins-extra
+  rev = "e0ae1050baf723e21c3a4f83e65c31f2d5275e6c";
+
+  # Also published as flake packages so `task hashes` can reach each content
+  # hash through the `regen-hash:` markers below.
   mkLibgenPlugin =
     pkgs:
-    let
-      # renovate: datasource=git-refs depName=orbit-plugins/bookorbit-plugins-extra
-      rev = "e0ae1050baf723e21c3a4f83e65c31f2d5275e6c";
-    in
     pkgs.fetchurl {
       name = "bookorbit-libgen-index.mjs";
       url = "https://raw.githubusercontent.com/orbit-plugins/bookorbit-plugins-extra/${rev}/indexers/libgen/index.mjs";
       # regen-hash: packages.x86_64-linux.bookorbit-libgen-plugin
       hash = "sha256-vDG2TJPp6K+B/SYCA2fr7s9DLgWQ9nD1Pa0cPjYIdCQ=";
     };
+
+  mkZlibraryPlugin =
+    pkgs:
+    pkgs.fetchurl {
+      name = "bookorbit-zlibrary-index.mjs";
+      url = "https://raw.githubusercontent.com/orbit-plugins/bookorbit-plugins-extra/${rev}/indexers/zlibrary/index.mjs";
+      # regen-hash: packages.x86_64-linux.bookorbit-zlibrary-plugin
+      hash = "sha256-6ntpUwiXPNTvAWVSPs5Wsp0kc8V1KrwcRkIqlulTj/E=";
+    };
 in
 {
   perSystem =
     { pkgs, ... }:
     {
-      packages.bookorbit-libgen-plugin = mkLibgenPlugin pkgs;
+      packages = {
+        bookorbit-libgen-plugin = mkLibgenPlugin pkgs;
+        bookorbit-zlibrary-plugin = mkZlibraryPlugin pkgs;
+      };
     };
 
   flake.modules.nixos.bookorbit =
@@ -91,6 +110,7 @@ in
       bookorbitHost = "bookorbit.${hostSpec.serverDomain}";
       pg = config.myPostgresApp.bookorbit;
       libgenPlugin = mkLibgenPlugin pkgs;
+      zlibraryPlugin = mkZlibraryPlugin pkgs;
       # 3000 is grafana's on the server hosts; pick a free port and let
       # the container's PORT match it (publish + caddy + app all agree).
       port = 3017;
@@ -244,12 +264,13 @@ in
         ];
       };
 
-      # Place the pinned plugin in the container's /data tree before every
-      # start, overwriting a UI-updated copy so the hash pin stays
+      # Place the pinned plugins in the container's /data tree before every
+      # start, overwriting UI-updated copies so the hash pins stay
       # authoritative. The image's entrypoint repairs /data ownership before
       # dropping to PUID:PGID.
       systemd.services.podman-bookorbit.preStart = ''
         install -D -m 0644 ${libgenPlugin} /var/lib/containers/bookorbit/data/plugins/indexers/libgen/index.mjs
+        install -D -m 0644 ${zlibraryPlugin} /var/lib/containers/bookorbit/data/plugins/indexers/zlibrary/index.mjs
       '';
 
       myCaddy.apps.bookorbit = {

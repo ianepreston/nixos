@@ -54,6 +54,7 @@ Build-derived markers in use (`rg -n '#\s*regen-hash:' -g '*.nix'` lists them):
 | `modules/apps/_valheim/bepinex-plugins.nix` | BetterNetworking10 and FiresGhettoNetworking sources | `nixosConfigurations.hpp-1.config.myValheim.availablePlugins.<plugin>.src` |
 | `modules/programs/_coding-sandbox/bundles/databricks-cli.nix` | per-platform CLI archives | `legacyPackages.x86_64-linux.coding-sandbox-bundle-sources.databricks-cli.<system>` |
 | `modules/apps/bookorbit.nix` | pinned LibGen indexer plugin file | `packages.x86_64-linux.bookorbit-libgen-plugin` |
+| `modules/apps/bookorbit.nix` | pinned Z-Library indexer plugin file | `packages.x86_64-linux.bookorbit-zlibrary-plugin` |
 | `lib/orjsonMeteorjson.nix` | meteorjson cargo vendor tree | `nixosConfigurations.hpp-1.config.services.home-assistant.package.python3Packages.meteorjson.cargoDeps` |
 
 Coding-sandbox bundles aren't flake attributes, so a bundle returns its pinned
