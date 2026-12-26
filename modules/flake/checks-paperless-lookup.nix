@@ -1,5 +1,6 @@
 # Offline contract tests for the paperless-lookup CLI (#1045): exit codes,
-# bounded excerpts, GET-only and no-redirect, against a stub API on loopback.
+# bounded excerpts, only non-GET is POST to the chat path, and no-redirect,
+# against a stub API on loopback.
 _: {
   perSystem =
     { pkgs, ... }:

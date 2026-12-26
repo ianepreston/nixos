@@ -1,8 +1,10 @@
 # Paperless lookup for agent sessions
 
 `paperless-lookup` is a read-only command that lets agent sessions on terra find
-documents in Paperless-ngx and quote them as evidence (#1045). It is installed by
-the `paperless-lookup` home-manager aspect
+documents in Paperless-ngx and quote them as evidence (#1045). It searches by
+keyword (`search`), pages OCR text (`get`), and asks Paperless's RAG chat
+(`ask`) for an LLM-written answer grounded in retrieved documents. It is
+installed by the `paperless-lookup` home-manager aspect
 ([`modules/programs/paperless-lookup.nix`](../../modules/programs/paperless-lookup.nix)),
 and the script lives in
 [`_paperless-lookup/paperless-lookup.py`](../../modules/programs/_paperless-lookup/paperless-lookup.py).
@@ -18,15 +20,37 @@ account and two test documents for exercising the tool; see
 paperless-lookup search 'water heater warranty' --tag house --limit 3
 paperless-lookup get 42 --max-chars 4000
 paperless-lookup get 42 --start 4000 --max-chars 4000
+paperless-lookup ask 'how long is the inverter covered if it fails?'
+paperless-lookup ask 'what does the warranty exclude?' --doc 34
 ```
 
 Output is one JSON object. Each search result carries `id`, `title`, `url` (the
 web UI page), `original_url`, `created`, `correspondent`, `document_type`,
 `tags`, `page_count` and an `excerpt` built from Paperless's full-text
-highlights. Search defaults to 5 results, with a maximum of 25. `get` returns
-the same metadata plus notes and a slice of the OCR text: 2000 characters by
-default, at most 20000. Use `--start` to page through the text.
+highlights. Search defaults to 5 results, with a maximum of 25. A zero-result
+search includes a `hint` suggesting `ask` for paraphrased questions. `get`
+returns the same metadata plus notes and a slice of the OCR text: 2000
+characters by default, at most 20000. Use `--start` to page through the text.
 `content_chars` and `truncated` say how much text is left.
+
+`ask` sends a one-shot question to Paperless's chat endpoint (`--doc ID`
+restricts the answer to one document) and prints `question`, `document_id`,
+`answer`, `references` and `note`. Each reference carries `id`, `title` and the
+same `url` as `search` and `get`. References are the documents chat retrieved
+as context, not necessarily those cited in the answer. If the response lacks a
+usable metadata trailer, `references` is `[]` and a `warning` field says so.
+An unknown `--doc` ID exits 5; an existing document this token cannot see
+returns 403 and exits 3.
+
+The answer is LLM-written and untrusted. Verify it with `get <id>` and quote the
+OCR text, not the answer. A question with no matching document can still return
+HTTP 200 prose, which passes through unchanged. `ask` needs Paperless's chat
+backend on terra (Basalt); when that backend fails, Paperless's chat endpoint
+usually still answers HTTP 200 with prose ending in
+`Sorry, something went wrong while generating a response.` rather than a 503.
+`ask` recognizes that text and also maps an HTTP 503 to exit 4. Chat waits on
+an LLM completion, so `ask` uses a 180 s timeout while `search` and `get` keep
+30 s.
 
 The exit status separates zero matches from a failed lookup:
 
@@ -34,9 +58,9 @@ The exit status separates zero matches from a failed lookup:
 | ---- | ------- |
 | 0 | success, including zero matches (`"count": 0`) |
 | 2 | usage error |
-| 3 | authentication or permission failure, or a redirect (something other than the API answered) |
-| 4 | unreachable: DNS, connect, TLS, timeout, 5xx |
-| 5 | no such document, or the token can't see it (Paperless answers 404 for both) |
+| 3 | authentication or permission failure, or a redirect (something other than the API answered); `ask --doc` on an existing-but-unshared document gives 403 |
+| 4 | unreachable: DNS, connect, TLS, timeout, 5xx, or a failed chat backend (a chat 503 or its HTTP 200 error prose) |
+| 5 | no such document: `get` gets 404, `ask --doc` gets HTTP 400 `Document not found` |
 | 6 | URL or token file missing |
 
 Failures print `{"error": …, "detail": …}` on stderr. `PAPERLESS_LOOKUP_URL` and
@@ -61,10 +85,12 @@ on its `PATH`. The packaged candidates compared in #1045 fit worse:
   It prints full text with no limit, and it ships upload, edit and delete
   commands.
 
-The script can only send GET requests and never follows a redirect, so it
-cannot send the token anywhere except the API. That keeps it read-only even if
-the token has more permissions than it should. The token's own permissions are
-the second layer of protection.
+The script's only non-GET request is the chat query (`POST
+/api/documents/chat/`), whose path is hard-coded and reachable only from `ask`;
+it reads and never writes. It never follows a redirect, so it cannot send the
+token anywhere except the API. That keeps it read-only even if the token has
+more permissions than it should. The token's own permissions are the second
+layer of protection.
 
 ## The reader account
 

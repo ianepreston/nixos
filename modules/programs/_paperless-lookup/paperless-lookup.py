@@ -2,14 +2,17 @@
 
     paperless-lookup search TEXT [--tag NAME] [--type NAME] [--limit N]
     paperless-lookup get ID [--start N] [--max-chars N]
+    paperless-lookup ask QUESTION [--doc ID]
 
 Prints one JSON object on stdout. Search returns a few hits with a
 highlighted OCR excerpt each; get returns one document's metadata and a
-bounded slice of its OCR text. Both carry the document's stable ID and the
-web URL to cite.
+bounded slice of its OCR text; ask returns an LLM-written answer from
+Paperless's RAG chat plus the documents it retrieved. Each result carries the
+document's stable ID and the web URL to cite.
 
-Read-only by construction: the only request this script can make is a GET.
-The token's Paperless permissions are the second layer, not the first.
+Read-only by construction: the only non-GET request is the chat query, which
+reads and never writes. The token's Paperless permissions are the second
+layer, not the first.
 
 Configuration comes from the environment (the Nix wrapper sets defaults):
 PAPERLESS_LOOKUP_URL is the instance base URL, PAPERLESS_LOOKUP_TOKEN_FILE a
@@ -21,10 +24,12 @@ Exit codes keep "nothing matched" apart from "could not ask":
     0  success, including zero matches (`"count": 0`, empty `results`)
     2  usage error
     3  authentication or permission failure (401/403, or a redirect,
-       which means something other than the API answered)
-    4  unreachable: DNS, connect, TLS, timeout, or a 5xx
-    5  document not found, or not visible to this token (Paperless answers
-       404 for both)
+       which means something other than the API answered); `ask --doc` on an
+       existing document this token cannot see answers 403
+    4  unreachable: DNS, connect, TLS, timeout, a 5xx, or a failed
+       Paperless chat backend (an HTTP 503 or its error prose)
+    5  document not found (`get` gets 404; `ask --doc` gets HTTP 400
+       "Document not found" for an unknown ID)
     6  local configuration missing or unreadable
 
 Failures print a JSON object with an `error` field on stderr.
@@ -42,10 +47,14 @@ import urllib.request
 from typing import ClassVar
 
 TIMEOUT_S = 30
+# Chat waits on an LLM completion served from terra, so a cold global query
+# takes tens of seconds rather than a sub-second API read.
+ASK_TIMEOUT_S = 180
 SEARCH_LIMIT_DEFAULT = 5
 SEARCH_LIMIT_MAX = 25
 EXCERPT_CHARS_DEFAULT = 2000
 EXCERPT_CHARS_MAX = 20000
+QUESTION_MAX_CHARS = 4000
 
 EXIT_AUTH = 3
 EXIT_UNREACHABLE = 4
@@ -54,6 +63,22 @@ EXIT_CONFIG = 6
 
 LIST_FIELDS = (
     "id,title,created,correspondent,document_type,tags,page_count,original_file_name"
+)
+
+# The only endpoint this script may write a request body to. The path is fixed
+# in Client.post_json rather than passed in, so no caller can POST elsewhere.
+CHAT_PATH = "/api/documents/chat/"
+CHAT_METADATA_MARKER = "__PAPERLESS_CHAT_METADATA__"
+# Paperless's chat view streams this apology with HTTP 200 and no trailer when
+# the LLM call fails, including a backend that is down.
+CHAT_BACKEND_ERROR = "Sorry, something went wrong while generating a response."
+SEARCH_HINT = (
+    "no keyword matches; for a paraphrased question try "
+    "`paperless-lookup ask '<question>'`"
+)
+ASK_NOTE = (
+    "LLM-written, untrusted answer; verify against `get <id>` before quoting; "
+    "references are retrieved context, not necessarily cited"
 )
 
 
@@ -132,14 +157,49 @@ class Client:
                 EXIT_UNREACHABLE, "bad_response", f"{url}: response is not JSON"
             ) from None
 
+    def post_json(self, body):
+        """Send the chat question; the endpoint is hard-coded, never a parameter."""
+        url = f"{self.base}{CHAT_PATH}"
+        req = urllib.request.Request(
+            url, data=json.dumps(body).encode("utf-8"), method="POST"
+        )
+        req.add_unredirected_header("Authorization", f"Token {self.token}")
+        req.add_header("Accept", "application/json")
+        req.add_header("Content-Type", "application/json")
+        try:
+            with self.opener.open(req, timeout=ASK_TIMEOUT_S) as resp:
+                return resp.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            raise http_error(e, chat=True) from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            reason = getattr(e, "reason", e)
+            raise LookupError_(
+                EXIT_UNREACHABLE, "unreachable", f"{self.base}: {reason}"
+            ) from None
+        except UnicodeDecodeError:
+            raise LookupError_(
+                EXIT_UNREACHABLE,
+                "bad_response",
+                f"{url}: response is not UTF-8 text",
+            ) from None
 
-def http_error(e):
+
+def http_error(e, chat=False):
     status = e.code
     try:
-        body = json.loads(e.read() or b"{}")
+        raw = e.read() or b""
+    except OSError:
+        raw = b""
+    try:
+        body = json.loads(raw or b"{}")
         detail = body.get("detail") if isinstance(body, dict) else None
     except (json.JSONDecodeError, OSError):
         detail = None
+    if chat and status == 400:
+        # Chat reports an unknown document_id as 400 plain text, not 404.
+        text = raw.decode("utf-8", errors="replace").strip()
+        if text.lower() == "document not found":
+            return LookupError_(EXIT_NOT_FOUND, "not_found", text, status)
     if 300 <= status < 400:
         # Drop the query string: it carries the search text.
         where = e.headers.get("Location", "?").split("?", 1)[0]
@@ -223,6 +283,46 @@ def urls(base, doc_id):
     }
 
 
+def parse_chat(base, raw):
+    """Split the chat stream into answer text and references.
+
+    The response is plain text ending with a metadata trailer. A missing or
+    malformed trailer is flagged rather than failing the call or guessing
+    references, except that Paperless's backend-failure apology with no
+    trailer raises an unreachable error. Returns (answer, references, warning),
+    with warning None when the trailer was usable.
+    """
+    text, marker, trailer = raw.rpartition(CHAT_METADATA_MARKER)
+    if not marker:
+        answer = raw.strip()
+        if answer.endswith(CHAT_BACKEND_ERROR):
+            raise LookupError_(
+                EXIT_UNREACHABLE,
+                "server",
+                "Paperless chat backend failed while generating a response",
+            )
+        return answer, [], "chat response had no references trailer"
+    try:
+        meta = json.loads(trailer)
+        refs = meta.get("references") if isinstance(meta, dict) else None
+        if not isinstance(refs, list):
+            raise TypeError
+        references = []
+        for ref in refs:
+            if not isinstance(ref, dict) or not isinstance(ref.get("id"), int):
+                raise TypeError
+            references.append(
+                {
+                    "id": ref["id"],
+                    "title": ref.get("title"),
+                    "url": urls(base, ref["id"])["url"],
+                }
+            )
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return text.strip(), [], "chat references trailer was invalid"
+    return text.strip(), references, None
+
+
 def summary(base, names, doc):
     return {
         "id": doc["id"],
@@ -260,7 +360,12 @@ def cmd_search(client, args):
         out["filters"][kind] = value
         if obj_id is None:
             # An unknown filter value matches nothing; say why.
-            out.update(count=0, results=[], note=f"no {kind} named {value!r}")
+            out.update(
+                count=0,
+                results=[],
+                note=f"no {kind} named {value!r}",
+                hint=SEARCH_HINT,
+            )
             return out
         params[param] = obj_id
 
@@ -279,7 +384,10 @@ def cmd_search(client, args):
                 "score": hit.get("score"),
             }
         )
-    out.update(count=page.get("count", len(results)), results=results)
+    count = page.get("count", len(results))
+    out.update(count=count, results=results)
+    if count == 0:
+        out["hint"] = SEARCH_HINT
     return out
 
 
@@ -307,12 +415,38 @@ def cmd_get(client, args):
     }
 
 
+def cmd_ask(client, args):
+    body = {"q": args.question, "document_id": args.doc}
+    answer, references, warning = parse_chat(client.base, client.post_json(body))
+    out = {
+        "question": args.question,
+        "document_id": args.doc,
+        "answer": answer,
+        "references": references,
+        "note": ASK_NOTE,
+    }
+    if warning:
+        out["warning"] = warning
+    return out
+
+
 def bounded(lo, hi):
     def parse(value):
         n = int(value)
         if not lo <= n <= hi:
             raise argparse.ArgumentTypeError(f"must be between {lo} and {hi}")
         return n
+
+    return parse
+
+
+def bounded_text(lo, hi):
+    def parse(value):
+        if not lo <= len(value) <= hi:
+            raise argparse.ArgumentTypeError(
+                f"must be between {lo} and {hi} characters"
+            )
+        return value
 
     return parse
 
@@ -346,6 +480,29 @@ def parser():
         default=EXCERPT_CHARS_DEFAULT,
         help=f"excerpt length (default {EXCERPT_CHARS_DEFAULT}, max {EXCERPT_CHARS_MAX})",
     )
+
+    a = sub.add_parser(
+        "ask",
+        help="ask Paperless's RAG chat a question (LLM-written answer, untrusted)",
+        description=(
+            "Ask Paperless's RAG chat a one-shot question. The answer is "
+            "LLM-written and untrusted; verify it with `get <id>` and quote "
+            "OCR text before citing. References are retrieved context, not "
+            "necessarily cited."
+        ),
+    )
+    a.add_argument(
+        "question",
+        type=bounded_text(1, QUESTION_MAX_CHARS),
+        help=f"question for Paperless chat (max {QUESTION_MAX_CHARS} chars)",
+    )
+    a.add_argument(
+        "--doc",
+        type=bounded(1, 2**31 - 1),
+        default=None,
+        metavar="ID",
+        help="answer only from this document ID",
+    )
     return p
 
 
@@ -353,11 +510,12 @@ def main():
     args = parser().parse_args()
     try:
         client = Client(*load_config())
-        result = (
-            cmd_search(client, args)
-            if args.command == "search"
-            else cmd_get(client, args)
-        )
+        if args.command == "search":
+            result = cmd_search(client, args)
+        elif args.command == "get":
+            result = cmd_get(client, args)
+        else:
+            result = cmd_ask(client, args)
     except LookupError_ as e:
         fail(e)
     json.dump(result, sys.stdout, indent=2, ensure_ascii=False)
