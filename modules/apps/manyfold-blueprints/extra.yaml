@@ -9,21 +9,3 @@
   identifiers:
     name: manyfold
   state: absent
-
-# authentik's default email scope mapping returns email_verified: false
-# (goauthentik/authentik#16205). Manyfold's User.from_omniauth refuses to link an OIDC identity to an
-# existing account unless email_verified is true ("Email not verified"),
-# so use a custom email scope that hardcodes true — same pattern komga
-# needs. Safe here because all authentik users are admin-provisioned.
-- model: authentik_providers_oauth2.scopemapping
-  id: scope-manyfold-email
-  identifiers:
-    name: "Manyfold email (verified)"
-  attrs:
-    scope_name: email
-    description: "Email scope returning email_verified: true for Manyfold"
-    expression: |
-      return {
-          "email": request.user.email,
-          "email_verified": True,
-      }

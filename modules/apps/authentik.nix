@@ -240,6 +240,7 @@
           clientType
           publicClient
           grantTypes
+          emailVerified
           authenticationFlow
           authorizationFlow
           invalidationFlow
@@ -716,6 +717,19 @@
                     description = ''
                       Ordered provider `property_mappings`. Set exactly one of
                       `managed` and `keyOf` on each entry.
+                    '';
+                  };
+                  emailVerified = lib.mkOption {
+                    type = lib.types.bool;
+                    default = false;
+                    description = ''
+                      Emit a per-app `scope-<name>-email` scope mapping that
+                      asserts `email_verified: true`, and reference it in place
+                      of the stock email mapping. Use only where the app
+                      rejects or mis-links unverified emails; asserting
+                      verification is safe only because all Authentik users
+                      are admin-provisioned. Requires exactly one
+                      `propertyMappings` entry with `managed = "email"`.
                     '';
                   };
                   authenticationFlow = lib.mkOption {
@@ -1317,7 +1331,12 @@
                   message = "myAuthentik.oidcApps.${appName}.propertyMappings[${toString i}]: set exactly one of `managed` and `keyOf`.";
                 }) app.propertyMappings
               ) oidcApps
-            );
+            )
+            ++ lib.mapAttrsToList (appName: app: {
+              assertion =
+                !app.emailVerified || lib.count (mapping: mapping.managed == "email") app.propertyMappings == 1;
+              message = "myAuthentik.oidcApps.${appName}.emailVerified: requires exactly one propertyMappings entry with `managed = \"email\"`.";
+            }) oidcApps;
 
           # OIDC client_id/_secret per app, plus any extras the app declares.
           sops.secrets =

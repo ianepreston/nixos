@@ -58,9 +58,11 @@ Each registration owns its provider/application/policy fields:
 - `slug` (defaults to the attribute name), `displayName`, `authentikGroup`,
   `clientType` and `publicClient`;
 - `grantTypes`, `propertyMappings` (`managed` stock scopes or `keyOf` ids of
-  custom scopes from `extraEntries`), `redirectUris` (`matchingMode` + `url`),
+  custom scopes from `extraEntries`), `emailVerified` (emit the app's
+  `scope-<name>-email` mapping asserting `email_verified: true`, referenced in
+  place of the managed `email` entry), `redirectUris` (`matchingMode` + `url`),
   the three flow slugs, `signingKey` and validity fields;
-- `extraEntries` — raw YAML entry files for custom scope mappings or
+- `extraEntries` — raw YAML entry files for other custom scope mappings or
   `state: absent` migration records, prepended before the generated entries in
   the same `<name>.yaml` blueprint so `!KeyOf` and delete-before-create order
   work;
@@ -180,11 +182,14 @@ existing blueprint, and deciding whether to set it for Grafana is a separate
 compatibility change. See
 [authentik.md](../agents/authentik.md#authentik-sso) for the full constraints.
 
-Custom scope mappings and delete-before-create migration entries stay as
+Other custom scope mappings and delete-before-create migration entries stay as
 explicit YAML under the app's `*-blueprints/extra.yaml` and are spliced into
 the generated blueprint in order: reference a custom scope's `id` from
-`propertyMappings = [ { keyOf = "scope-example"; } ]`. Global retired-app
-deletions live in `authentik-blueprints/stale-objects.yaml`.
+`propertyMappings = [ { keyOf = "scope-example"; } ]`. Apps that need a
+verified email claim set `emailVerified = true`; this generates the app's
+`scope-<name>-email` mapping and requires exactly one `managed = "email"`
+`propertyMappings` entry. Global retired-app deletions live in
+`authentik-blueprints/stale-objects.yaml`.
 
 Reference:
 [model fields](https://docs.goauthentik.io/customize/blueprints/v1/models),

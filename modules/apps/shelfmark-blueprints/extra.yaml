@@ -10,26 +10,6 @@
     name: shelfmark
   state: absent
 
-# Shelfmark links an OIDC identity to an existing local account only when
-# the IdP asserts email_verified: true, and authentik's stock email scope
-# has returned false since 2025.10 (goauthentik/authentik#16205). We run
-# shelfmark with DISABLE_LOCAL_AUTH so there are no local accounts to link
-# against today, but a false claim also shows up as a "skipping email-based
-# account linking" debug line on every login. Same custom-scope fix komga
-# needs; safe because every authentik user here is admin-provisioned.
-- model: authentik_providers_oauth2.scopemapping
-  id: scope-shelfmark-email
-  identifiers:
-    name: "Shelfmark email (verified)"
-  attrs:
-    scope_name: email
-    description: "Email scope returning email_verified: true for Shelfmark"
-    expression: |
-      return {
-          "email": request.user.email,
-          "email_verified": True,
-      }
-
 # Shelfmark appends its OIDC_GROUP_CLAIM name ("groups") to the requested
 # scope list whenever admin-group authorization is on, so the authorize
 # request asks for a literal `groups` scope on top of openid/email/profile.

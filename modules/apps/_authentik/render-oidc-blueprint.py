@@ -8,6 +8,8 @@ options in modules/apps/authentik.nix. Extra entry files are raw YAML
 sequences (custom scope mappings, `state: absent` migration records) prepended
 before the generated provider/application/policy entries in order, so `!KeyOf`
 references and delete-before-create ordering stay within one blueprint file.
+An app with `emailVerified` gets its generated `scope-<name>-email` mapping
+after the extra entries and immediately before the provider.
 """
 
 from __future__ import annotations
@@ -48,6 +50,24 @@ def render(spec: dict, extras: list[str]) -> str:
         for line in text.splitlines():
             out.append(f"  {line}" if line.strip() else "")
 
+    if spec["emailVerified"]:
+        out.extend(
+            [
+                "  - model: authentik_providers_oauth2.scopemapping",
+                f"    id: scope-{name}-email",
+                "    identifiers:",
+                f"      name: {scalar(spec['displayName'] + ' email (verified)')}",
+                "    attrs:",
+                "      scope_name: email",
+                f"      description: {scalar('Email scope returning email_verified: true for ' + spec['displayName'])}",
+                "      expression: |",
+                "        return {",
+                '            "email": request.user.email,',
+                '            "email_verified": True,',
+                "        }",
+            ]
+        )
+
     out.extend(
         [
             "  - model: authentik_providers_oauth2.oauth2provider",
@@ -71,10 +91,13 @@ def render(spec: dict, extras: list[str]) -> str:
     )
     for mapping in spec["propertyMappings"]:
         if mapping["managed"] is not None:
-            scope = f"goauthentik.io/providers/oauth2/scope-{mapping['managed']}"
-            out.append(
-                f"        - !Find [authentik_providers_oauth2.scopemapping, [managed, {json.dumps(scope)}]]"
-            )
+            if mapping["managed"] == "email" and spec["emailVerified"]:
+                out.append(f"        - !KeyOf scope-{name}-email")
+            else:
+                scope = f"goauthentik.io/providers/oauth2/scope-{mapping['managed']}"
+                out.append(
+                    f"        - !Find [authentik_providers_oauth2.scopemapping, [managed, {json.dumps(scope)}]]"
+                )
         else:
             out.append(f"        - !KeyOf {scalar(mapping['keyOf'])}")
     out.extend(
