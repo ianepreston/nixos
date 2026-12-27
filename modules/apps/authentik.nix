@@ -307,7 +307,9 @@
             default = null;
             description = ''
               Optional homepage widget block. Passed through to the
-              generated tile via `myHomepage.tiles.<name>.widget`. See
+              generated tile via `myHomepage.tiles.<name>.widget`, whose
+              closed key set checks the keys and types: a misspelt,
+              mistyped or unknown key fails evaluation. See
               https://gethomepage.dev/widgets/ for per-type fields.
             '';
           };

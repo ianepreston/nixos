@@ -114,8 +114,12 @@ over the module as well. Checklist:
       `extraEntries` YAML sequences only for custom scope mappings or
       `state: absent` migration records, keeping their custom tags and
       ordering intact. Optional homepage tile via the entry's `homepage`
-      attr, or `myHomepage.tiles` for a direct non-OIDC route. For forward-auth,
-      verified `bypassAuthPaths` and any bearer policy
+      attr, or `myHomepage.tiles` for a direct non-OIDC route; its optional
+      `widget` block is checked against the closed, typed key set of
+      `myHomepage.tiles.<name>.widget` (unknown or mistyped keys fail
+      evaluation), and any API key is a `{{HOMEPAGE_VAR_<NAME>}}` reference
+      backed by a `myRuntimeCredentials.readers.<NAME>` entry, never a literal
+      key. For forward-auth, verified `bypassAuthPaths` and any bearer policy
       ([authentik.md](../../docs/agents/authentik.md))
 - [ ] `myAppState.<app>` (preservation + backup; per-app restic excludes
       through its `backup` policy)

@@ -1322,7 +1322,9 @@ homepage icon slug (resolves against dashboard-icons).
 ### `myAuthentik.forwardAuthApps.<name>.homepage.widget`
 
 Optional homepage widget block. Passed through to the
-generated tile via `myHomepage.tiles.<name>.widget`. See
+generated tile via `myHomepage.tiles.<name>.widget`, whose
+closed key set checks the keys and types: a misspelt,
+mistyped or unknown key fails evaluation. See
 https://gethomepage.dev/widgets/ for per-type fields.
 
 - **Type:** `null or (attribute set of unspecified value)`
@@ -1870,7 +1872,9 @@ homepage icon slug (resolves against dashboard-icons).
 ### `myAuthentik.oidcApps.<name>.homepage.widget`
 
 Optional homepage widget block. Passed through to the
-generated tile via `myHomepage.tiles.<name>.widget`. See
+generated tile via `myHomepage.tiles.<name>.widget`, whose
+closed key set checks the keys and types: a misspelt,
+mistyped or unknown key fails evaluation. See
 https://gethomepage.dev/widgets/ for per-type fields.
 
 - **Type:** `null or (attribute set of unspecified value)`
