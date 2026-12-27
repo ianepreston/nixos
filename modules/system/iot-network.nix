@@ -6,7 +6,7 @@
 # The smart-home devices and 3D printers live on vlan30, jailed off the
 # rest of the network by pfSense. Two things on these servers need to be
 # on that segment at L2: Home Assistant (mDNS/SSDP discovery, and Matter
-# over IPv6 link-local via matter-server) and bambuddy's Virtual Printer
+# over IPv6 link-local via matterjs-server) and bambuddy's Virtual Printer
 # (direct MQTT/FTP/camera to Bambu printers).
 #
 # Topology (only stood up when hostSpec.iotTrunkInterface is non-null):
@@ -15,7 +15,7 @@
 #                                       ├── the host itself, DHCP lease —
 #                                       │   claimed by modules/apps/homeassistant.nix,
 #                                       │   which mkForces useDHCP back on. HA and
-#                                       │   matter-server run natively, in the host
+#                                       │   matterjs-server run natively, in the host
 #                                       │   netns, so this is their only path onto
 #                                       │   vlan30.
 #                                       └── iot-static: podman macvlan for
@@ -83,20 +83,23 @@ _: {
           #
           # Deliberately *not* opened here: mDNS 5353 and SSDP 1900. Inbound
           # multicast is refused host-wide (nixos-fw-log-refuse starts with
-          # `-m pkttype ! --pkt-type unicast -j nixos-fw-refuse`), so
-          # discovery runs on unicast responses matched by conntrack. This
-          # gate costs HA nothing; opening those ports would be new exposure.
+          # `-m pkttype ! --pkt-type unicast -j nixos-fw-refuse`), and
+          # conntrack does not admit discovery replies: a query to ff02::fb is
+          # answered unicast from the device, not from the multicast address
+          # conntrack expects, so the reply is refused too (#223). Discovery
+          # needs an explicit mDNS accept rule; opening those ports is new
+          # exposure.
           firewall.extraCommands = ''
             ip46tables -N nixos-fw-iot 2>/dev/null || ip46tables -F nixos-fw-iot
 
             # Replies to sessions the host started stay allowed — HA and
-            # matter-server reach out to devices and need the answers back.
+            # matterjs-server reach out to devices and need the answers back.
             ip46tables -A nixos-fw-iot -m conntrack --ctstate RELATED,ESTABLISHED -j nixos-fw-accept
           ''
           + lib.optionalString config.networking.enableIPv6 ''
 
             # ICMPv6 is not optional on a link — ND/RA/PMTU all ride it, and
-            # Matter is IPv6-native (matter-server talks to devices over
+            # Matter is IPv6-native (matterjs-server talks to devices over
             # link-local), so refusing it would black-hole Matter. Mirror the
             # global v6 policy rather than inventing one.
             ip6tables -A nixos-fw-iot -p ipv6-icmp -m icmp6 --icmpv6-type 137 -j DROP

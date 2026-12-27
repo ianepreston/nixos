@@ -311,7 +311,7 @@
           # sops-provided `secretsConfigFile` holding the S0/S2 network keys),
           # then add the Z-Wave JS integration in the UI pointing at
           # ws://127.0.0.1:3000. Matter over Wi-Fi is already covered by the
-          # `matter` component + matter-server app; Matter over Thread
+          # `matter` component + matterjs-server app; Matter over Thread
           # would additionally need a Thread border router (`thread`/`otbr`).
           "zwave_js"
 
@@ -321,7 +321,7 @@
 
           # Platform fits
           "prometheus" # export HA metrics to the existing Prometheus/Grafana
-          "matter" # pairs with the matter-server app in this repo
+          "matter" # pairs with the matterjs-server app in this repo
         ];
 
         # Postgres recorder backend needs the psycopg2 driver injected.
@@ -420,11 +420,11 @@
       # host netns, so the host takes a DHCP lease on iot-network.nix's `iot`
       # vlan30 sub-iface (no host IP by default).
       #
-      # The lease is for *outbound* reachability (HA and matter-server
-      # initiating to devices; conntrack lets answers back). The NixOS
-      # allowlist is global, so iot-network.nix gates `iot` at the head of
-      # nixos-fw (#476): a port opened elsewhere is not reachable from a
-      # device.
+      # The lease is for *outbound* reachability (HA and matterjs-server
+      # initiating to devices; conntrack lets replies to those sessions back
+      # but not discovery replies to multicast queries). The NixOS allowlist
+      # is global, so iot-network.nix gates `iot` at the head of nixos-fw
+      # (#476): a port opened elsewhere is not reachable from a device.
       networking.interfaces.iot.useDHCP = lib.mkIf iotEnabled (lib.mkForce true);
 
       # That lease turns on dhcpcd; /var/lib/dhcpcd holds only the lease,
