@@ -163,6 +163,7 @@ _: {
       config,
       hostSpec,
       lib,
+      pkgs,
       ...
     }:
     let
@@ -175,6 +176,15 @@ _: {
 
       unit = "tandoor-recipes.service";
       pg = config.myPostgresApp.tandoor;
+
+      # Upstream creates the default UserSpace for a new social account with
+      # `request.user`, which is still AnonymousUser until allauth logs the
+      # user in, so first SSO sign-in raises ValueError and leaves the account
+      # without the default space/role. Use the user returned by
+      # super().save_user instead. https://github.com/TandoorRecipes/recipes/issues/4902
+      tandoorPackage = pkgs.tandoor-recipes.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./_tandoor/social-default-space.patch ];
+      });
 
       # Every LLM front door this host carries, in both spellings Tandoor
       # might be handed. See the header.
@@ -239,6 +249,7 @@ _: {
       services.tandoor-recipes = {
         enable = true;
         inherit address port;
+        package = tandoorPackage;
 
         extraConfig = {
           GUNICORN_CMD_ARGS = "--bind=${address}:${toString port} --workers 3 --threads 2";
@@ -253,15 +264,15 @@ _: {
           POSTGRES_USER = pg.connection.user;
           POSTGRES_DB = pg.connection.database;
 
-          # OIDC. ENABLE_SIGNUP=0 disables the local signup form;
-          # SOCIALACCOUNT_AUTO_SIGNUP=1 lets allauth provision accounts
-          # on first OIDC login without forcing a signup form. New
-          # users get the `user` role + default space access.
+          # OIDC. ENABLE_SIGNUP=1 lets allauth create accounts on first
+          # OIDC sign-in; Tandoor uses the same flag for local signups,
+          # so the caddy route refuses allauth's local signup endpoints
+          # and accounts come only through Authentik. New users get the
+          # `user` role + default space access.
           SOCIAL_PROVIDERS = "allauth.socialaccount.providers.openid_connect";
-          SOCIALACCOUNT_AUTO_SIGNUP = "1";
           SOCIAL_DEFAULT_GROUP = "user";
           SOCIAL_DEFAULT_ACCESS = "1";
-          ENABLE_SIGNUP = "0";
+          ENABLE_SIGNUP = "1";
 
           # AI provider allowlist; empty disables the feature entirely.
           # Derived rather than written out, and exact-match — see the header.
@@ -281,12 +292,20 @@ _: {
         group = "tandoor_recipes";
       };
 
+      # ENABLE_SIGNUP=1 opens allauth's local signup endpoints alongside
+      # the OIDC flow; refuse them here so local accounts cannot bypass
+      # Authentik. Everything else still proxies to Tandoor.
       myCaddy.apps.tandoor = {
         host = tandoorHost;
-        upstream = {
-          host = address;
-          inherit port;
-        };
+        routeConfig = ''
+          @tandoorLocalSignup path /_allauth/browser/v1/auth/signup /_allauth/app/v1/auth/signup
+          handle @tandoorLocalSignup {
+            respond "Local signup is disabled" 403
+          }
+          handle {
+            reverse_proxy ${address}:${toString port}
+          }
+        '';
       };
     };
 }
