@@ -119,8 +119,13 @@ _: {
             journald = {
               type = "journald";
               # Default reads all units the systemd-journal group can see.
-              # No `current_boot_only` — we want history across reboots
-              # since vector persists the cursor.
+              # Resume from the persisted checkpoint across boot boundaries
+              # (`--boot=all`; Vector accepts current_boot_only = false only
+              # with systemd 258+). With no checkpoint, start at now instead
+              # of replaying the whole journal; entries written while Vector
+              # is down without a checkpoint are skipped.
+              current_boot_only = false;
+              since_now = true;
             };
 
             # pfSense remote syslog. Bound on all interfaces because the

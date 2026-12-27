@@ -4,9 +4,8 @@
 [`nix-community/authentik-nix`](https://github.com/nix-community/authentik-nix)
 flake input — _not_ containers. The module's `services.authentik` runs three
 units (`authentik`, `authentik-worker`, `authentik-migrate`) under
-`DynamicUser=true`, talks to the shared postgres over the unix socket via peer
-auth (so no role password is needed), and uses the unnamed NixOS
-`services.redis.servers.""` instance on `localhost:6379`. Caddy fronts it at
+`DynamicUser=true`, and talks to the shared postgres over the unix socket via
+peer auth (so no role password is needed). Caddy fronts it at
 `authentik.${hostSpec.serverDomain}`.
 
 ## Declarative configuration via blueprints

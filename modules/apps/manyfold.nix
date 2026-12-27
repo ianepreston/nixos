@@ -15,9 +15,8 @@
 #
 # Postgres via myPostgresApp (TCP + sops password — Rails apps read
 # DATABASE_PASSWORD from env, no peer-auth path). Redis is a per-app
-# named NixOS instance on 6380 — authentik already owns the unnamed
-# instance on 6379, and sidekiq is heavy enough on redis that a
-# shared logical DB is worse isolation than just running a second
+# named NixOS instance on 6380 — sidekiq is heavy enough on redis that
+# a shared logical DB is worse isolation than just running a second
 # server. Binds 0.0.0.0 so the container can reach it via
 # `myContainerNetwork.default.hostAlias`; same pattern as
 # mariadb/postgres in this repo. Host firewall blocks 6380 on
@@ -147,8 +146,8 @@ _: {
         backup = false;
       };
 
-      # Own instance rather than a logical DB on authentik's redis; see the
-      # header for why and for the network exposure.
+      # Own instance rather than a shared logical DB; see the header for why
+      # and for the network exposure.
       services.redis.servers.manyfold = {
         enable = true;
         port = redisPort;

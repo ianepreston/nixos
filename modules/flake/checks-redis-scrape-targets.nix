@@ -1,10 +1,10 @@
 # The VictoriaMetrics `redis` job renders exactly the contributed
 # `myObservability.redisScrapeTargets` (modules/system/observability-options.nix).
 #
-# Each case extends tests-server, which carries every Redis-owning app, and
+# Each case extends tests-server, which carries both Redis-owning apps, and
 # compares the complete rendered job and every redisScrapeTargets assertion
 # message with the expected ones:
-#   - enabled: the three app servers render with their stable labels and the
+#   - enabled: the two app servers render with their stable labels and the
 #     exporter relabeling;
 #   - disabled / socket-only: a server that is off or has no TCP port
 #     contributes no target;
@@ -42,7 +42,6 @@
         targets = [ "redis://127.0.0.1:${toString port}" ];
         labels.redis_instance = label;
       };
-      authentik = target 6379 "default";
       manyfold = target 6380 "manyfold";
       paperless = target 6382 "paperless";
       job = static_configs: {
@@ -70,7 +69,6 @@
         enabled = {
           module = { };
           job = job [
-            authentik
             manyfold
             paperless
           ];
@@ -79,7 +77,6 @@
         disabled = {
           module.services.redis.servers.manyfold.enable = lib.mkForce false;
           job = job [
-            authentik
             paperless
           ];
         };
@@ -87,7 +84,6 @@
         socket-only = {
           module.services.redis.servers.paperless.port = lib.mkForce 0;
           job = job [
-            authentik
             manyfold
           ];
         };
@@ -104,7 +100,6 @@
             };
           };
           job = job [
-            authentik
             (target 6399 "manyfold")
             (target 6382 "fixture")
             manyfold
