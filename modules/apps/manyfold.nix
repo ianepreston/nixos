@@ -75,14 +75,12 @@ _: {
       # oidcApps-generated env file.
       myAuthentik.oidcApps.manyfold = {
         extraEntries = [ ./manyfold-blueprints/extra.yaml ];
+        # Manyfold refuses to link an OIDC identity to an existing account
+        # unless email_verified is true.
+        emailVerified = true;
         grantTypes = [
           "authorization_code"
           "refresh_token"
-        ];
-        propertyMappings = [
-          { managed = "openid"; }
-          { keyOf = "scope-manyfold-email"; }
-          { managed = "profile"; }
         ];
         redirectUris = [
           {

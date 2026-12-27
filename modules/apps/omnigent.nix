@@ -15,11 +15,11 @@
 # so there is no db_password to manage. Restic snapshots /var/backup/postgresql.
 #
 # Auth: native OIDC against authentik (`auth.provider = "oidc"`), registered
-# through `myAuthentik.oidcApps.omnigent` (extra entries in
-# ./omnigent-blueprints/extra.yaml). Not `myAuthentik.forwardAuthApps`: the CLI, the
-# omnigent-host/runner WebSocket tunnels under /v1/* and the desktop's native
-# login under /auth/* are non-browser clients that cannot follow an authentik
-# redirect, so Caddy is a plain reverse proxy and Omnigent does the login.
+# through `myAuthentik.oidcApps.omnigent`. Not `myAuthentik.forwardAuthApps`:
+# the CLI, the omnigent-host/runner WebSocket tunnels under /v1/* and the
+# desktop's native login under /auth/* are non-browser clients that cannot
+# follow an authentik redirect, so Caddy is a plain reverse proxy and Omnigent
+# does the login.
 #
 # Who gets in: the authentik application is bound to the Infrastructure group
 # (admin tools), and Omnigent auto-provisions every user the IdP lets through,
@@ -114,16 +114,13 @@
 
         myAuthentik.oidcApps.omnigent = {
           metaIcon = null;
-          extraEntries = [ ./omnigent-blueprints/extra.yaml ];
+          # Omnigent identifies OIDC users by a verified email claim and
+          # refuses the login otherwise.
+          emailVerified = true;
           authentikGroup = "Infrastructure";
           grantTypes = [
             "authorization_code"
             "refresh_token"
-          ];
-          propertyMappings = [
-            { managed = "openid"; }
-            { keyOf = "scope-omnigent-email"; }
-            { managed = "profile"; }
           ];
           redirectUris = [
             {

@@ -37,15 +37,12 @@ _: {
       };
 
       myAuthentik.oidcApps.komga = {
-        extraEntries = [ ./komga-blueprints/extra.yaml ];
+        # Komga rejects OIDC logins whose email_verified claim isn't true
+        # (gotson/komga#1054).
+        emailVerified = true;
         grantTypes = [
           "authorization_code"
           "refresh_token"
-        ];
-        propertyMappings = [
-          { managed = "openid"; }
-          { keyOf = "scope-komga-email"; }
-          { managed = "profile"; }
         ];
         redirectUris = [
           {

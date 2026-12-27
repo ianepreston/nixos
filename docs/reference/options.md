@@ -1772,6 +1772,20 @@ label). Defaults to the attribute name.
 - **Default:** `"‹name›"`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
+### `myAuthentik.oidcApps.<name>.emailVerified`
+
+Emit a per-app `scope-<name>-email` scope mapping that
+asserts `email_verified: true`, and reference it in place
+of the stock email mapping. Use only where the app
+rejects or mis-links unverified emails; asserting
+verification is safe only because all Authentik users
+are admin-provisioned. Requires exactly one
+`propertyMappings` entry with `managed = "email"`.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
+
 ### `myAuthentik.oidcApps.<name>.envFileName`
 
 Name of the sops template the per-app env file is

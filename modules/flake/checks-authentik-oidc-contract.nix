@@ -13,7 +13,12 @@
 #   - malformed slug, clientType, grantType, matchingMode or redirect URL
 #     values fail option evaluation;
 #   - propertyMappings entries with neither or both of managed/keyOf report
-#     the focused assertion message.
+#     the focused assertion message;
+#   - emailVerified without exactly one managed = "email" entry reports the
+#     focused assertion message;
+#   - rendered verifies-email blueprints place the mapping after extras and
+#     before the provider and reference it by !KeyOf, while default apps keep
+#     the stock email mapping.
 { inputs, hostSpecs, ... }:
 {
   perSystem =
@@ -31,6 +36,11 @@
       domain = hostSpecs.tests-server.serverDomain;
       apps = base.config.myAuthentik.oidcApps;
       prefix = "myAuthentik.oidcApps.";
+      renderedBlueprint =
+        appName:
+        lib.findFirst (d: lib.hasSuffix "-${appName}-blueprints-rendered" (toString d))
+          (throw "checks-authentik-oidc-contract: no rendered blueprint for ${appName}")
+          base.config.myAuthentik.extraBlueprints;
 
       expectedEndpoints =
         slug:
@@ -121,9 +131,28 @@
         "myAuthentik.oidcApps.miniflux.propertyMappings[0]: set exactly one of `managed` and `keyOf`."
         "myAuthentik.oidcApps.miniflux.propertyMappings[1]: set exactly one of `managed` and `keyOf`."
       ];
+      emailVerifiedWithoutMapping = extend {
+        myAuthentik.oidcApps.miniflux.emailVerified = true;
+        myAuthentik.oidcApps.miniflux.propertyMappings = [
+          { managed = "openid"; }
+          { managed = "profile"; }
+        ];
+      };
+      duplicateEmailMapping = extend {
+        myAuthentik.oidcApps.miniflux.emailVerified = true;
+        myAuthentik.oidcApps.miniflux.propertyMappings = [
+          { managed = "email"; }
+          { managed = "email"; }
+        ];
+      };
+      expectedEmailVerifiedFailures = [
+        "myAuthentik.oidcApps.miniflux.emailVerified: requires exactly one propertyMappings entry with `managed = \"email\"`."
+      ];
 
       baselineFailures = failures base.config;
       gotMappingFailures = failures badMappings;
+      gotEmailVerifiedFailures = failures emailVerifiedWithoutMapping;
+      gotDuplicateEmailFailures = failures duplicateEmailMapping;
       problems =
         lib.optional (endpointFailures != [ ]) "endpoint contract: ${builtins.toJSON endpointFailures}"
         ++ lib.optional (
@@ -173,7 +202,13 @@
         ) "baseline produced oidcApps assertions: ${builtins.toJSON baselineFailures}"
         ++
           lib.optional (gotMappingFailures != expectedMappingFailures)
-            "propertyMappings assertion messages: ${builtins.toJSON gotMappingFailures} != ${builtins.toJSON expectedMappingFailures}";
+            "propertyMappings assertion messages: ${builtins.toJSON gotMappingFailures} != ${builtins.toJSON expectedMappingFailures}"
+        ++
+          lib.optional (gotEmailVerifiedFailures != expectedEmailVerifiedFailures)
+            "emailVerified assertion messages: ${builtins.toJSON gotEmailVerifiedFailures} != ${builtins.toJSON expectedEmailVerifiedFailures}"
+        ++
+          lib.optional (gotDuplicateEmailFailures != expectedEmailVerifiedFailures)
+            "duplicate email mapping assertion messages: ${builtins.toJSON gotDuplicateEmailFailures} != ${builtins.toJSON expectedEmailVerifiedFailures}";
       report = lib.concatStringsSep "\n" problems;
     in
     {
@@ -183,9 +218,21 @@
             {
               passAsFile = [ "report" ];
               inherit report;
+              nativeBuildInputs = [
+                (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+              ];
             }
             ''
-              ${if report == "" then ''echo "authentik-oidc-contract passed"'' else ''cat "$reportPath"; exit 1''}
+              if [ -s "$reportPath" ]; then
+                cat "$reportPath"
+                exit 1
+              fi
+              python3 ${../apps/_authentik/oidc-email-verified-test.py} \
+                ${renderedBlueprint "komga"}/komga.yaml \
+                ${renderedBlueprint "manyfold"}/manyfold.yaml \
+                ${renderedBlueprint "shelfmark"}/shelfmark.yaml \
+                ${renderedBlueprint "miniflux"}/miniflux.yaml
+              echo "authentik-oidc-contract passed"
               touch "$out"
             '';
       };
