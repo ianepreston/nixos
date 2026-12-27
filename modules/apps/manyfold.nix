@@ -135,14 +135,16 @@ _: {
         };
       };
 
-      # Not preserved; see myAppStateAudit in modules/system/app-state.nix.
-      # profiles/server.nix calls the sidekiq queue ephemeral, but nobody
-      # has decided that losing queued jobs on reboot is fine.
-      myAppStateAudit.exemptions.manyfold-redis = {
-        unit = "redis-manyfold.service";
-        directories = [ "/var/lib/redis-manyfold" ];
-        disposition = "pending";
-        reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+      # Redis holds pending Sidekiq jobs for manyfold, so preserve it across
+      # reboots but keep it out of restic: queued jobs must not be restored
+      # from an old snapshot. The Redis unit owns the directory as the
+      # redis-manyfold user/group at mode 0700.
+      myAppState.manyfold-redis = {
+        stateDir = "/var/lib/redis-manyfold";
+        user = "redis-manyfold";
+        group = "redis-manyfold";
+        mode = "0700";
+        backup = false;
       };
 
       # Own instance rather than a logical DB on authentik's redis; see the

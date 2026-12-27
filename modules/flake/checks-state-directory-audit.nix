@@ -59,9 +59,18 @@
           ;
       };
 
+      pendingExemption =
+        unit: directories:
+        (exemption unit directories "pending")
+        // {
+          issue = 1284;
+        };
+
       pendingWarning =
-        unit: dir: owner:
-        "myAppStateAudit: ${unit} state ${dir} is not preserved and awaits an owner decision (exemptions.${owner}): ${reason}";
+        unit: dir: owner: issue:
+        "myAppStateAudit: ${unit} state ${dir} is not preserved and awaits an owner decision (exemptions.${owner}, ${
+          if issue == null then "no linked issue" else "issue #${toString issue}"
+        }): ${reason}";
 
       # `fail`: the complete set of failure lines (without the two-space
       # indent) across every audit assertion. `warn`: the complete set of
@@ -314,9 +323,24 @@
               DynamicUser = true;
               StateDirectory = "queue";
             };
-            myAppStateAudit.exemptions.queue = exemption "queue.service" [ "/var/lib/private/queue" ] "pending";
+            myAppStateAudit.exemptions.queue = pendingExemption "queue.service" [
+              "/var/lib/private/queue"
+            ];
           };
-          warn = [ (pendingWarning "queue.service" "/var/lib/private/queue" "queue") ];
+          warn = [
+            (pendingWarning "queue.service" "/var/lib/private/queue" "queue" 1284)
+          ];
+        };
+
+        pending-without-issue-fails = {
+          module = {
+            systemd.services.queue = svc { StateDirectory = "queue"; };
+            myAppStateAudit.exemptions.queue = exemption "queue.service" [
+              "/var/lib/queue"
+            ] "pending";
+          };
+          fail = [ "exemptions.queue: pending requires `issue`" ];
+          warn = [ (pendingWarning "queue.service" "/var/lib/queue" "queue" null) ];
         };
 
         conflicting-exemptions-fail = {
@@ -324,11 +348,11 @@
             systemd.services.dup = svc { StateDirectory = "dup"; };
             myAppStateAudit.exemptions = {
               dup-a = exemption "dup.service" [ "/var/lib/dup" ] "disposable";
-              dup-b = exemption "dup.service" [ "/var/lib/dup" ] "pending";
+              dup-b = pendingExemption "dup.service" [ "/var/lib/dup" ];
             };
           };
           fail = [ "dup.service: /var/lib/dup (exemptions.dup-a, exemptions.dup-b)" ];
-          warn = [ (pendingWarning "dup.service" "/var/lib/dup" "dup-b") ];
+          warn = [ (pendingWarning "dup.service" "/var/lib/dup" "dup-b" 1284) ];
         };
 
         stale-exemption-fails = {
@@ -401,9 +425,10 @@
 
       problems = lib.concatLists (lib.mapAttrsToList check cases);
 
-      # Owner gates on real hosts: an exemption is gated on the evaluated
-      # unit, so turning that unit off by any route leaves eval clean
-      # (no stale exemption) and drops exactly that unit's warning.
+      # Owner gates on real hosts: each state declaration or exemption is
+      # gated on the evaluated unit, so turning that unit off by any route
+      # removes it — leaving no stale exemption or preservation edge — and
+      # eval stays clean with no audit warnings.
       auditOf = cfg: {
         lines = lib.sort lib.lessThan (
           lib.concatMap (a: lib.filter (lib.hasPrefix "  ") (lib.splitString "\n" a.message)) (
@@ -411,22 +436,33 @@
           )
         );
         warnings = lib.sort lib.lessThan (lib.filter (lib.hasPrefix "myAppStateAudit") cfg.warnings);
+        inherit (cfg.myAppStateAudit) exemptions;
+        inherit (cfg) myAppState;
+        preserved = map (d: d.directory) (cfg.preservation.preserveAt."/persist".directories or [ ]);
       };
+      hasNetworkManagerState =
+        a: a.myAppState.networkmanager.enable && lib.elem "/var/lib/NetworkManager" a.preserved;
       hostCases = {
         hpp-1-iot-lease-off = {
           host = "hpp-1";
           module.networking.interfaces.iot.useDHCP = lib.mkOverride 10 false;
-          drops = "dhcpcd.service";
+          gate = "dhcpcd exemption";
+          present = a: a.exemptions ? homeassistant-dhcpcd;
+          absent = a: !(a.exemptions ? homeassistant-dhcpcd);
         };
         hpp-1-dhcpcd-unit-off = {
           host = "hpp-1";
           module.systemd.services.dhcpcd.enable = lib.mkForce false;
-          drops = "dhcpcd.service";
+          gate = "dhcpcd exemption";
+          present = a: a.exemptions ? homeassistant-dhcpcd;
+          absent = a: !(a.exemptions ? homeassistant-dhcpcd);
         };
         hpp-1-networkmanager-unit-off = {
           host = "hpp-1";
           module.systemd.services.NetworkManager.enable = lib.mkForce false;
-          drops = "NetworkManager.service";
+          gate = "NetworkManager state declaration";
+          present = hasNetworkManagerState;
+          absent = a: !(hasNetworkManagerState a);
         };
       };
       hostProblems = lib.concatLists (
@@ -436,20 +472,17 @@
             base = inputs.self.nixosConfigurations.${c.host};
             before = auditOf base.config;
             after = auditOf (base.extendModules { modules = [ c.module ]; }).config;
-            wantWarn = lib.filter (w: !lib.hasPrefix "myAppStateAudit: ${c.drops} " w) before.warnings;
+            show = ls: lib.concatMapStrings (l: "\n  ${l}") ls;
           in
-          lib.optional (after.lines != [ ])
-            "${name}: unexpected audit failures:${lib.concatMapStrings (l: "\n  ${l}") after.lines}"
+          lib.optional (before.lines != [ ]) "${name}: base host has audit failures:${show before.lines}"
           ++ lib.optional (
-            lib.length wantWarn != lib.length before.warnings - 1
-          ) "${name}: base host has no single ${c.drops} warning to drop"
-          ++
-            lib.optional (after.warnings != wantWarn)
-              "${name}: warnings differ:${
-                lib.concatMapStrings (l: "\n  ${l}") (
-                  lib.subtractLists wantWarn after.warnings ++ lib.subtractLists after.warnings wantWarn
-                )
-              }"
+            before.warnings != [ ]
+          ) "${name}: base host has audit warnings:${show before.warnings}"
+          ++ lib.optional (!(c.present before)) "${name}: base host lacks the ${c.gate} to gate off"
+          ++ lib.optional (c.absent before) "${name}: base host already lacks the ${c.gate}"
+          ++ lib.optional (after.lines != [ ]) "${name}: unexpected audit failures:${show after.lines}"
+          ++ lib.optional (after.warnings != [ ]) "${name}: unexpected audit warnings:${show after.warnings}"
+          ++ lib.optional (!(c.absent after)) "${name}: ${c.gate} is still present after disabling its unit"
         ) hostCases
       );
 

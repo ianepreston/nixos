@@ -408,6 +408,25 @@ changes it, or the two fight over the mode instead.
 - **Default:** `false`
 - **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
 
+### `myAppState.<name>.enable`
+
+Whether this state declaration is active on this host.
+Set false from the owning module when the module can
+remain imported while its unit is disabled, so the
+preservation entry and restic path drop with the unit.
+
+Backed-up state (the default) must gate on a value that
+does not read `systemd.services`, for example
+`config.services.<app>.enable`: the restic units are
+defined from this option, so reading any unit here is
+infinite recursion. Only state with `backup = false` may
+gate on the evaluated unit,
+`config.systemd.services.<unit>.enable or false`.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
+
 ### `myAppState.<name>.group`
 
 Group of the preserved directory. Defaults to the
@@ -458,7 +477,10 @@ Owner-local exemptions from the `StateDirectory=` coverage audit,
 keyed by owner name and declared beside the service they cover.
 The audit runs on every host with preservation enabled; a unit's
 state directory that no preserved directory covers fails eval
-unless an entry here names that unit and directory.
+unless an entry here names that unit and directory. A `pending`
+entry is time-boxed audit debt: its owner key names the accountable
+module beside the service (no personal data), `issue` links the
+decision, and `reason` states the review deadline or exit condition.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
@@ -484,17 +506,33 @@ audit names them: /var/lib/&lt;dir&gt;, or
 ### `myAppStateAudit.exemptions.<name>.disposition`
 
 `disposable`: the owner decided the state may be lost on
-every reboot. `pending`: a known uncovered directory
-still awaiting the owner's preserve-or-discard decision;
-it passes eval but emits a warning on every build.
+every reboot; `reason` says why. `pending`: time-boxed audit
+debt for a known uncovered directory whose preserve-or-discard
+decision is open. It requires a linked `issue`, passes eval
+only with one, and emits a warning on every build naming the
+issue and reason. Never use `pending` as an enduring
+exemption.
 
 - **Type:** `one of "disposable", "pending"`
 - **Default:** none (required)
 - **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
 
+### `myAppStateAudit.exemptions.<name>.issue`
+
+GitHub issue number tracking a `pending` exemption's
+preserve-or-discard decision. Required when
+`disposition = "pending"`; optional for `disposable`, whose
+`reason` is the durable decision.
+
+- **Type:** `null or (positive integer, meaning >0)`
+- **Default:** `null`
+- **Declared in:** [`modules/system/app-state.nix`](../../modules/system/app-state.nix)
+
 ### `myAppStateAudit.exemptions.<name>.reason`
 
-Why the state may be lost, or what decision is pending. Must not be empty.
+Why the state may be lost (`disposable`), or the review
+deadline and exit condition for the pending decision. Must
+not be empty.
 
 - **Type:** `string`
 - **Default:** none (required)

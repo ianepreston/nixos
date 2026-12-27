@@ -373,13 +373,16 @@
         };
       };
 
-      # Not preserved; see myAppStateAudit in modules/system/app-state.nix.
-      # Whether losing queued celery tasks on reboot is fine is undecided.
-      myAppStateAudit.exemptions.paperless-redis = {
-        unit = "redis-paperless.service";
-        directories = [ "/var/lib/redis-paperless" ];
-        disposition = "pending";
-        reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+      # Redis holds queued celery/OCR work for paperless, so preserve it
+      # across reboots but keep it out of restic: restoring a stale queue
+      # must never resurrect old tasks. State lives in the Redis unit's own
+      # directory, owned by the redis-paperless user/group at mode 0700.
+      myAppState.paperless-redis = {
+        stateDir = "/var/lib/redis-paperless";
+        user = "redis-paperless";
+        group = "redis-paperless";
+        mode = "0700";
+        backup = false;
       };
 
       services = {

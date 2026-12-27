@@ -57,9 +57,9 @@
 # the `systemd-journal` supplementary group) — no static user/group to
 # manage; the nixpkgs module already grants
 # `AmbientCapabilities=CAP_NET_BIND_SERVICE`, which is what lets a
-# DynamicUser bind the privileged 514. Cursor state lives at
-# /var/lib/vector/ via StateDirectory, so reboots resume where the last
-# poll left off.
+# DynamicUser bind the privileged 514. Cursor state lives in its
+# StateDirectory, preserved across reboots by `myAppState` so restarts
+# resume where the last poll left off.
 _: {
   flake.modules.nixos.vector =
     {
@@ -100,14 +100,14 @@ _: {
       ];
     in
     {
-      # DynamicUser, so its StateDirectory (which holds the journald
-      # cursor the comment below relies on) is the private path. Not
-      # preserved; see myAppStateAudit in modules/system/app-state.nix.
-      myAppStateAudit.exemptions.vector = {
-        unit = "vector.service";
-        directories = [ "/var/lib/private/vector" ];
-        disposition = "pending";
-        reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+      # DynamicUser: the journald cursor lives in its private StateDirectory,
+      # preserved across reboots but never backed up. It keeps the cursor
+      # between reboots and is reconstructible on host loss, so preservation
+      # without restic is the right policy.
+      myAppState.vector = {
+        stateDir = "/var/lib/private/vector";
+        dynamicUser = true;
+        backup = false;
       };
 
       services.vector = {

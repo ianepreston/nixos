@@ -54,27 +54,6 @@
         # "Metrics polling").
         myLlmGateway.backends = [ "terra" ];
 
-        # NetworkManager keeps its DHCP leases and the secret_key behind
-        # stable-privacy IPv6 addresses in /var/lib/NetworkManager, which is
-        # not preserved; see myAppStateAudit in modules/system/app-state.nix.
-        # Gated on the evaluated unit, as the audit sees it, so turning
-        # NetworkManager.service off does not leave a stale exemption.
-        imports = [
-          (
-            { config, lib, ... }:
-            {
-              myAppStateAudit.exemptions.networkmanager =
-                lib.mkIf (config.systemd.services.NetworkManager.enable or false)
-                  {
-                    unit = "NetworkManager.service";
-                    directories = [ "/var/lib/NetworkManager" ];
-                    disposition = "pending";
-                    reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
-                  };
-            }
-          )
-        ];
-
         # Keep a distinct game port from amos1 under the shared public IP,
         # even with crossplay off; see Endpoint exclusivity in ../apps/valheim.nix.
         # Join codes use this host's valheim/discord_webhook secret.

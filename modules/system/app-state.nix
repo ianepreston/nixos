@@ -25,6 +25,12 @@ _: {
     { config, lib, ... }:
     let
       apps = lib.attrValues config.myAppState;
+      # Test `backup.enable` first: the restic module reads these paths to
+      # define systemd.services, so forcing an `enable` gate that itself
+      # reads systemd.services recurses. The short-circuit is what lets
+      # `backup = false` entries use such a gate.
+      enabledApps = lib.filter (a: a.enable) apps;
+      backupApps = lib.filter (a: a.backup.enable && a.enable) apps;
 
       resticPaths = import ./_app-state/restic-paths.nix { inherit lib; };
       overlaps = a: b: resticPaths.within a b || resticPaths.within b a;
@@ -136,7 +142,13 @@ _: {
       blankReasons = lib.attrNames (
         lib.filterAttrs (_: e: lib.trim e.reason == "") config.myAppStateAudit.exemptions
       );
+      pendingWithoutIssue = lib.attrNames (
+        lib.filterAttrs (
+          _: e: e.disposition == "pending" && e.issue == null
+        ) config.myAppStateAudit.exemptions
+      );
       owned = owners: lib.concatMapStringsSep ", " (o: "exemptions.${o}") owners;
+      issueRef = e: if e.issue == null then "no linked issue" else "issue #${toString e.issue}";
     in
     {
       options.myAppState = lib.mkOption {
@@ -152,6 +164,24 @@ _: {
             { config, name, ... }:
             {
               options = {
+                enable = lib.mkOption {
+                  type = lib.types.bool;
+                  default = true;
+                  description = ''
+                    Whether this state declaration is active on this host.
+                    Set false from the owning module when the module can
+                    remain imported while its unit is disabled, so the
+                    preservation entry and restic path drop with the unit.
+
+                    Backed-up state (the default) must gate on a value that
+                    does not read `systemd.services`, for example
+                    `config.services.<app>.enable`: the restic units are
+                    defined from this option, so reading any unit here is
+                    infinite recursion. Only state with `backup = false` may
+                    gate on the evaluated unit,
+                    `config.systemd.services.<unit>.enable or false`.
+                  '';
+                };
                 dynamicUser = lib.mkOption {
                   type = lib.types.bool;
                   default = false;
@@ -252,7 +282,10 @@ _: {
           keyed by owner name and declared beside the service they cover.
           The audit runs on every host with preservation enabled; a unit's
           state directory that no preserved directory covers fails eval
-          unless an entry here names that unit and directory.
+          unless an entry here names that unit and directory. A `pending`
+          entry is time-boxed audit debt: its owner key names the accountable
+          module beside the service (no personal data), `issue` links the
+          decision, and `reason` states the review deadline or exit condition.
         '';
         type = lib.types.attrsOf (
           lib.types.submodule {
@@ -278,14 +311,31 @@ _: {
                 ];
                 description = ''
                   `disposable`: the owner decided the state may be lost on
-                  every reboot. `pending`: a known uncovered directory
-                  still awaiting the owner's preserve-or-discard decision;
-                  it passes eval but emits a warning on every build.
+                  every reboot; `reason` says why. `pending`: time-boxed audit
+                  debt for a known uncovered directory whose preserve-or-discard
+                  decision is open. It requires a linked `issue`, passes eval
+                  only with one, and emits a warning on every build naming the
+                  issue and reason. Never use `pending` as an enduring
+                  exemption.
+                '';
+              };
+              issue = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.positive;
+                default = null;
+                description = ''
+                  GitHub issue number tracking a `pending` exemption's
+                  preserve-or-discard decision. Required when
+                  `disposition = "pending"`; optional for `disposable`, whose
+                  `reason` is the durable decision.
                 '';
               };
               reason = lib.mkOption {
                 type = lib.types.str;
-                description = "Why the state may be lost, or what decision is pending. Must not be empty.";
+                description = ''
+                  Why the state may be lost (`disposable`), or the review
+                  deadline and exit condition for the pending decision. Must
+                  not be empty.
+                '';
               };
             };
           }
@@ -345,19 +395,17 @@ _: {
             }
             // lib.optionalAttrs (a.user != null) { inherit (a) user; }
             // lib.optionalAttrs (a.group != null) { inherit (a) group; }
-          ) apps;
+          ) enabledApps;
 
           # Backup and preservation share the same state directory;
           # preserve-only entries stay out of restic.
           services.restic.backups.server = {
-            paths = map (a: a.stateDir) (lib.filter (a: a.backup.enable) apps);
+            paths = map (a: a.stateDir) backupApps;
             # After the default-priority definitions so server-backups.nix's
             # cross-app container globs keep their place at the head of the
             # rendered exclude file.
             exclude = lib.mkAfter (
-              lib.concatMap (a: map (e: "${a.stateDir}/${e}") a.backup.exclude) (
-                lib.filter (a: a.backup.enable) apps
-              )
+              lib.concatMap (a: map (e: "${a.stateDir}/${e}") a.backup.exclude) backupApps
             );
           };
         }
@@ -377,7 +425,8 @@ _: {
 
                 Declare `myAppState.<app>` in the owning module to preserve
                 (and by default back up) the state, or, beside the service,
-                a `myAppStateAudit.exemptions.<owner>` entry with a reason.
+                a `myAppStateAudit.exemptions.<owner>` entry with a reason
+                (and a linked `issue` when `disposition = "pending"`).
                 See docs/agents/app-state.md.
               '';
             }
@@ -415,9 +464,20 @@ _: {
               assertion = blankReasons == [ ];
               message = ''
                 myAppStateAudit: these exemptions have an empty `reason`;
-                say why the state may be lost or what decision is pending:
+                say why the state may be lost, or for pending the review
+                deadline and exit condition:
 
                 ${lines (o: owned [ o ]) blankReasons}
+              '';
+            }
+            {
+              assertion = pendingWithoutIssue == [ ];
+              message = ''
+                myAppStateAudit: these `pending` exemptions have no linked
+                `issue`; pending is time-boxed audit debt and needs the
+                GitHub issue number tracking its preserve-or-discard decision:
+
+                ${lines (o: "${owned [ o ]}: pending requires `issue`") pendingWithoutIssue}
               '';
             }
           ];
@@ -425,7 +485,7 @@ _: {
           warnings = lib.optionals config.preservation.enable (
             map (
               d:
-              "myAppStateAudit: ${d.unit} state ${d.directory} is not preserved and awaits an owner decision (${owned [ d.owner ]}): ${d.exemption.reason}"
+              "myAppStateAudit: ${d.unit} state ${d.directory} is not preserved and awaits an owner decision (${owned [ d.owner ]}, ${issueRef d.exemption}): ${d.exemption.reason}"
             ) (lib.filter (d: d.exemption.disposition == "pending") audit.exempted)
           );
         }

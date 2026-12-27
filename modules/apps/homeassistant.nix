@@ -427,17 +427,18 @@
       # device.
       networking.interfaces.iot.useDHCP = lib.mkIf iotEnabled (lib.mkForce true);
 
-      # That lease turns on dhcpcd, so its unpreserved /var/lib/dhcpcd is
-      # owned here (see myAppStateAudit in modules/system/app-state.nix).
-      # Gated on the evaluated unit, as the audit sees it, so disabling the
-      # lease or dhcpcd.service leaves no stale exemption.
+      # That lease turns on dhcpcd; /var/lib/dhcpcd holds only the lease,
+      # which is re-acquired on boot, so it is disposable. Gated on the
+      # evaluated unit, as the audit sees it, so disabling the lease or
+      # dhcpcd.service leaves no stale exemption. See myAppStateAudit in
+      # modules/system/app-state.nix.
       myAppStateAudit.exemptions.homeassistant-dhcpcd =
         lib.mkIf (iotEnabled && (config.systemd.services.dhcpcd.enable or false))
           {
             unit = "dhcpcd.service";
             directories = [ "/var/lib/dhcpcd" ];
-            disposition = "pending";
-            reason = "StateDirectory ownership decision pending; preserve it with `myAppState` or re-declare it `disposable` with the reason.";
+            disposition = "disposable";
+            reason = "The IoT-VLAN DHCP lease is re-acquired on boot; /var/lib/dhcpcd holds no durable server state.";
           };
 
       myCaddy.apps.homeassistant = {
