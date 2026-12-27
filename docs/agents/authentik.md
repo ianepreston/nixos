@@ -57,6 +57,15 @@ in `modules/apps/authentik.nix` beside the IDP.
   `authentik-oidc-homepage` flake check exercises an overridden Caddy host,
   and `authentik-oidc-contract` checks the published endpoints and typed
   option validation.
+- **Homepage widget.** A `homepage` block on `forwardAuthApps.<name>` or
+  `oidcApps.<name>` accepts an optional `widget`, passed through to the
+  generated tile's `myHomepage.tiles.<name>.widget`. That option's key set is
+  closed and typed, so a misspelt, mistyped or unknown key fails evaluation; a
+  widget type that needs another field gets it declared in
+  `modules/system/homepage.nix` first. Never put a literal API key in it: use
+  `{{HOMEPAGE_VAR_<NAME>}}` with the matching
+  `myRuntimeCredentials.readers.<NAME>` entry beside the app that generates the
+  key, since option values land in the world-readable Nix store.
 - **`bypassAuthPaths` for key-gated APIs.** When registering
   `myAuthentik.forwardAuthApps.<app>`, declare `bypassAuthPaths` for routes the
   app gates with its own API key (`/api/*`, healthchecks, feeds), with a

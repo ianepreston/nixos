@@ -987,8 +987,8 @@ _: {
                 #   caddy      — TLS edge / reverse proxy for everything.
                 #   postgresql — shared DB for most apps.
                 #   mysql      — shared MariaDB (grimmory, etc.).
-                #   redis*     — unnamed instance + named per-app servers
-                #                (paperless, …) get redis-<name>.service.
+                #   redis*     — per-app Redis/Valkey servers get
+                #                redis-<name>.service.
                 #   restic-backups-server — nightly off-site backup.
                 #   nixos-upgrade — the nightly auto-rebuild
                 #                (modules/system/auto-rebuild.nix). A failed

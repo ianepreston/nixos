@@ -1,7 +1,7 @@
 # Authentik - identity provider / SSO
 # Uses the nix-community authentik-nix module: native systemd units
 # (server, worker, migrate) running under DynamicUser, talking to
-# postgres over the unix socket via peer auth and to a localhost Redis.
+# postgres over the unix socket via peer auth.
 # Configuration (groups, users, applications, OAuth/proxy providers,
 # group bindings) is managed declaratively via authentik blueprints —
 # upstream's bundled blueprints plus everything under
@@ -307,7 +307,9 @@
             default = null;
             description = ''
               Optional homepage widget block. Passed through to the
-              generated tile via `myHomepage.tiles.<name>.widget`. See
+              generated tile via `myHomepage.tiles.<name>.widget`, whose
+              closed key set checks the keys and types: a misspelt,
+              mistyped or unknown key fails evaluation. See
               https://gethomepage.dev/widgets/ for per-type fields.
             '';
           };
@@ -1153,17 +1155,6 @@
             restartUnits = restartAuthentik;
           };
 
-          # Authentik's Redis is a cache and Celery broker only; durable
-          # identity, configuration and blueprints live in PostgreSQL and are
-          # re-applied/synced idempotently. See myAppStateAudit in
-          # modules/system/app-state.nix.
-          myAppStateAudit.exemptions.authentik-redis = {
-            unit = "redis.service";
-            directories = [ "/var/lib/redis" ];
-            disposition = "disposable";
-            reason = "Redis is a cache and Celery broker; durable identity, configuration and blueprints live in PostgreSQL and are re-applied/synced idempotently.";
-          };
-
           services = {
             authentik = {
               enable = true;
@@ -1177,14 +1168,6 @@
                 avatars = "initials";
                 blueprints_dir = "${mergedBlueprints}";
               };
-            };
-
-            # Authentik defaults to redis://localhost:6379. Use the unnamed
-            # NixOS redis instance (services.redis.servers."") so the default
-            # config works as-is.
-            redis.servers."" = {
-              enable = true;
-              port = 6379;
             };
 
             # Reusable snippet for protected apps on this host: a route
@@ -1258,17 +1241,6 @@
             monitoredSystemdUnits = lib.mkIf config.services.authentik.enable [
               "authentik(-worker|-migrate)?"
             ];
-
-            # Scrape the unnamed Redis server above while it listens on TCP;
-            # `default` is its stable label.
-            redisScrapeTargets.authentik =
-              let
-                redis = config.services.redis.servers."";
-              in
-              lib.mkIf (redis.enable && redis.port != 0) {
-                url = "redis://127.0.0.1:${toString redis.port}";
-                instanceLabel = "default";
-              };
           };
 
           myCaddy.apps.authentik = {
