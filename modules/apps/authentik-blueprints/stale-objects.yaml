@@ -31,11 +31,16 @@
 #
 #   audiobookshelf    retired audiobook and podcast server; its leftover
 #                     is an oauth2provider
+#   grimmory          retired digital library (BookLore fork); oauth2provider
 #   kapowarr          retired dev-only comics manager
+#   kavita            retired reading server (manga, comics, books);
+#                     oauth2provider
 #   maintainerr       retired *arr-adjacent media-request janitor
+#   mealie            retired recipe manager; oauth2provider
 #   metube            retired yt-dlp frontend
 #   minuspod          retired podcast ad stripper
 #   readeck           retired read-it-later / bookmark archive
+#   readmeabook       retired audiobook request engine; oauth2provider
 #   mylar3            renamed: the live forward-auth app is `mylar`
 #   prometheus        retired
 #   watchstate        retired play-state sync
@@ -128,6 +133,45 @@ entries:
     state: absent
     identifiers:
       name: audiobookshelf
+
+  # grimmory, kavita, mealie and readmeabook also authenticated via
+  # myAuthentik.oidcApps, so their leftovers are plain OAuth2Providers too.
+  # mealie is absent on amos1; a missing identifier is a no-op.
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: grimmory
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: grimmory
+
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: kavita
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: kavita
+
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: mealie
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: mealie
+
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: readmeabook
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: readmeabook
 
   - model: authentik_core.application
     state: absent
