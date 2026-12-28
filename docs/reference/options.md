@@ -4844,7 +4844,7 @@ API base URL, before pi adds its API-specific path. Null for an entry that only 
 
 ### `myPi.providers.<name>.models`
 
-Models advertised by this provider, with optional pi metadata. Empty for a built-in provider, whose own catalog applies.
+Models advertised by this provider, with optional pi metadata. A declared model replaces a built-in model of the same id, so built-in providers should leave this empty and keep their own catalog.
 
 - **Type:** `list of (open submodule of (JSON value))`
 - **Default:** `[ ]`
