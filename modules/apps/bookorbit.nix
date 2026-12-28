@@ -166,10 +166,6 @@ in
 
       myAuthentik.oidcApps.bookorbit = {
         openInNewTab = false;
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

@@ -78,10 +78,6 @@ _: {
         # Manyfold refuses to link an OIDC identity to an existing account
         # unless email_verified is true.
         emailVerified = true;
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

@@ -107,7 +107,7 @@ over the module as well. Checklist:
       `connection.readinessUnits` and its env template's `restartUnits`
 - [ ] For an OIDC app, `myAuthentik.oidcApps.<app>` under the route's name
       with typed `slug`, `displayName`, `authentikGroup`, `clientType` /
-      `publicClient`, `grantTypes`, `propertyMappings`, `emailVerified` and
+      `publicClient`, `propertyMappings`, `emailVerified` and
       `redirectUris`; read the published `issuerUrl` / `discoveryUrl` /
       `jwksUrl` / `logoutUrl` (and shared `authorizeUrl` / `tokenUrl` /
       `userInfoUrl`) instead of constructing `/application/o/...` paths. Set

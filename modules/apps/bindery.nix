@@ -90,10 +90,6 @@ _: {
 
       myAuthentik.oidcApps.bindery = {
         extraEntries = [ ./bindery-blueprints/extra.yaml ];
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         propertyMappings = [
           { managed = "openid"; }
           { managed = "email"; }

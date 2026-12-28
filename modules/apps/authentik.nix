@@ -653,20 +653,20 @@
                     '';
                   };
                   grantTypes = lib.mkOption {
-                    type = lib.types.nullOr (
-                      lib.types.nonEmptyListOf (
-                        lib.types.enum [
-                          "authorization_code"
-                          "refresh_token"
-                        ]
-                      )
+                    type = lib.types.nonEmptyListOf (
+                      lib.types.enum [
+                        "authorization_code"
+                        "refresh_token"
+                      ]
                     );
-                    default = null;
+                    default = [
+                      "authorization_code"
+                      "refresh_token"
+                    ];
                     description = ''
-                      OAuth2 provider `grant_types`. `null` (the default)
-                      omits the attribute from the blueprint; set
-                      `[ "authorization_code" "refresh_token" ]` explicitly
-                      for providers on authentik 2026.x.
+                      OAuth2 provider `grant_types` rendered into the
+                      blueprint. Authentik rejects any flow whose grant is
+                      not listed.
                     '';
                   };
                   propertyMappings = lib.mkOption {

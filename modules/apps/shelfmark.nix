@@ -112,10 +112,6 @@
         # Shelfmark requires email_verified: true for account linking and
         # logs a skipped email-based link on every login otherwise.
         emailVerified = true;
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         propertyMappings = [
           { managed = "openid"; }
           { managed = "email"; }

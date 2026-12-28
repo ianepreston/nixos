@@ -118,10 +118,6 @@
           # refuses the login otherwise.
           emailVerified = true;
           authentikGroup = "Infrastructure";
-          grantTypes = [
-            "authorization_code"
-            "refresh_token"
-          ];
           redirectUris = [
             {
               matchingMode = "strict";

@@ -152,10 +152,6 @@
       myAuthentik.oidcApps.paperless-ngx = {
         clientType = "public";
         authentikGroup = "Home";
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

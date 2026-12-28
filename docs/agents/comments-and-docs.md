@@ -30,8 +30,8 @@ step-by-step. Prefer a one-line pointer to `docs/agents/*.md` over a long
 rationale block that duplicates a topic guide.
 
 Safety-critical warnings stay present-tense constraints ("Never `task deploy`
-a disko change"; "Always set `grant_types` explicitly"). Do not soften them
-into archaeology ("we learned this when…").
+a disko change"; "Never use `pkgs.symlinkJoin` for `blueprints_dir`"). Do not
+soften them into archaeology ("we learned this when…").
 
 Use roles, not people's names (see `AGENTS.md` **PII never goes in git or
 GitHub**).

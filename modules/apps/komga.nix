@@ -40,10 +40,6 @@ _: {
         # Komga rejects OIDC logins whose email_verified claim isn't true
         # (gotson/komga#1054).
         emailVerified = true;
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

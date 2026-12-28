@@ -42,9 +42,10 @@ in `modules/apps/authentik.nix` beside the IDP.
   scope mappings or `state: absent` migration records: entries are spliced
   before the generated records in the same `<name>.yaml` blueprint so `!KeyOf`
   references and delete-before-create ordering hold, and a custom mapping's id
-  is referenced with `propertyMappings.keyOf`. `grantTypes` defaults to `null`,
-  which omits `grant_types`; declare `[ "authorization_code" "refresh_token" ]`
-  explicitly for a provider on authentik 2026.x.
+  is referenced with `propertyMappings.keyOf`. `grantTypes` defaults to both
+  grants (`[ "authorization_code" "refresh_token" ]`), which is right for every
+  app and should not be restated; narrow it only for an app that needs fewer
+  grants.
   Each entry also publishes read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`,
   `logoutUrl`, `authorizeUrl`, `tokenUrl` and `userInfoUrl` derived from its
   `slug` and the host's Authentik domain, with trailing slashes matching the

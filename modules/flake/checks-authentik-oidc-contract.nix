@@ -9,7 +9,8 @@
 #   - a slug override moves all provider URLs together but leaves the
 #     launch URL and default icon on the attribute/Caddy host;
 #   - a Caddy host override changes the launch URL and leaves the icon;
-#   - every entry declares grantTypes;
+#   - an entry that sets no grantTypes gets both default grants, and null is
+#     rejected;
 #   - malformed slug, clientType, grantType, matchingMode or redirect URL
 #     values fail option evaluation;
 #   - propertyMappings entries with neither or both of managed/keyOf report
@@ -82,9 +83,19 @@
       hostOverrideLaunch = hostOverride.myAuthentik.oidcApps.miniflux.launchUrl;
       hostOverrideIcon = hostOverride.myAuthentik.oidcApps.miniflux.metaIcon;
 
-      grantMissing = lib.filter (name: apps.${name}.grantTypes == null) (lib.attrNames apps);
-
       rejects = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
+      defaultGrantTypes = extend {
+        myAuthentik.oidcApps.grant-fixture.redirectUris = [
+          {
+            url = "https://grant-fixture.example/callback";
+          }
+        ];
+      };
+      defaultGrantTypesGot = defaultGrantTypes.myAuthentik.oidcApps.grant-fixture.grantTypes;
+      defaultGrantTypesWant = [
+        "authorization_code"
+        "refresh_token"
+      ];
       invalidSlug = extend {
         myAuthentik.oidcApps.miniflux.slug = "Bad/Slug";
       };
@@ -93,6 +104,9 @@
       };
       invalidGrantType = extend {
         myAuthentik.oidcApps.miniflux.grantTypes = [ "password" ];
+      };
+      nullGrantType = extend {
+        myAuthentik.oidcApps.miniflux.grantTypes = null;
       };
       invalidMatchingMode = extend {
         myAuthentik.oidcApps.miniflux.redirectUris = [
@@ -173,9 +187,9 @@
         ++
           lib.optional (hostOverrideIcon != minifluxIcon)
             "Caddy host override changed metaIcon: ${builtins.toJSON hostOverrideIcon} != ${builtins.toJSON minifluxIcon}"
-        ++ lib.optional (
-          grantMissing != [ ]
-        ) "entries missing explicit grantTypes: ${builtins.toJSON grantMissing}"
+        ++
+          lib.optional (defaultGrantTypesGot != defaultGrantTypesWant)
+            "default grantTypes: ${builtins.toJSON defaultGrantTypesGot} != ${builtins.toJSON defaultGrantTypesWant}"
         ++ lib.optional (
           !(rejects invalidSlug.myAuthentik.oidcApps.miniflux.slug)
         ) "invalid slug was accepted"
@@ -185,6 +199,9 @@
         ++ lib.optional (
           !(rejects invalidGrantType.myAuthentik.oidcApps.miniflux.grantTypes)
         ) "invalid grantType was accepted"
+        ++ lib.optional (
+          !(rejects nullGrantType.myAuthentik.oidcApps.miniflux.grantTypes)
+        ) "null grantType was accepted"
         ++ lib.optional (
           !(rejects (builtins.deepSeq invalidMatchingMode.myAuthentik.oidcApps.miniflux.redirectUris true))
         ) "invalid matchingMode was accepted"
