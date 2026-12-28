@@ -9,14 +9,14 @@ name: check
 # age delay), and patch bumps auto-merge after CI; pinning prevents silent
 # repointing, not a malicious new release.
 #
-# The self-hosted `nixos` runner already has Nix, so the jobs below don't
-# install it. nix-installer-action detected this and short-circuited
-# ("Nix was already installed, using existing install") without ever applying
-# its `extra-conf`, so dropping it changed nothing but removes a third-party
-# action from every job that touches the deploy key or the runner's
-# trusted-user nix daemon. Daemon settings come from the host config
-# (modules/profiles/base.nix sets experimental-features). Only the
-# ubuntu-latest `lint` job still installs Nix, where it is a real install.
+# The self-hosted `nixos` runner already has Nix, with its daemon settings
+# from the host config (modules/profiles/base.nix sets
+# experimental-features). Only the ubuntu-latest `lint` job installs Nix.
+#
+# `timeout-minutes` bounds a running job and replaces the 360m default, which
+# would let a hung job hold a pool runner; a job never picked up stays `queued`
+# under GitHub's separate 24h limit, which `GithubRunnerDown` covers
+# (modules/system/github-runner.nix).
 #
 # PRs only, no run on push to main. Branch protection requires the branch to
 # be up to date with main (`strict`) and requires every job below, so the tree
@@ -44,15 +44,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, nixos]
-    # Bounds a wedged job on one of hpp-1's self-hosted runners (a pool
-    # sized by `myGithubRunner.instances`). This does NOT cover the #736
-    # stall shape -- jobs that never get picked up sit `queued`, and
-    # GitHub's separate 24h queue limit governs those (GithubRunnerDown,
-    # one rule per runner instance, is what catches that now). What it
-    # does replace is the 360m default, which is long enough for a hung
-    # build to hold one of the ephemeral runners for most of a working
-    # day and shrink the pool for every job queued behind it.
-    # Observed 4-9m; 45 is ample headroom for a cold input fetch.
+    # 45 leaves room for a cold input fetch.
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -70,24 +62,18 @@ jobs:
       # read-only, so a flake.nix input ref that flake.lock doesn't match
       # is a hard eval failure on every host. This checkout is writable, so
       # without the flag nix re-locks in place with only a warning and every
-      # job here goes green on a flake main can't evaluate — how #865
-      # merged and froze auto-upgrade on both servers (#866).
+      # job here goes green on a flake main can't evaluate (#865).
       - name: Check flake.lock matches flake.nix
         run: bash ./scripts/flake-checks.sh lock
-      # Evaluate NixOS, Darwin, and Home Manager configurations sequentially.
-      # Parallel evaluation inside one `nix flake check --all-systems`
-      # process raced on addToStore for filtered input subpaths on this
-      # runner. Separate jobs on separate runner instances are separate nix
-      # processes sharing the daemon, a different case: on hpp-1 on
-      # 2026-12-14, `build luna`, `build amos1` and shards 2 and 3 were
-      # observed running at once with no addToStore error. That is an
-      # observation for this workflow's jobs, not a guarantee for parallel
-      # evaluation in general. Darwin and Home Manager evaluation also use
-      # the private input (see #349).
-      # The hosts in the build matrix below are skipped here (reported
+      # Evaluate NixOS, Darwin, and Home Manager configurations sequentially:
+      # one parallel `nix flake check --all-systems` process races on
+      # addToStore for filtered input subpaths; separate jobs are separate nix
+      # processes sharing the daemon. Darwin and Home Manager evaluation also
+      # use the private input (see #349).
+      # The hosts in the build job's matrix are skipped here (reported
       # DEFERRED): `build <host>` evaluates the same toplevel before building
-      # it, so evaluating it here too cost ~2m per run for nothing (#1308). An
-      # eval error in one of them fails its `build <host>` job instead.
+      # it (#1308), and an eval error in one of them fails its `build <host>`
+      # job instead.
       # scripts/ci-eval-hosts.py enforces equality with build.strategy.matrix.host:
       # a host dropped from the matrix but still excluded is evaluated by no job.
       # The driver fails on a name that is not a nixosConfiguration.
@@ -116,14 +102,6 @@ jobs:
     if: >-
       github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, nixos]
-    # Bounds a wedged job on one of hpp-1's self-hosted runners (a pool
-    # sized by `myGithubRunner.instances`). This does NOT cover the #736
-    # stall shape -- jobs that never get picked up sit `queued`, and
-    # GitHub's separate 24h queue limit governs those (GithubRunnerDown,
-    # one rule per runner instance, is what catches that now). What it
-    # does replace is the 360m default, which is long enough for a hung
-    # build to hold one of the ephemeral runners for most of a working
-    # day and shrink the pool for every job queued behind it.
     # Cold CUDA llama-cpp rebuilds take ~73-80m with three runners sharing
     # hpp-1; 120 leaves ~40m for input fetches and additional contention
     # (#1357).
@@ -203,30 +181,23 @@ jobs:
     # Nearly all of this job's time is evaluation, not building (outputs are
     # usually in the store already), and one nix invocation evaluates
     # serially, so shards are what lets more runners shorten it. N is the
-    # matrix size; add or remove an entry to reshard. The `checks` job below
-    # carries the required-check name. Building a `runNixOSTest` derivation *runs* the test in a QEMU
-    # VM and fails on any assertion failure. Neither flake-check (evals each
-    # config's drvPath) nor build (builds each host's toplevel) touches
-    # checks.*, so without this job those checks are never built or run. Other
-    # systems expose checks too, but there are no runners for them.
+    # matrix size; add or remove an entry to reshard. The `checks` job
+    # carries the required-check name. Building a `runNixOSTest` derivation
+    # *runs* the test in a QEMU VM and fails on any assertion failure. Neither
+    # flake-check (evals each config's drvPath) nor build (builds each host's
+    # toplevel) touches checks.*, so without this job those checks are never
+    # built or run. Other systems expose checks too, but there are no runners
+    # for them.
     #
     # We build the check derivation directly rather than via
     # `nix flake check` to avoid the parallel evaluation race described
-    # in flake-check above.
+    # in the flake-check job comment.
     #
     # Same fork-PR guard as build, and the same caveat: defence in depth
     # behind the approval policy, since a fork PR can edit it away.
     if: >-
       github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, nixos]
-    # Bounds a wedged job on one of hpp-1's self-hosted runners (a pool
-    # sized by `myGithubRunner.instances`). This does NOT cover the #736
-    # stall shape -- jobs that never get picked up sit `queued`, and
-    # GitHub's separate 24h queue limit governs those (GithubRunnerDown,
-    # one rule per runner instance, is what catches that now). What it
-    # does replace is the 360m default, which is long enough for a hung
-    # build to hold one of the ephemeral runners for most of a working
-    # day and shrink the pool for every job queued behind it.
     # VM tests boot real guests; 90 leaves room for cold VM-test builds.
     timeout-minutes: 90
     # No `needs: flake-check`: the shards start at once on their own
@@ -252,19 +223,17 @@ jobs:
           --exclude pre-commit
           --shard ${{ matrix.shard }}/${{ strategy.job-total }}
   checks:
-    # Branch protection requires this exact name; it was the single checks
-    # job before the shards. Keeping it on an aggregate means a reshard never
-    # needs a branch-protection edit. `always()` makes it report even when a
-    # shard failed, was cancelled or was skipped; a skipped required check
-    # would otherwise count as passing. It passes only
+    # Branch protection requires this exact name; keeping it on an aggregate
+    # means a reshard never needs a branch-protection edit. `always()` makes
+    # it report even when a shard failed, was cancelled or was skipped; a
+    # skipped required check would otherwise count as passing. It passes only
     # if every shard succeeded AND the run was not cancelled: under
     # `always()` it still runs after a cancel that came once the shards were
     # green, so a step gated on `cancelled()` fails it (the function is only
     # allowed in `if:`, not in a step's env). The result step runs under
     # `always()` too; a cancel would otherwise skip it and leave the job
     # green.
-    # Same fork-PR guard as the shards, so a fork PR sees it skipped exactly
-    # as before.
+    # Same fork-PR guard as the shards.
     name: build Linux flake checks
     if: >-
       always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

@@ -27,5 +27,6 @@ rules an agent must follow:
   existing branches may update outside it, and green PRs can automerge at any
   time. One failing image holds its batch: find it in the failing job log,
   then drop it from the batch or pin it.
-- **Leave the deliberately manual pins alone** (`fetchPypi`, and the
-  `automerge: false` caddy and HA-component rules); the runbook says why.
+- **Leave the deliberately manual pins alone** (`fetchPypi` pins other than
+  blueair-api, which the reconciler updates from the HA component manifest, and
+  the `automerge: false` caddy and HA-component rules); the runbook says why.

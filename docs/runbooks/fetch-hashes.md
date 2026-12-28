@@ -30,8 +30,18 @@ recomputes the hashes in the files that branch touched and pushes a fixup
 commit, so the hash is right by construction rather than merely loud. A
 `flake.lock` change rescans every file with a build-derived `regen-hash:`
 marker, since nixpkgs can move those sources without touching their `.nix`
-files. `scripts/regen-fetch-hashes.sh` does the work and is also the local
-entry point: after editing a pin by hand, run `task hashes`, or
+files. When the branch touches `modules/apps/homeassistant.nix`, the workflow
+also runs `scripts/reconcile-ha-component-requirements.sh`: for each mapped
+Home Assistant custom component it reads the `manifest.json` at the branch's
+pinned ref, checks the component declares exactly one exact `==` requirement
+for its mapped local `fetchPypi` package, and rewrites that package's version
+and hash. `manifestRequirementsCheckHook` enforces the exact `==` requirement
+at build time too. The mapping is deliberately narrow (`ha_blueair` to
+`blueair-api`); a missing, additional or non-exact requirement is a
+package-shape change and fails closed.
+
+`scripts/regen-fetch-hashes.sh` does the work and is also the local entry
+point: after editing a pin by hand, run `task hashes`, or
 `task hashes -- --check` to report without rewriting. It covers two shapes:
 
 - **`fetchFromGitHub`** blocks are found structurally, no annotation needed.
@@ -75,8 +85,6 @@ commit it didn't write as human-edited and stops updating it.
 
 ## Deliberately manual
 
-`fetchPypi` pins (blueair-api's version is an `==` constraint from the
-component's own `manifest.json`, which `manifestRequirementsCheckHook` enforces
-at build time — loudly, which is the property everything else here is trying
-to buy), and merging the caddy and HA-component PRs (`automerge: false` on
-their renovate rules).
+`fetchPypi` pins other than blueair-api (which the reconciler updates from the
+component's own `manifest.json`), and merging the caddy and HA-component PRs
+(`automerge: false` on their renovate rules).
