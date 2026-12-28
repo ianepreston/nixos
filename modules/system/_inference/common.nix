@@ -51,8 +51,8 @@ in
         type = lib.types.bool;
         description = ''
           Whether the server itself accepts every client key in `llm.yaml`:
-          the fleet's primary `llama-cpp/api_key` and the coding sandbox's
-          `llama-cpp/sandbox_api_key`, each separately revocable. When false
+          the fleet's primary `llm/api_key` and the coding sandbox's
+          `llm/sandbox_api_key`, each separately revocable. When false
           it accepts only the primary key, so a front door that also serves
           the sandbox checks both keys itself and forwards the primary one.
         '';

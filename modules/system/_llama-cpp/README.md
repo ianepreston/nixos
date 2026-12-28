@@ -156,7 +156,7 @@ pi. The private README covers the task layout and how
 to add one.
 
 The agent runs inside a coding-sandbox VM (#1190) and reaches the router
-through its caddy route with `llama-cpp/sandbox_api_key`, the second key
+through its caddy route with `llm/sandbox_api_key`, the second key
 llama-server accepts beside the operator's (`nixos.nix`), delivered by the
 sandbox's `llm` session secret. Model resolution, seeding and grading stay on
 the operator side with the primary key. Rotating the sandbox key revokes every
