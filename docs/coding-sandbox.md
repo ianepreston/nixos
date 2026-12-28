@@ -490,7 +490,7 @@ wherever the service supports one. To revoke a secret, rotate the value its cata
 `nix-secrets` and redeploy the hosts that read it. Each new session reads the
 new value; no VM needs recreating.
 
-`llm` is such a key: `llama-cpp/sandbox_api_key` in `sops/llm.yaml`. amos1's
+`llm` is such a key: `llm/sandbox_api_key` in `sops/llm.yaml`. amos1's
 llama-server accepts it beside the fleet's primary key
 (`modules/system/_llama-cpp/nixos.nix`). terra's Basalt takes one key, so the
 servers' `llm-terra` Caddy route checks this one and forwards the primary key

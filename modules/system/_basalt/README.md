@@ -48,7 +48,7 @@ patch carries its own test (`serve/tests/test_model_name.py`,
   the server, and stopping the unit must end both.
 - **`totals-file`** points into the state directory. Its default sits next
   to the config, which is in the store.
-- **The API key** is the fleet's `llama-cpp/api_key`, read by
+- **The API key** is the fleet's `llm/api_key`, read by
   `--api-key-file` from the sops secret directly (so `restartUnits` is on the
   secret). The published contract names that same file, as `raw`, for
   `task llm:*`.

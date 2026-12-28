@@ -288,7 +288,7 @@ in
         platform = "linux";
         cacheDirectory = packDir;
         # The secret the server itself reads: one key, alone on its line.
-        apiKeyFile = config.sops.secrets."llama-cpp/api_key".path;
+        apiKeyFile = config.sops.secrets."llm/api_key".path;
         apiKeyFormat = "raw";
         inherit (cfg) port;
         baseUrl = "http://127.0.0.1:${toString cfg.port}/v1";
@@ -339,7 +339,7 @@ in
     # sandbox's second key is checked by the servers' Caddy routes instead
     # and never reaches this host (modules/apps/llm-gateway.nix).
     sops = {
-      secrets."llama-cpp/api_key" = {
+      secrets."llm/api_key" = {
         sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
         owner = "basalt";
         # Read directly by ExecStart, so the trigger sits on the secret
@@ -413,7 +413,7 @@ in
             "--python"
             package.python
             "--api-key-file"
-            config.sops.secrets."llama-cpp/api_key".path
+            config.sops.secrets."llm/api_key".path
           ];
           Restart = "on-failure";
           RestartSec = 10;

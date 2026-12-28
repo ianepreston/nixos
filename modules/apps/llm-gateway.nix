@@ -82,10 +82,10 @@
 # ## Keys
 #
 # One primary key covers every backend: both engines read
-# `llama-cpp/api_key` from llm.yaml, so caddy injects the same value on every
+# `llm/api_key` from llm.yaml, so caddy injects the same value on every
 # route. A client holding it can reach every backend; the endpoints are not
 # isolated from each other. The coding sandbox has its own key
-# (`llama-cpp/sandbox_api_key`, #998), revocable without touching the
+# (`llm/sandbox_api_key`, #998), revocable without touching the
 # fleet's clients.
 #
 # Whether a backend accepts the sandbox key itself is the engine's
@@ -106,10 +106,10 @@ let
   credential = {
     envVar = "LLAMA_API_KEY";
     sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
-    key = "llama-cpp/api_key";
+    key = "llm/api_key";
   };
   sandboxEnvVar = "LLAMA_SANDBOX_API_KEY";
-  sandboxKey = "llama-cpp/sandbox_api_key";
+  sandboxKey = "llm/sandbox_api_key";
 in
 {
   flake.modules.nixos.llm-gateway =
@@ -270,7 +270,7 @@ in
             {
               envVar = "LLAMA_API_KEY";
               sopsFile = "''${inputs.nix-secrets}/sops/llm.yaml";
-              key = "llama-cpp/api_key";
+              key = "llm/api_key";
             }
           '';
           description = ''

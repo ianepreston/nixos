@@ -154,13 +154,13 @@ in
     # token comes from its own template (llm-gateway.nix) and stays
     # the primary key alone.
     sops = {
-      secrets."llama-cpp/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
-      secrets."llama-cpp/sandbox_api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+      secrets."llm/api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
+      secrets."llm/sandbox_api_key".sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
 
       templates."llama-cpp.env" = {
         content = ''
-          LLAMA_API_KEY=${config.sops.placeholder."llama-cpp/api_key"},${
-            config.sops.placeholder."llama-cpp/sandbox_api_key"
+          LLAMA_API_KEY=${config.sops.placeholder."llm/api_key"},${
+            config.sops.placeholder."llm/sandbox_api_key"
           }
         '';
         restartUnits = [ "llama-cpp.service" ];

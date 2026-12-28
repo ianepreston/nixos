@@ -130,7 +130,7 @@ _: {
       # and holding it in a plain string keeps those derivations
       # independent of an option that doesn't exist on every host this
       # module lands on.
-      llamaKeyPath = "${config.xdg.configHome}/sops-nix/secrets/llama-cpp-api-key";
+      llamaKeyPath = "${config.xdg.configHome}/sops-nix/secrets/llm-api-key";
       opencodeGoKeyPath = "${config.xdg.configHome}/sops-nix/secrets/opencode-go-api-key";
 
       # One provider per inferenceFleet host, rendered into each agent's

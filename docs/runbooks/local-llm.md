@@ -647,7 +647,7 @@ name, `UD-` prefix included, or a `myBasalt.models` pack name):
     the only internal destination is `HOST`'s server, through the
     workstation gateway's route for `HOST` (`.#lib.workstationLlmGateway`;
     with amos1 selected, `llm-terra.amos.ipreston.net` for terra) with the
-    sandbox's own key, `llama-cpp/sandbox_api_key`, from the sandbox's
+    sandbox's own key, `llm/sandbox_api_key`, from the sandbox's
     `llm` session secret. Revoking that key never touches the fleet's key.
   - The VM sees only the cell being run: the host seeds each workspace into
     the one mounted directory, then stages, diffs and grades it once the

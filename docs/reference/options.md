@@ -3403,8 +3403,8 @@ TCP port the server listens on.
 ### `myInference.adapters.*.acceptsMultipleKeys`
 
 Whether the server itself accepts every client key in `llm.yaml`:
-the fleet's primary `llama-cpp/api_key` and the coding sandbox's
-`llama-cpp/sandbox_api_key`, each separately revocable. When false
+the fleet's primary `llm/api_key` and the coding sandbox's
+`llm/sandbox_api_key`, each separately revocable. When false
 it accepts only the primary key, so a front door that also serves
 the sandbox checks both keys itself and forwards the primary one.
 
@@ -3542,8 +3542,8 @@ never an engine's own options.
 ### `myInference.published.acceptsMultipleKeys`
 
 Whether the server itself accepts every client key in `llm.yaml`:
-the fleet's primary `llama-cpp/api_key` and the coding sandbox's
-`llama-cpp/sandbox_api_key`, each separately revocable. When false
+the fleet's primary `llm/api_key` and the coding sandbox's
+`llm/sandbox_api_key`, each separately revocable. When false
 it accepts only the primary key, so a front door that also serves
 the sandbox checks both keys itself and forwards the primary one.
 
@@ -4049,7 +4049,7 @@ consumer declares `sops.secrets.<key>` with this `sopsFile`.
   {
     envVar = "LLAMA_API_KEY";
     sopsFile = "${inputs.nix-secrets}/sops/llm.yaml";
-    key = "llama-cpp/api_key";
+    key = "llm/api_key";
   }
   ```
 - **Read-only:** set by the declaring module

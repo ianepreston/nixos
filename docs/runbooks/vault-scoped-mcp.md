@@ -68,7 +68,7 @@ Two different failures look different and must not be confused:
   `sops/terra.yaml`). sops-nix stops on the first missing key before it stages
   or swaps any secret, so the whole terra home-manager secret manifest fails:
   every secret in that generation is not installed (`ssh/ed25519`,
-  `ssh/ed25519_sk_1`, `ssh/ed25519_sk_2`, `llama-cpp/api_key`,
+  `ssh/ed25519_sk_1`, `ssh/ed25519_sk_2`, `llm/api_key`,
   `opencode-go/api_key`, `paperless-lookup/api_token`, and `coding-sandbox/*`
   included). The home-manager activation and switch fail, and after a reboot or
   full logout the previous generation is gone and those secret links dangle.

@@ -138,7 +138,7 @@ in
           # coding-sandbox.yaml, because the serving hosts must read it too
           # and coding-sandbox.yaml (the GitHub App key) excludes servers.
           sopsFile = "llm.yaml";
-          key = "llama-cpp/sandbox_api_key";
+          key = "llm/sandbox_api_key";
           # Every route of the workstation gateway
           # (flake.lib.workstationLlmGateway): the front doors the
           # workstations' agents use (vibes.nix).
