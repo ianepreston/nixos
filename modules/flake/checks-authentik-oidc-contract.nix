@@ -9,7 +9,7 @@
 #   - a slug override moves all provider URLs together but leaves the
 #     launch URL and default icon on the attribute/Caddy host;
 #   - a Caddy host override changes the launch URL and leaves the icon;
-#   - Grafana keeps grantTypes unset while the other entries declare them;
+#   - every entry declares grantTypes;
 #   - malformed slug, clientType, grantType, matchingMode or redirect URL
 #     values fail option evaluation;
 #   - propertyMappings entries with neither or both of managed/keyOf report
@@ -82,10 +82,7 @@
       hostOverrideLaunch = hostOverride.myAuthentik.oidcApps.miniflux.launchUrl;
       hostOverrideIcon = hostOverride.myAuthentik.oidcApps.miniflux.metaIcon;
 
-      grafanaGrant = apps.grafana.grantTypes;
-      otherGrantMissing = lib.filter (name: apps.${name}.grantTypes == null) (
-        lib.filter (name: name != "grafana") (lib.attrNames apps)
-      );
+      grantMissing = lib.filter (name: apps.${name}.grantTypes == null) (lib.attrNames apps);
 
       rejects = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
       invalidSlug = extend {
@@ -177,11 +174,8 @@
           lib.optional (hostOverrideIcon != minifluxIcon)
             "Caddy host override changed metaIcon: ${builtins.toJSON hostOverrideIcon} != ${builtins.toJSON minifluxIcon}"
         ++ lib.optional (
-          grafanaGrant != null
-        ) "grafana must keep grantTypes unset, got ${builtins.toJSON grafanaGrant}"
-        ++ lib.optional (
-          otherGrantMissing != [ ]
-        ) "non-Grafana entries missing explicit grantTypes: ${builtins.toJSON otherGrantMissing}"
+          grantMissing != [ ]
+        ) "entries missing explicit grantTypes: ${builtins.toJSON grantMissing}"
         ++ lib.optional (
           !(rejects invalidSlug.myAuthentik.oidcApps.miniflux.slug)
         ) "invalid slug was accepted"

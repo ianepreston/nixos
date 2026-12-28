@@ -60,9 +60,10 @@ _: {
       # sops secrets (see the header).
       myAuthentik.oidcApps.grafana = {
         authentikGroup = "Infrastructure";
-        # Deliberately leaves grantTypes unset: the generated blueprint keeps
-        # the existing provider without `grant_types`; setting it is a
-        # separately decidable compatibility concern for Grafana.
+        grantTypes = [
+          "authorization_code"
+          "refresh_token"
+        ];
         redirectUris = [
           {
             matchingMode = "strict";
