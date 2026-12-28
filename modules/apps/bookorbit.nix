@@ -64,6 +64,27 @@
 #     account's daily downloads
 #   - set the default destination to the ebook library
 #   - leave plugin auto-update off
+#   - add a SABnzbd download client:
+#       URL:           http://host.containers.internal:18080
+#       API key:       SABnzbd's own (from its UI)
+#       Categories:    books, audiobooks
+#       Path mapping (remote -> local), one per category:
+#         /mnt/content/Downloads/complete/books -> /mnt/content/Downloads/complete/books
+#         /mnt/content/Downloads/complete/audiobooks -> /mnt/content/Downloads/complete/audiobooks
+#       Use hardlinks: off
+#       Remove completed downloads: on
+#     BookOrbit refuses to import from a download client without a path
+#     mapping, even when both sides are the same path. SABnzbd runs natively
+#     and reports host paths, so each mapping is identity; the container sees
+#     each category dir at the same path because it is bind-mounted there
+#     (and writable, since BookOrbit deletes the job folder through the
+#     mapping). Hardlinks stay off: the downloads and book dock are separate
+#     bind mounts, so linking cannot succeed and import copies instead.
+#     Remove completed downloads is on because nothing else prunes
+#     complete/. Only the books and audiobooks category dirs are mounted
+#     rather than all of complete/: BookOrbit, including its indexer
+#     plugins, runs in one process with write access to these mounts, so
+#     exposing just the two requested categories limits that write access.
 let
   # renovate: datasource=git-refs depName=orbit-plugins/bookorbit-plugins-extra
   rev = "cd36dff78b6ea96dd6817fb699fd20561d658330";
@@ -242,6 +263,13 @@ in
           "/mnt/content/audiobooks:/audiobooks"
           "/mnt/content/Comics:/comics"
           "/mnt/content/books_intake:/data/book-dock"
+          # SABnzbd's complete dirs for the two request categories, mounted
+          # writable at the same host path so the identity path mappings work
+          # and BookOrbit can remove finished jobs. Only these categories are
+          # exposed: the container (and its plugins) gains write access to
+          # each mount.
+          "/mnt/content/Downloads/complete/books:/mnt/content/Downloads/complete/books"
+          "/mnt/content/Downloads/complete/audiobooks:/mnt/content/Downloads/complete/audiobooks"
         ];
         environment = {
           NODE_ENV = "production";
