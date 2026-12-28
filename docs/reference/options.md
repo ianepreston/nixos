@@ -1837,13 +1837,19 @@ via `extraEnvLines`.
 
 ### `myAuthentik.oidcApps.<name>.grantTypes`
 
-OAuth2 provider `grant_types`. `null` (the default)
-omits the attribute from the blueprint; set
-`[ "authorization_code" "refresh_token" ]` explicitly
-for providers on authentik 2026.x.
+OAuth2 provider `grant_types` rendered into the
+blueprint. Authentik rejects any flow whose grant is
+not listed.
 
-- **Type:** `null or (non-empty (list of (one of "authorization_code", "refresh_token")))`
-- **Default:** `null`
+- **Type:** `non-empty (list of (one of "authorization_code", "refresh_token"))`
+- **Default:**
+
+  ```nix
+  [
+    "authorization_code"
+    "refresh_token"
+  ]
+  ```
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.homepage`

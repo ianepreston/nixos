@@ -105,10 +105,9 @@ def render(spec: dict, extras: list[str]) -> str:
             f"      signing_key: !Find [authentik_crypto.certificatekeypair, [name, {scalar(spec['signingKey'])}]]",
         ]
     )
-    if spec["grantTypes"] is not None:
-        out.append("      grant_types:")
-        for grant in spec["grantTypes"]:
-            out.append(f"        - {scalar(grant)}")
+    out.append("      grant_types:")
+    for grant in spec["grantTypes"]:
+        out.append(f"        - {scalar(grant)}")
     out.append("      redirect_uris:")
     for uri in spec["redirectUris"]:
         out.append(f"        - matching_mode: {scalar(uri['matchingMode'])}")

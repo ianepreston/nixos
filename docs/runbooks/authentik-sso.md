@@ -80,10 +80,6 @@ constructing an Authentik URL.
 ```nix
 # Excerpt from modules/apps/tandoor.nix
 myAuthentik.oidcApps.tandoor = {
-  grantTypes = [
-    "authorization_code"
-    "refresh_token"
-  ];
   redirectUris = [
     {
       matchingMode = "strict";
@@ -167,17 +163,18 @@ entries:
       enabled: true
 ```
 
-**Set `grantTypes` explicitly for a provider on authentik 2026.x.** On
-authentik 2026.x, `OAuth2Provider.grant_types` defaults to an empty list and the
-authorize view rejects any flow whose grant isn't listed
-(`Invalid grant_type for provider` → the app sees a malformed-request error and
-bounces back to its login page). Omitting the field looks fine until a provider
-is created **fresh** — a new app, a new host, or a `recovery:all` /
-`bootstrap:reinstall` rebuild (which recreates every provider at once and would
-otherwise break all SSO simultaneously). `[authorization_code, refresh_token]`
-is authentik's own UI default and the right value for every app here, including
-`public`/PKCE clients. See
-[authentik.md](../agents/authentik.md#authentik-sso) for the full constraints.
+**`grantTypes` defaults to both grants.** `[authorization_code, refresh_token]`
+is authentik's own UI default and the right value for every app here,
+including `public`/PKCE clients, so the option renders `grant_types` on every
+blueprint without restating the list; narrow it only for an app that needs
+fewer grants. On authentik 2026.x, `OAuth2Provider.grant_types` defaults to an
+empty list when omitted from the blueprint and the authorize view rejects any
+flow whose grant isn't listed (`Invalid grant_type for provider` → the app sees
+a malformed-request error and bounces back to its login page). A provider
+created **fresh** — a new app, a new host, or a `recovery:all` /
+`bootstrap:reinstall` rebuild — gets the rendered default for the same reason.
+See [authentik.md](../agents/authentik.md#authentik-sso) for the full
+constraints.
 
 Other custom scope mappings and delete-before-create migration entries stay as
 explicit YAML under the app's `*-blueprints/extra.yaml` and are spliced into

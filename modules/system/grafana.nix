@@ -60,10 +60,6 @@ _: {
       # sops secrets (see the header).
       myAuthentik.oidcApps.grafana = {
         authentikGroup = "Infrastructure";
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

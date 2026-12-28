@@ -225,10 +225,6 @@
       };
 
       myAuthentik.oidcApps.sparkyfitness = {
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

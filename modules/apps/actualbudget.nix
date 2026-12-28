@@ -31,10 +31,6 @@ _: {
 
       myAuthentik.oidcApps.actualbudget = {
         authentikGroup = "Home";
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";

@@ -33,10 +33,6 @@ _: {
       };
 
       myAuthentik.oidcApps.seerr = {
-        grantTypes = [
-          "authorization_code"
-          "refresh_token"
-        ];
         redirectUris = [
           {
             matchingMode = "strict";
