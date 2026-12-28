@@ -32,8 +32,10 @@
       };
       # An entry with a baseUrl declares a custom provider. One without it
       # overrides only the credential of a pi built-in provider (such as
-      # opencode-go), which keeps its own URL, dialect and model catalog;
-      # a rendered default `api` would replace the built-in's dialect.
+      # opencode-go), which keeps its own URL, dialect and model catalog. A
+      # declared model replaces the built-in model of the same id instead of
+      # merging with it, so built-in providers leave `models` empty; a
+      # rendered default `api` would replace the built-in's dialect.
       providerType = lib.types.submodule (
         { config, ... }:
         {
@@ -59,7 +61,7 @@
             models = lib.mkOption {
               type = lib.types.listOf modelType;
               default = [ ];
-              description = "Models advertised by this provider, with optional pi metadata. Empty for a built-in provider, whose own catalog applies.";
+              description = "Models advertised by this provider, with optional pi metadata. A declared model replaces a built-in model of the same id, so built-in providers should leave this empty and keep their own catalog.";
             };
           };
         }

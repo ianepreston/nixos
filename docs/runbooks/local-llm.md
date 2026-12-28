@@ -857,10 +857,16 @@ provider `opencode-go`, so only its credential is declared:
 `opencode-go/api_key` in nix-secrets' `sops/llm.yaml`, installed at
 `~/.config/sops-nix/secrets/opencode-go-api-key` and referenced as
 `!cat <path>` (pi) and `{file:<path>}` (OpenCode). The model list comes from
-each agent's built-in catalog, and no Go model is a default. A credential
-stored earlier by `/login` (pi) or `/connect` (OpenCode) may shadow the
-declared key; log out of the provider to use the sops-managed one. Coding
-sandboxes get their own key through the `opencode`
+each agent's built-in catalog (pi's CLI lists every Go model), and no Go
+model is a default. Leave `myPi.providers.opencode-go.models` empty: a
+declared model replaces pi's built-in model of the same id and loses its
+limits, thinking and cost data. In Omnigent, use the Go models through
+OpenCode: they are chosen after the session starts (there is no pre-launch
+picker). Omnigent's pi picker omits the Go models until
+[omnigent#19094](https://github.com/omnigent-ai/omnigent/issues/19094) is
+fixed. A credential stored earlier by `/login` (pi) or `/connect` (OpenCode)
+may shadow the declared key; log out of the provider to use the sops-managed
+one. Coding sandboxes get their own key through the `opencode`
 [session secret](../coding-sandbox.md#session-secrets).
 
 The servers poll the same key's quota: the **OpenCode Go** Grafana dashboard
@@ -945,8 +951,11 @@ On NixOS homes that render the local providers, opencode defaults to
 `terra/code` because Omnigent has no pre-session opencode model picker; revisit
 this default when
 [upstream #9392](https://github.com/omnigent-ai/omnigent/issues/9392) is resolved.
-pi pins no default model. The declared OpenCode Go provider and any other
-hosted provider remain selectable in-session.
+pi pins no default model. Hosted providers are declared without a default,
+so sessions choose them in an agent picker that lists them; Omnigent's pi
+picker omits the OpenCode Go models until
+[omnigent#19094](https://github.com/omnigent-ai/omnigent/issues/19094) is
+fixed.
 
 Both use the flake's pinned `nixpkgs-unstable` packages, served by
 `cache.nixos.org`. pi's community flake would add transitive inputs and a
