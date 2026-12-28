@@ -44,8 +44,7 @@ in `modules/apps/authentik.nix` beside the IDP.
   references and delete-before-create ordering hold, and a custom mapping's id
   is referenced with `propertyMappings.keyOf`. `grantTypes` defaults to `null`,
   which omits `grant_types`; declare `[ "authorization_code" "refresh_token" ]`
-  explicitly for a provider on authentik 2026.x. Grafana deliberately leaves it
-  unset, and changing that is a separately decidable compatibility concern.
+  explicitly for a provider on authentik 2026.x.
   Each entry also publishes read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`,
   `logoutUrl`, `authorizeUrl`, `tokenUrl` and `userInfoUrl` derived from its
   `slug` and the host's Authentik domain, with trailing slashes matching the

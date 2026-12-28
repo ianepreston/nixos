@@ -176,10 +176,7 @@ is created **fresh** — a new app, a new host, or a `recovery:all` /
 `bootstrap:reinstall` rebuild (which recreates every provider at once and would
 otherwise break all SSO simultaneously). `[authorization_code, refresh_token]`
 is authentik's own UI default and the right value for every app here, including
-`public`/PKCE clients. The option's `null` default omits the
-attribute; **Grafana deliberately leaves `grantTypes` unset** to preserve its
-existing blueprint, and deciding whether to set it for Grafana is a separate
-compatibility change. See
+`public`/PKCE clients. See
 [authentik.md](../agents/authentik.md#authentik-sso) for the full constraints.
 
 Other custom scope mappings and delete-before-create migration entries stay as

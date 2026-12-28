@@ -666,9 +666,7 @@
                       OAuth2 provider `grant_types`. `null` (the default)
                       omits the attribute from the blueprint; set
                       `[ "authorization_code" "refresh_token" ]` explicitly
-                      for providers on authentik 2026.x. Grafana deliberately
-                      leaves it unset, and setting it for Grafana is a
-                      separately decidable compatibility change.
+                      for providers on authentik 2026.x.
                     '';
                   };
                   propertyMappings = lib.mkOption {
