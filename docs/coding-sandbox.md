@@ -83,11 +83,11 @@ come from three places, each with a different owner:
 A project's own dependencies still belong in its `nix develop` devShell, which
 the guest realizes natively.
 
-The guest flake's `nixpkgs`, `nixpkgs-unstable`, and Home Manager inputs are
-this flake's own locked revisions (with their NAR hashes), so a workstation
-revision identifies the guest's bytes. `sandbox plan` prints them as `Guest
-pins`. Home Manager itself runs from that pinned input; nothing resolves a
-moving release branch at first boot.
+The guest flake's `nixpkgs`, `nixpkgs-unstable`, Home Manager, and Omnigent
+inputs are this flake's own locked revisions (with their NAR hashes), so a
+workstation revision identifies the guest's bytes. `sandbox plan` prints them
+as `Guest pins`. Home Manager itself runs from that pinned input; nothing
+resolves a moving release branch at first boot.
 
 A project may intentionally expose no host paths at all. Omit `[[mounts]]`
 from the visible specification; the agent then starts in its private
@@ -270,7 +270,10 @@ and fails provisioning if not. Two kinds of change behave differently:
   The launcher roots each VM's guest-profile store path (the
   `<instance>.guest-profile` link beside its recorded policy), so garbage
   collection can't remove a path an existing VM still mounts. `destroy` and
-  `delete` remove the root.
+  `delete` remove the root. When `[omnigent]` is declared, the NixOS seed also
+  exports the pinned `omnigent-host` package's base closure (the shared output
+  built by CI as part of `coding-sandbox-guest-packages`); the guest still
+  builds the small PATH wrapper around the selected agent bundles.
 
 `modules/programs/_coding-sandbox/fixtures/bundles/.sandbox.toml` is a
 credential-free fixture that selects every bundle and mounts nothing.
@@ -517,6 +520,136 @@ host. Use `sops/coding-sandbox.yaml` unless a server must read the value too,
 and then the narrowest file the servers can read: sops-nix
 installs a user's secrets all or nothing, so a missing key would also break
 that host's other user secrets.
+
+### Omnigent host
+
+A project may run an [Omnigent](https://github.com/omnigent-ai/omnigent) host
+inside the guest so the server's web or desktop UI drives agents under the
+VM's mount, network, and unprivileged-account boundary. Declare the server and
+the sandbox-only account the guest must log in as:
+
+```toml
+[profile]
+bundles = ["agent-claude-code", "agent-pi"] # these become the host's harnesses
+
+[omnigent]
+server_url = "https://omnigent.example.com"
+account = "sandbox@example.com"   # compare with GET /v1/me user_id
+```
+
+The schema is deliberately small:
+
+- `server_url` must be `https` with no userinfo, query, or fragment; a path is
+  allowed for servers mounted under a prefix. The hostname is normalized like
+  a network grant.
+- `account` is required and compared exactly with the server's
+  `/v1/me` `user_id`. In OIDC mode that is normally the account's email
+  address; the docs use an `example.com` address as an example.
+- No `harnesses` key: every selected `agent-*` bundle becomes a harness on the
+  host, and `[omnigent]` without an `agent-*` bundle is a validation error.
+- Unknown keys are rejected. The table is part of the recorded policy and of
+  the selected-profile digest, so changing it requires destroying and
+  recreating the VM.
+- `[environment]` may not set any `OMNIGENT_*` name while `[omnigent]` is
+  declared, so a project cannot redirect the host to another server or token
+  store behind the plan's back.
+- Databricks-fronted servers are not supported: `omnigent login` detects one
+  and fails because the packaged host has no `databricks` extra, and a stored
+  Databricks pointer is rejected rather than treated as an Omnigent login.
+  Self-hosted servers only.
+
+The network policy is never widened by `[omnigent]`. In `public` mode a
+public server needs nothing; an internal server needs an `internal_domains` or
+`internal_cidrs` grant, and an unreachable server shows `NOT GRANTED` in the
+plan and makes `sandbox start` refuse. In `restricted` mode the server's
+hostname must be listed in `public_domains` or `internal_domains`, and the
+pinned `omnigent-host` package's build fetch hosts (currently
+`registry.npmjs.org` and `files.pythonhosted.org`) must be in `public_domains`
+when the guest may build it.
+`open` mode is the explicit wide-open escape hatch. `omnigent-host` is in the
+guest flake from the same pinned input as `nixpkgs` and Home Manager; its base
+output is seeded on NixOS like the bundles, and on macOS the guest builds it.
+
+`sandbox plan` reports the server and its reach state, the account, the
+harnesses derived from the bundles, the package and its fetch hosts, the login
+command, and the fact that the login grant is revoked on destroy. Provisioning
+imports Omnigent's Home Manager module only when `[omnigent]` is declared, with
+all of Omnigent's own `harnesses.*` toggles off and the selected `agent-*`
+bundle packages in `extraPackages`. The host is a `systemd --user` service of
+`agent`. The unit is deliberately not enabled in `default.target`: linger is
+enabled on first boot only after the Home Manager switch and all startup
+scripts succeed, and on every boot a final provisioning step starts the unit
+only after persistent `/nix` mounts are in place, the firewall/proxy is loaded
+and, in restricted mode with `drop_github_after_provision = true`, the
+post-provision GitHub drop has completed. The unit loads the project's literal
+`[environment]` (and the guest-local proxy in restricted mode) with systemd
+unit quoting/escaping, and lists those names plus the proxy names in
+`OMNIGENT_RUNNER_ENV_PASSTHROUGH`, so Omnigent-launched sessions see the same
+environment as `sandbox shell`/`exec`.
+
+Log in interactively inside the guest after it starts:
+
+```sh
+sandbox start
+# Approve the browser login in a private window signed in as the sandbox
+# account, then:
+sandbox exec -- omnigent login --server https://omnigent.example.com
+```
+
+The login token lives only in the disposable guest home. Omnigent's host unit
+checks it in `ExecStartPre` before every start: it uses Omnigent's own
+`refresh_stored_token` so the token-file lock is respected, calls `GET /v1/me`
+with the stored token, and compares `user_id` with `[omnigent].account`. With
+no stored token, or an expired token that cannot be refreshed, it fails closed
+so the host process never starts unverified; the unit retries every 10s and
+starts after a successful login. On an account mismatch it refuses to connect,
+requests revocation of that login grant from the recorded server, clears the
+stored login (so guest code cannot keep a main-account token), and exits
+non-zero. The start confirmation says this explicitly. The reason is that the
+browser is already signed in to the operator's main account: approve the login
+from a private window signed in as the sandbox account.
+
+The unit needs `OMNIGENT_HOST_ID` and `OMNIGENT_HOST_NAME`. The launcher keeps
+a stable `{host_id, server_url, account}` record per instance under
+`${XDG_STATE_HOME:-~/.local/state}/coding-sandbox/<instance>.omnigent.json`,
+keeps it through `destroy`, and passes the host ID and instance name to the
+guest. Recreating the VM with the same server and account reuses its host
+entry; changing the server or account mints a new UUID, because the server
+refuses a host ID claimed by another account (HTTP 409). Upstream has no way
+to deregister an external host, so a host ID that changes leaves an old entry
+in the server's host picker.
+
+**Credentials in Omnigent sessions.** Omnigent-launched sessions do **not**
+receive `[github]`, `[secrets]`, or `[ssh]` grants: those are staged only for
+`sandbox shell` and `sandbox exec` (`session_prelude`). Agents started from
+Omnigent rely on each harness's own login inside the VM; there are no host
+credentials or model API keys passed to them.
+
+**Revocation and limits.** `sandbox destroy` (and `delete` when it has a
+readable policy record) stops the guest host, reads the guest's stored login
+over Lima's privileged transport, treats it as untrusted data, and sends only
+its refresh token (or access token) to the recorded policy's `server_url`
+`/oauth/revoke` over curl's stdin config, never as an argument or log. It then
+deletes the VM. A stopped VM is not booted: `destroy`/`delete` delete it and
+warn that the login was not revoked. On success the launcher prints
+`requested revocation of the Omnigent login for <account> at <server>` and
+notes that already-issued access tokens can last until they expire; it does
+not claim the response proves a grant existed, because the guest can write
+the token file and `/oauth/revoke` is idempotent. On failure it names the
+host for manual revocation in the server's settings and ends with `deleted,
+but the Omnigent login was NOT revoked`. A VM that was never logged in is a
+no-op. Upstream keeps a login grant for up to 30 days; revocation only checks
+tokens carrying `grant_id`, so the first login JWT and already-minted runner
+JWTs can remain valid until they expire.
+
+**Identity and sharing.** A host holds its owner's full authority and every
+runner receives an owner-wide token; upstream has no host-scoped token for an
+external machine. Keep the dedicated sandbox account and never log in with the
+operator's main account. To review work, sign in to the server as the sandbox
+account (a private browser window) and share each session with the main
+account at edit level; shared sessions appear in the main account's session
+list and can be driven from there. Automatic sharing, a second server
+hostname, and a sandbox-only server are out of scope.
 
 ### SSH observation grants
 
@@ -890,9 +1023,11 @@ transport account when diagnosing a policy: `limactl shell INSTANCE sudo nft
 list ruleset`, where `INSTANCE` comes from `sandbox plan`. The sandbox has no
 host credentials or forwarded SSH agent. The only credentials it can hold are
 a declared [GitHub session token](#github-session-credential), declared
-[session secrets](#session-secrets), and declared
-[SSH observation certificates](#ssh-observation-grants); there is no SSH
-forwarding or web UI.
+[session secrets](#session-secrets), declared
+[SSH observation certificates](#ssh-observation-grants), and an
+[Omnigent host login](#omnigent-host) in the guest home when `[omnigent]` is
+declared; there is no SSH forwarding or guest web UI (the Omnigent UI is the
+remote server, not a published guest port).
 
 ### Browser OAuth callbacks
 
@@ -1010,14 +1145,17 @@ on hold for any scripted caller:
   always the host's CPU architecture; there is no cross-architecture guest.
 - `.sandbox.toml` covers mount/network policy plus platform bundles, portable
   Home Manager modules, agent-only startup scripts, one-repository GitHub
-  session grants, named session secrets, and read-only SSH observation
-  grants. Other SSH access (shells, deploys, restarts, file transfer), a
-  `sandbox agent` launcher, and UI settings remain out of scope.
+  session grants, named session secrets, read-only SSH observation grants, and
+  an Omnigent host for a self-hosted server. Other SSH access (shells,
+  deploys, restarts, file transfer), a `sandbox agent` launcher, Databricks
+  fronted servers, and UI settings remain out of scope.
 - GitHub grants support only `contents` and `pull_requests`, and only on hosts
   that provision the App credentials (`terra` and `luna`, not yet `work`).
   Session secrets and SSH observation grants have the same host limit.
-- No deploy key, long-lived token, host SSH forwarding, web UI, or general
-  service publishing is available. Lima guest port forwarding is denied by default
-  except for explicitly declared loopback-only TCP browser callbacks.
+  Omnigent sessions receive none of those grants.
+- No deploy key, long-lived token, host SSH forwarding, guest web UI, or
+  general service publishing is available. Lima guest port forwarding is
+  denied by default except for explicitly declared loopback-only TCP browser
+  callbacks.
 - Public mode is the default for ordinary registries and external gateways;
   `restricted` mode requires declaring each additional public hostname.
