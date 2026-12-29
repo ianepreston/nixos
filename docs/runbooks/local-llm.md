@@ -897,17 +897,21 @@ directory and generated provider overlay; it remains a separate launch mode.
 writer, the same way. Enable it with `myOpenCode.enable = true`; contribute
 providers through `myOpenCode.providers` and other global settings (default
 model, search provider) through `myOpenCode.settings`, both in OpenCode's own
-schema with credentials as `{file:...}`/`{env:...}` references. OpenCode
-substitutes those when it loads the config and has no per-request credential
-command like pi's `!cmd`, so a renewable work token must be refreshed outside
-OpenCode into the referenced file or variable; the `opencode.nix` header says
-what that leaves unverified. With no contributions it installs only the CLI
-and leaves `~/.config/opencode` alone.
+schema with credentials as `{file:...}`/`{env:...}` references. Set
+`myOpenCode.npmRegistry` to wrap the CLI with `NPM_CONFIG_REGISTRY` for
+OpenCode's runtime plugin and package installs without changing the user's npm
+config. OpenCode substitutes config credential references when it loads the
+config and has no per-request credential command like pi's `!cmd`, so a
+renewable work token must be refreshed outside OpenCode into the referenced
+file or variable; the `opencode.nix` header says what that leaves unverified.
+With no contributions it installs only the CLI and leaves
+`~/.config/opencode` alone.
 Settings are owned where they are declared:
 
 | setting | owner |
 | --- | --- |
 | package | `myOpenCode.package` in `opencode.nix` (`vibes` publishes it as `myVibes.agentPackages.opencode`) |
+| runtime npm registry | `myOpenCode.npmRegistry` in `opencode.nix` |
 | personal fleet providers, `terra/code` default model, Exa search | `vibes` |
 | work providers and their authentication helpers | the private `nix-secrets` work Home Manager module |
 

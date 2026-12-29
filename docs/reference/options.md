@@ -4752,9 +4752,18 @@ Whether to enable the OpenCode coding agent.
 - **Example:** `true`
 - **Declared in:** [`modules/programs/opencode.nix`](../../modules/programs/opencode.nix)
 
+### `myOpenCode.npmRegistry`
+
+npm registry URL for OpenCode's runtime package installs (plugins, providers and other npm dependencies), exported to the wrapped CLI as NPM_CONFIG_REGISTRY. Null uses OpenCode's default registry.
+
+- **Type:** `null or string`
+- **Default:** `null`
+- **Example:** `"https://npm-proxy.example.com/"`
+- **Declared in:** [`modules/programs/opencode.nix`](../../modules/programs/opencode.nix)
+
 ### `myOpenCode.package`
 
-OpenCode package, shared by Linux and Darwin configurations.
+OpenCode package, shared by Linux and Darwin configurations. With `myOpenCode.npmRegistry` set, the CLI is wrapped to export that registry.
 
 - **Type:** `package`
 - **Default:** _computed from other options; see the declaration_

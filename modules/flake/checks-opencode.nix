@@ -1,14 +1,18 @@
 # Exercise the shared OpenCode module through real HM merging with synthetic
 # data: disabled, package-only (no managed file, so a user's opencode.jsonc is
-# left alone), private providers only, and providers merged with settings from
-# separate modules, plus the guard against `provider`/`$schema` in settings.
+# left alone), private providers only, providers merged with settings from
+# separate modules, the npmRegistry CLI wrapper, plus the guard against
+# `provider`/`$schema` in settings.
 { inputs, ... }:
 {
   perSystem =
     { pkgs, lib, ... }:
     let
       # A stand-in CLI so the scenarios never build or fetch OpenCode itself.
-      stub = pkgs.writeShellScriptBin "opencode" "exit 0";
+      # It prints NPM_CONFIG_REGISTRY so the registry wrapper can be checked.
+      stub = pkgs.writeShellScriptBin "opencode" ''
+        printf '%s' "''${NPM_CONFIG_REGISTRY-}"
+      '';
       evaluate =
         modules:
         inputs.home-manager.lib.homeManagerConfiguration {
@@ -58,6 +62,9 @@
       search = {
         myOpenCode.settings.websearch.provider = "exa";
       };
+      registry = {
+        myOpenCode.npmRegistry = "https://npm.example.invalid/";
+      };
 
       opencodeFiles =
         config: lib.filterAttrs (_: f: lib.hasPrefix ".config/opencode/" f.target) config.home.file;
@@ -87,6 +94,12 @@
           local
           search
         ]).config;
+      registryOnly =
+        (evaluate [
+          enabled
+          registry
+        ]).config;
+      registryPackage = registryOnly.myOpenCode.package;
       # The declared default, by name only, so no scenario evaluates it.
       defaultPackage = (evaluate [ ]).options.myOpenCode.package.default;
 
@@ -106,12 +119,17 @@
             "local"
             "private"
           ];
+        assert registryPackage != stub;
+        assert !(hasStub registryOnly);
+        assert lib.elem registryPackage registryOnly.home.packages;
+        assert opencodeFiles registryOnly == { };
         assert lib.getName defaultPackage == "opencode";
         assert rejected { provider.extra = { }; };
         assert rejected { "$schema" = "https://example.invalid/schema.json"; };
         {
           private = managed privateOnly;
           merged = managed merged;
+          registry = registryPackage;
         };
     in
     {
@@ -132,6 +150,7 @@
               .provider.local.options.apiKey == "{file:/path with spaces/api-key}" and
               .provider.local.models.code.limit.context == 32768
             ' ${valid.merged} > /dev/null
+            [ "$(${valid.registry}/bin/opencode)" = "https://npm.example.invalid/" ]
             touch "$out"
           '';
     };

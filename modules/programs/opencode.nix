@@ -1,7 +1,13 @@
 # One OpenCode installation and global opencode.json writer on Linux and
-# Darwin. Hosts contribute providers through myOpenCode.providers and other
-# global settings through myOpenCode.settings; with neither, only the CLI is
-# installed and ~/.config/opencode stays user-owned.
+# Darwin. Hosts contribute providers through myOpenCode.providers, other
+# global settings through myOpenCode.settings, and a runtime npm registry
+# through myOpenCode.npmRegistry; with none, only the CLI is installed and
+# ~/.config/opencode stays user-owned.
+#
+# OpenCode installs provider and plugin npm packages at runtime through its
+# embedded npm client, which inherits the process environment. npmRegistry
+# wraps the CLI to set NPM_CONFIG_REGISTRY for those installs without changing
+# the user's npm configuration; OpenCode's config schema has no registry key.
 #
 # OpenCode keeps providers and every other global setting in one file, so once
 # anything contributes, opencode.json is a read-only store symlink. Declare
@@ -46,7 +52,27 @@
         package = lib.mkOption {
           type = lib.types.package;
           default = pkgsUnstable.opencode;
-          description = "OpenCode package, shared by Linux and Darwin configurations.";
+          apply =
+            package:
+            if cfg.npmRegistry == null then
+              package
+            else
+              pkgs.symlinkJoin {
+                name = "${package.name}-npm-registry";
+                paths = [ package ];
+                nativeBuildInputs = [ pkgs.makeWrapper ];
+                meta = package.meta or { };
+                postBuild = ''
+                  wrapProgram "$out/bin/opencode" --set NPM_CONFIG_REGISTRY ${lib.escapeShellArg cfg.npmRegistry}
+                '';
+              };
+          description = "OpenCode package, shared by Linux and Darwin configurations. With `myOpenCode.npmRegistry` set, the CLI is wrapped to export that registry.";
+        };
+        npmRegistry = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "https://npm-proxy.example.com/";
+          description = "npm registry URL for OpenCode's runtime package installs (plugins, providers and other npm dependencies), exported to the wrapped CLI as NPM_CONFIG_REGISTRY. Null uses OpenCode's default registry.";
         };
         providers = lib.mkOption {
           type = lib.types.attrsOf json.type;
