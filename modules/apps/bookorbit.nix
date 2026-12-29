@@ -62,7 +62,10 @@
 #     (password in the Session ID field) or the session cookies
 #     `remix_userid:remix_userkey`; resolving a file spends one of the
 #     account's daily downloads
-#   - set the default destination to the ebook library
+#   - add the sources for audiobooks the same way, with a download client
+#     where a source needs one
+#   - set the default ebook and audiobook destinations
+#   - turn on request auto-grab and periodic re-search
 #   - leave plugin auto-update off
 #   - add a SABnzbd download client:
 #       URL:           http://host.containers.internal:18080
@@ -85,6 +88,49 @@
 #     rather than all of complete/: BookOrbit, including its indexer
 #     plugins, runs in one process with write access to these mounts, so
 #     exposing just the two requested categories limits that write access.
+#
+# ## Followed series and authors (`bookorbit-follower`)
+#
+# `bookorbit-follower` (modules/apps/_bookorbit/follower.py) runs daily from
+# `bookorbit-follower.timer` (Persistent) and files BookOrbit requests for new
+# releases of followed series and authors. It is driven by two collections
+# owned by the API key's user: `Following` follows ebooks and
+# `Following (audio)` follows audiobooks. Each book in a collection follows
+# the series it carries, or its author when the book has no series; the same
+# book in both collections is followed for both media kinds. Only releases on
+# or after a follow was first seen are filed; an ebook whose print edition or
+# work date is older than that counts as backlist. Fill older gaps on demand
+# with a manual `sudo bookorbit-follower --fill-gaps <series id|slug|name>`
+# run.
+# `sudo bookorbit-follower --dry-run` logs what would be held or filed after
+# the ownership checks without creating requests or writing state; plain
+# `sudo bookorbit-follower` runs the daily pass on demand. The wrapper starts
+# a transient systemd unit with the service's user, group, credentials, state
+# dir and environment; an exclusive state lock keeps timer and manual runs
+# from overlapping.
+#
+# State lives in /var/lib/containers/bookorbit/follower/state.json, inside the
+# container's preserved, backed-up state dir and outside data/, with resolved
+# follow targets, announced or undated works, and filed Hardcover book IDs
+# keyed by media kind.
+#
+# Credentials arrive through systemd LoadCredential:
+#   bookorbit/follower_api_key (host sops file): a BookOrbit API key owned by
+#     the user whose collections count, permissions `book_request_access` and
+#     `book_request_auto_approve`, not Administrator, expiry never.
+#   hardcover/api_token (server-shared.yaml): a Hardcover token with
+#     `read:catalog`.
+# A 401 from either API or a missing required collection fails the unit; one
+# unresolvable follow is logged and skipped.
+#
+# One-time operator setup per host before live filing:
+#   - create the `Following` and `Following (audio)` collections owned by the
+#     API key's user and add the books to follow;
+#   - create the BookOrbit API key and Hardcover token, and provision the two
+#     sops secrets.
+# Complete the Requests sources, destinations and automation settings listed
+# in the one-time UI setup section for both media kinds.
+{ inputs, ... }:
 let
   # renovate: datasource=git-refs depName=orbit-plugins/bookorbit-plugins-extra
   rev = "cd36dff78b6ea96dd6817fb699fd20561d658330";
@@ -128,16 +174,55 @@ in
       ...
     }:
     let
+      sopsFolder = (builtins.toString inputs.nix-secrets) + "/sops";
       bookorbitHost = "bookorbit.${hostSpec.serverDomain}";
       pg = config.myPostgresApp.bookorbit;
       libgenPlugin = mkLibgenPlugin pkgs;
       zlibraryPlugin = mkZlibraryPlugin pkgs;
+      # doCheck = false: ruff (git-hooks.nix) is the single Python authority;
+      # writePython3's flake8 pass conflicts with ruff-format's W503 style.
+      follower = pkgs.writers.writePython3 "bookorbit-follower" {
+        doCheck = false;
+      } (builtins.readFile ./_bookorbit/follower.py);
+      followerCommand = pkgs.writeShellApplication {
+        name = "bookorbit-follower";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.systemd
+        ];
+        text = ''
+          if [ "$(id -u)" -ne 0 ]; then
+            echo "bookorbit-follower: run as root with sudo" >&2
+            exit 1
+          fi
+          exec systemd-run \
+            --quiet --pipe --wait --collect \
+            --unit="bookorbit-follower-manual-$$" \
+            --property=Type=oneshot \
+            --property=User=${hostSpec.serverUser} \
+            --property=Group=${hostSpec.serverGroup} \
+            --property=StateDirectory=containers/bookorbit/follower \
+            --property=StateDirectoryMode=0750 \
+            --property=LoadCredential=bookorbit_api_key:${
+              config.sops.secrets."bookorbit/follower_api_key".path
+            } \
+            --property=LoadCredential=hardcover_api_token:${config.sops.secrets."hardcover/api_token".path} \
+            --setenv=BOOKORBIT_URL=${config.myServiceEndpoints.bookorbit.url} \
+            --setenv=STATE_FILE=/var/lib/containers/bookorbit/follower/state.json \
+            ${follower} "$@"
+        '';
+      };
       # 3000 is grafana's on the server hosts; pick a free port and let
       # the container's PORT match it (publish + caddy + app all agree).
       port = 3017;
     in
     {
-      myObservability.monitoredSystemdUnits = [ "podman-bookorbit" ];
+      environment.systemPackages = [ followerCommand ];
+
+      myObservability.monitoredSystemdUnits = [
+        "podman-bookorbit"
+        "bookorbit-follower"
+      ];
 
       myRecovery.apps.bookorbit = {
         kind = "postgres";
@@ -195,6 +280,12 @@ in
           "bookorbit/jwt_secret".sopsFile = hostSpec.sopsFile;
           "bookorbit/setup_bootstrap_token".sopsFile = hostSpec.sopsFile;
           "bookorbit/book_request_encryption_key".sopsFile = hostSpec.sopsFile;
+          # Read by bookorbit-follower through LoadCredential on each timer
+          # run; nothing to restart on rotation.
+          "bookorbit/follower_api_key".sopsFile = hostSpec.sopsFile;
+          # Hardcover account token shared across server hosts, like the
+          # Anna's Archive key; no restartUnits for the same reason.
+          "hardcover/api_token".sopsFile = "${sopsFolder}/server-shared.yaml";
         };
 
         # DATABASE_URL embeds the role password, so it (and the app secrets)
@@ -288,14 +379,59 @@ in
         ];
       };
 
-      # Place the pinned plugins in the container's /data tree before every
-      # start, overwriting UI-updated copies so the hash pins stay
-      # authoritative. The image's entrypoint repairs /data ownership before
-      # dropping to PUID:PGID.
-      systemd.services.podman-bookorbit.preStart = ''
-        install -D -m 0644 ${libgenPlugin} /var/lib/containers/bookorbit/data/plugins/indexers/libgen/index.mjs
-        install -D -m 0644 ${zlibraryPlugin} /var/lib/containers/bookorbit/data/plugins/indexers/zlibrary/index.mjs
-      '';
+      systemd = {
+        services = {
+          # Place the pinned plugins in the container's /data tree before
+          # every start, overwriting UI-updated copies so the hash pins stay
+          # authoritative. The image's entrypoint repairs /data ownership
+          # before dropping to PUID:PGID.
+          podman-bookorbit.preStart = ''
+            install -D -m 0644 ${libgenPlugin} /var/lib/containers/bookorbit/data/plugins/indexers/libgen/index.mjs
+            install -D -m 0644 ${zlibraryPlugin} /var/lib/containers/bookorbit/data/plugins/indexers/zlibrary/index.mjs
+          '';
+
+          bookorbit-follower = {
+            description = "Follow BookOrbit series and authors on Hardcover and file requests";
+            after = [
+              "podman-bookorbit.service"
+              "sops-install-secrets.service"
+            ];
+            wants = [
+              "podman-bookorbit.service"
+              "sops-install-secrets.service"
+            ];
+            serviceConfig = {
+              Type = "oneshot";
+              User = hostSpec.serverUser;
+              Group = hostSpec.serverGroup;
+              ExecStart = follower;
+              # Inside the container app's preserved + backed-up state dir,
+              # outside data/ (the image re-owns /data), so no separate
+              # myAppState entry.
+              StateDirectory = "containers/bookorbit/follower";
+              StateDirectoryMode = "0750";
+              LoadCredential = [
+                "bookorbit_api_key:${config.sops.secrets."bookorbit/follower_api_key".path}"
+                "hardcover_api_token:${config.sops.secrets."hardcover/api_token".path}"
+              ];
+              Environment = [
+                "BOOKORBIT_URL=${config.myServiceEndpoints.bookorbit.url}"
+                "STATE_FILE=/var/lib/containers/bookorbit/follower/state.json"
+              ];
+            };
+          };
+        };
+
+        timers.bookorbit-follower = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*-*-* 06:00:00";
+            # Catch up after a host was down at 06:00.
+            Persistent = true;
+            Unit = "bookorbit-follower.service";
+          };
+        };
+      };
 
       myCaddy.apps.bookorbit = {
         host = bookorbitHost;

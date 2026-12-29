@@ -525,10 +525,10 @@
     },
     "nix-secrets": {
       "locked": {
-        "lastModified": 1798468447,
-        "narHash": "sha256-y1Ij8F+q6zEQFEdbKgR/PXa/gjDiPGYf3K4xW1hBu8Y=",
+        "lastModified": 1798510033,
+        "narHash": "sha256-nYnwv25MpQydIF89y3EvZClfqPrGLcgqcKmotQT4ELY=",
         "ref": "main",
-        "rev": "ab4a412223816d2ebbfd530720070bb7dcff64f2",
+        "rev": "bd7dc67718db0ec60109d0c58d4e8e95eb96f930",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"
