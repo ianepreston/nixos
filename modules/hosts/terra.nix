@@ -23,6 +23,7 @@
       gaming
       keyd
       basalt
+      claude-usage
       moonshine
       nix-cache-client
       nvidia-rtx5080

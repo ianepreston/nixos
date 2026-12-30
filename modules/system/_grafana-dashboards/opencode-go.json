@@ -1,10 +1,11 @@
 {
   "uid": "homelab-opencode-go",
-  "title": "OpenCode Go",
+  "title": "OpenCode Go and Claude",
   "tags": [
     "homelab",
     "llm",
-    "opencode"
+    "opencode",
+    "claude"
   ],
   "editable": true,
   "schemaVersion": 41,
@@ -364,13 +365,241 @@
       }
     },
     {
+      "id": 16,
+      "type": "row",
+      "title": "Claude usage",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "gauge",
+      "title": "Claude usage by window",
+      "description": "Share of each Claude subscription window used, from Claude Code's status line on terra. The last reported value is kept for up to 7 days while terra is unreachable; windows whose reset time has passed are hidden.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "last_over_time(claude_usage_percent[7d]) and on(job, instance, window) (last_over_time(claude_usage_resets_at_seconds[7d]) > time())",
+          "legendFormat": "{{window}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdMarkers": true
+      },
+      "id": 17,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 8,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Claude resets in",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "(last_over_time(claude_usage_resets_at_seconds[7d]) > time()) - time()",
+          "legendFormat": "{{window}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "id": 18,
+      "gridPos": {
+        "x": 8,
+        "y": 16,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Time until each Claude window resets from the last reported value (kept up to 7 days while terra is unreachable), hidden once that reset time has passed."
+    },
+    {
+      "type": "stat",
+      "title": "Claude data age",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "time() - last_over_time(claude_usage_updated_timestamp_seconds[45d])",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "no data in last 45d"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 19,
+      "gridPos": {
+        "x": 14,
+        "y": 16,
+        "w": 10,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Time since the status line last reported changed usage values, kept up to 45 days while terra is unreachable. It also grows while Claude Code is active but reports the same percentages; a sleeping or idle workstation shows growing age rather than alerting."
+    },
+    {
+      "type": "timeseries",
+      "title": "Claude usage over 7 days",
+      "timeFrom": "7d",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "claude_usage_percent and on(job, instance, window) (claude_usage_resets_at_seconds > time())",
+          "legendFormat": "{{window}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 20,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Claude's five-hour and seven-day windows over the last 7 days; expired windows are hidden."
+    },
+    {
       "id": 7,
       "type": "row",
       "title": "Peak-hour pricing",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 15,
+        "y": 30,
         "w": 24,
         "h": 1
       },
@@ -610,7 +839,7 @@
       "id": 8,
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 31,
         "w": 14,
         "h": 8
       },
@@ -696,7 +925,7 @@
       "id": 9,
       "gridPos": {
         "x": 14,
-        "y": 16,
+        "y": 31,
         "w": 10,
         "h": 8
       },
@@ -712,7 +941,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 39,
         "w": 24,
         "h": 1
       },
@@ -871,7 +1100,7 @@
       "id": 11,
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 40,
         "w": 12,
         "h": 10
       },
@@ -1013,7 +1242,7 @@
       "id": 12,
       "gridPos": {
         "x": 12,
-        "y": 25,
+        "y": 40,
         "w": 12,
         "h": 10
       },
@@ -1194,7 +1423,7 @@
       "id": 13,
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 50,
         "w": 24,
         "h": 12
       },
@@ -1210,7 +1439,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 62,
         "w": 24,
         "h": 1
       },
@@ -1468,7 +1697,7 @@
       "id": 15,
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 63,
         "w": 24,
         "h": 14
       },
