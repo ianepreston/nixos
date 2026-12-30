@@ -27,6 +27,7 @@ let
     nixpkgs = pin "nixpkgs";
     nixpkgs-unstable = pin "nixpkgs-unstable";
     home-manager = pin "home-manager";
+    omnigent = pin "omnigent";
   };
   # A literal attrset in the rendered flake: flake inputs cannot be computed.
   githubInput = owner: repo: name: extra: ''
@@ -85,9 +86,19 @@ in
         coding-sandbox-guest-packages =
           let
             sets = guestSets system;
+            omnigentHost = inputs.omnigent.packages.${system}.omnigent-host.override {
+              harnessPackages = [ ];
+              extraPackages = [ ];
+            };
           in
           sets.pkgs.linkFarm "coding-sandbox-guest-packages" (
-            map (name: {
+            [
+              {
+                name = "omnigent-host";
+                path = omnigentHost;
+              }
+            ]
+            ++ map (name: {
               inherit name;
               path = sets.pkgs.linkFarmFromDrvs "coding-sandbox-bundle-${name}" (importBundle sets name).packages;
             }) bundleNames
@@ -210,13 +221,32 @@ in
       # A NixOS launcher builds the selected bundles only when it creates a
       # VM, from the guest flake's `sandboxBundles` output.
       guestBundle = importBundle (guestSets guestSystem);
+      guestOmnigentHost = inputs.omnigent.packages.${guestSystem}.omnigent-host.override {
+        harnessPackages = [ ];
+        extraPackages = [ ];
+      };
       # The trusted catalog a project selects from by name. Each bundle's
       # source digest is policy (changing it requires recreating a VM); its
       # store paths follow the lock and are displayed and verified, not
-      # compared.
+      # compared. The Omnigent host package follows the pinned input the same
+      # way; its fetch hosts are declared here for restricted-mode checks.
       bundleCatalog = pkgs.writeText "coding-sandbox-bundles.json" (
         builtins.toJSON {
           pins = guestPins;
+          omnigent = {
+            description = "Omnigent host; runs agent sessions for the server from inside the guest";
+            fetch_domains = [
+              "registry.npmjs.org"
+              "files.pythonhosted.org"
+            ];
+            packages = [
+              {
+                name = lib.getName guestOmnigentHost;
+                version = lib.getVersion guestOmnigentHost;
+                path = builtins.unsafeDiscardStringContext guestOmnigentHost.outPath;
+              }
+            ];
+          };
           bundles = lib.genAttrs bundleNames (
             name:
             let
@@ -254,9 +284,13 @@ in
             home-manager = ${
               githubInput "nix-community" "home-manager" "home-manager" ''inputs.nixpkgs.follows = "nixpkgs";''
             };
+            omnigent = ${
+              githubInput "ianepreston" "omnigent-nix" "omnigent"
+                ''inputs.nixpkgs.follows = "nixpkgs-unstable"; inputs.home-manager.follows = "home-manager";''
+            };
           };
 
-          outputs = { nixpkgs, nixpkgs-unstable, home-manager, ... }:
+          outputs = { nixpkgs, nixpkgs-unstable, home-manager, omnigent, ... }:
             let
               system = "${guestSystem}";
               inherit (nixpkgs) lib;
@@ -268,6 +302,17 @@ in
                 inherit (sets) pkgs pkgsUnstable;
                 inherit lib;
               };
+              agentBundles = builtins.filter (name: lib.hasPrefix "agent-" name) selected;
+              agentPackages = lib.concatMap (name: (bundle name).packages) agentBundles;
+              omnigentHost = omnigent.packages.''${system}.omnigent-host;
+              omnigentPython = omnigentHost.passthru.pythonEnv;
+              systemdEnvironment = import ./systemd-env.nix { inherit lib; };
+              # `coding-sandbox.sh` writes this module data only for a project
+              # with [omnigent]; existing profiles without it stay unchanged.
+              omnigentData =
+                if builtins.pathExists ./sandbox-omnigent.json
+                then builtins.fromJSON (builtins.readFile ./sandbox-omnigent.json)
+                else null;
             in
             {
               # Activation uses this flake's own pinned Home Manager rather
@@ -281,6 +326,14 @@ in
               sandboxBundles = lib.genAttrs [ ${
                 lib.concatMapStringsSep " " (name: ''"${name}"'') bundleNames
               } ] (name: sets.pkgs.linkFarmFromDrvs "coding-sandbox-bundle-''${name}" (bundle name).packages);
+
+              # The base host package closure (Omnigent's Python runtime and
+              # web assets) can be seeded like the bundles; the guest still
+              # builds the small PATH wrapper around the selected harnesses.
+              sandboxOmnigentHost = omnigentHost.override {
+                harnessPackages = [ ];
+                extraPackages = [ ];
+              };
 
               homeConfigurations.agent = home-manager.lib.homeManagerConfiguration {
                 inherit (sets) pkgs;
@@ -313,6 +366,45 @@ in
                   # guest evaluates the flake. It imports only guest paths that
                   # the host policy resolved beneath declared mounts.
                   ./sandbox-profile.nix
+                ] ++ lib.optionals (omnigentData != null) [
+                  omnigent.homeManagerModules.omnigent
+                  {
+                    programs.omnigent.host = {
+                      enable = true;
+                      serverUrl = omnigentData.server_url;
+                      autoStart = true;
+                      harnesses = {
+                        codex.enable = false;
+                        claude-code.enable = false;
+                        opencode.enable = false;
+                        goose.enable = false;
+                      };
+                      extraPackages = agentPackages;
+                    };
+                    systemd.user.services.omnigent-host = {
+                      # The unit is started explicitly after each boot's
+                      # provisioning and network narrowing, never by
+                      # default.target while lingering.
+                      Install.WantedBy = lib.mkForce [ ];
+                      Service = {
+                        Environment = lib.mapAttrsToList systemdEnvironment (
+                          omnigentData.environment // {
+                            OMNIGENT_HOST_ID = omnigentData.host_id;
+                            OMNIGENT_HOST_NAME = omnigentData.host_name;
+                            OMNIGENT_RUNNER_ENV_PASSTHROUGH = lib.concatStringsSep "," omnigentData.runner_env_passthrough;
+                          }
+                        );
+                        ExecStartPre = [
+                        (lib.escapeShellArgs [
+                          "''${omnigentPython}/bin/python3"
+                          "''${./omnigent-identity-check.py}"
+                          omnigentData.server_url
+                          omnigentData.account
+                        ])
+                        ];
+                      };
+                    };
+                  }
                 ];
               };
             };
@@ -324,6 +416,8 @@ in
         mkdir -p "$out/bundles"
         cp ${guestFlake} "$out/flake.nix"
         cp ${./_coding-sandbox/guest-pkgs.nix} "$out/guest-pkgs.nix"
+        cp ${./_coding-sandbox/omnigent-identity-check.py} "$out/omnigent-identity-check.py"
+        cp ${./_coding-sandbox/systemd-env.nix} "$out/systemd-env.nix"
         cp ${bundleDir}/*.nix "$out/bundles/"
       '';
 

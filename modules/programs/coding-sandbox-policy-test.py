@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import importlib.util
+import io
 import ipaddress
 import json
 import os
@@ -12,11 +14,15 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import types
 import unittest
+import urllib.error
 from pathlib import Path
 
 POLICY_PATH = Path(sys.argv.pop(1)).resolve()
 SANDBOX_PATH = Path(sys.argv.pop(1)).resolve()
+IDENTITY_PATH = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
 SPEC = importlib.util.spec_from_file_location("coding_sandbox_policy", POLICY_PATH)
 assert SPEC and SPEC.loader
 POLICY = importlib.util.module_from_spec(SPEC)
@@ -45,6 +51,21 @@ def bundle_catalog(uv_digest: str = "a", uv_path: str = "uv-0.13.7") -> dict:
             "nixpkgs": {"rev": "b349185bb79c7cf7ad8e", "narHash": "sha256-x"},
             "nixpkgs-unstable": {"rev": "d5cc6833999746cffdfe", "narHash": "sha256-y"},
             "home-manager": {"rev": "6eb2d33d1d0c95a37ef6", "narHash": "sha256-z"},
+            "omnigent": {
+                "rev": "b3c24cabc17865ee8a0efab0704fae33603f5b44",
+                "narHash": "sha256-w",
+            },
+        },
+        "omnigent": {
+            "description": "Omnigent host; runs agent sessions for the server from inside the guest",
+            "fetch_domains": ["registry.npmjs.org", "files.pythonhosted.org"],
+            "packages": [
+                {
+                    "name": "omnigent-host",
+                    "version": "0.27.0",
+                    "path": "/nix/store/omnigent-host-0.27.0",
+                }
+            ],
         },
         "bundles": {
             "uv": {
@@ -64,6 +85,18 @@ def bundle_catalog(uv_digest: str = "a", uv_path: str = "uv-0.13.7") -> dict:
                         "name": "pi-coding-agent",
                         "version": "1.5.2",
                         "path": "/nix/store/pi-coding-agent-1.5.2",
+                    }
+                ],
+            },
+            "agent-claude-code": {
+                "description": "Claude Code client only",
+                "commands": ["claude"],
+                "digest": "sha256:c",
+                "packages": [
+                    {
+                        "name": "claude-code",
+                        "version": "2.1.358",
+                        "path": "/nix/store/claude-code-2.1.358",
                     }
                 ],
             },
@@ -968,7 +1001,7 @@ class PolicyTest(unittest.TestCase):
         plan = launcher("plan")
         self.assertIn(
             "Guest pins:   home-manager 6eb2d33d1d0c, nixpkgs b349185bb79c,"
-            " nixpkgs-unstable d5cc68339997",
+            " nixpkgs-unstable d5cc68339997, omnigent b3c24cabc178",
             plan,
         )
         self.assertIn("    bundle: uv [sha256:a]\n", plan)
@@ -2235,6 +2268,1090 @@ esac
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SANDBOX_VM_TYPE", result.stderr)
+
+    # --- [omnigent] host ---------------------------------------------------
+
+    OMNIGENT_SERVER = "https://omnigent.example.com"
+    OMNIGENT_ACCOUNT = "sandbox@example.com"
+
+    def omnigent_config(self, extra: str = "", bundles: str = '["agent-pi"]') -> str:
+        return (
+            f"[profile]\nbundles = {bundles}\n\n"
+            f'[omnigent]\nserver_url = "{self.OMNIGENT_SERVER}"\n'
+            f'account = "{self.OMNIGENT_ACCOUNT}"\n{extra}'
+        )
+
+    def resolve_to(self, mapping: dict[str, str] | list[str]):
+        original = POLICY.resolve
+        self.addCleanup(setattr, POLICY, "resolve", original)
+
+        def fake(domain: str):
+            value = (
+                mapping.get(domain, "203.0.113.10")
+                if isinstance(mapping, dict)
+                else mapping
+            )
+            values = value if isinstance(value, list) else [value]
+            return [ipaddress.ip_address(item) for item in values]
+
+        POLICY.resolve = fake
+
+    def omnigent_policy(
+        self,
+        extra: str = "",
+        *,
+        mode: str | None = None,
+        bundles: str = '["agent-pi"]',
+        catalog: dict | None = None,
+        coverage: bool = True,
+        resolve: dict[str, str] | str = "203.0.113.10",
+    ) -> tuple[Path, dict]:
+        self.resolve_to(resolve)
+        root = self.config(self.omnigent_config(extra, bundles))
+        policy = POLICY.render_policy(
+            root,
+            mode,
+            catalog or bundle_catalog(),
+            coverage=coverage,
+        )
+        return root, policy
+
+    def run_launcher_policy(
+        self,
+        root: Path,
+        policy: dict,
+        step: str,
+        *,
+        stdin: str | None = None,
+        backend: dict | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        policy_file = root / "rendered-policy.json"
+        policy_file.write_text(json.dumps(policy))
+        harness = (
+            f"source <(sed '$d' \"{SANDBOX_PATH}\")\n"
+            'load_policy() { policy_json=$(cat "$TEST_POLICY"); network_mode=$(jq -r \'.mode\' <<<"$policy_json"); }\n'
+            f'parse_target "{root}"\n{step}\n'
+        )
+        environment = {
+            **os.environ,
+            "HOME": str(root),
+            "XDG_STATE_HOME": str(root / "state"),
+            "SANDBOX_GUEST_PROFILE": "/nix/store/fixed-sandbox-profile",
+            "TEST_POLICY": str(policy_file),
+            **(backend or QEMU_BACKEND),
+            **(extra_env or {}),
+        }
+        return subprocess.run(
+            ["bash", "-c", harness],
+            input=stdin,
+            capture_output=True,
+            check=False,
+            env=environment,
+            text=True,
+        )
+
+    def test_omnigent_schema_digest_and_environment_reservation(self) -> None:
+        catalog = bundle_catalog()
+        self.resolve_to("203.0.113.10")
+        root = self.config(
+            '[profile]\nbundles = ["agent-claude-code", "agent-pi"]\n\n'
+            '[omnigent]\nserver_url = "https://Omnigent.Example.COM/prefix/"\n'
+            'account = "sandbox@example.com"\n'
+        )
+        policy = POLICY.render_policy(root, None, catalog)
+        self.assertEqual(
+            policy["omnigent"],
+            {
+                "server_url": "https://omnigent.example.com/prefix",
+                "account": "sandbox@example.com",
+                "harnesses": ["claude-code", "pi"],
+                "fetch_domains": ["registry.npmjs.org", "files.pythonhosted.org"],
+                "packages": catalog["omnigent"]["packages"],
+            },
+        )
+        self.assertNotIn("coverage", policy["omnigent"])
+        covered = POLICY.render_policy(root, None, catalog, coverage=True)
+        self.assertEqual(covered["omnigent"]["coverage"], "public internet")
+        digest = policy["profile"]["digest"]
+        self.assertIn("omnigent", json.dumps(policy, sort_keys=True))
+        changed_digest_config = self.config(
+            '[profile]\nbundles = ["agent-claude-code", "agent-pi"]\n\n'
+            '[omnigent]\nserver_url = "https://other.example.com"\n'
+            'account = "sandbox@example.com"\n'
+        )
+        self.assertNotEqual(
+            POLICY.render_policy(changed_digest_config, None, catalog)["profile"][
+                "digest"
+            ],
+            digest,
+        )
+        self.assertEqual(
+            POLICY.render_policy(root, None, catalog)["profile"]["digest"], digest
+        )
+        # Absent [omnigent] keeps the recorded policy shape unchanged.
+        self.assertNotIn(
+            "omnigent", POLICY.render_policy(self.config(""), None, catalog)
+        )
+        # OMNIGENT_* literals are ordinary environment only without [omnigent].
+        self.assertEqual(
+            POLICY.render_policy(
+                self.config('[environment]\nOMNIGENT_DATA_DIR = "/tmp/x"\n'),
+                None,
+                catalog,
+            )["environment"],
+            {"OMNIGENT_DATA_DIR": "/tmp/x"},
+        )
+        for text, message in (
+            (
+                self.omnigent_config().replace(
+                    '[profile]\nbundles = ["agent-pi"]\n\n', ""
+                ),
+                "requires at least one agent-\\* bundle",
+            ),
+            (
+                self.omnigent_config(bundles='["uv"]'),
+                "requires at least one agent-\\* bundle",
+            ),
+            (
+                '[profile]\nbundles = ["agent-pi"]\n\n[omnigent]\naccount = "x"\n',
+                "server_url is required",
+            ),
+            (
+                '[profile]\nbundles = ["agent-pi"]\n\n[omnigent]\nserver_url = "https://x.example.com"\n',
+                "account is required",
+            ),
+            (
+                self.omnigent_config().replace(
+                    "https://omnigent.example.com", "http://omnigent.example.com"
+                ),
+                "must use https",
+            ),
+            (
+                self.omnigent_config().replace(
+                    "https://omnigent.example.com",
+                    "https://user:pass@omnigent.example.com",
+                ),
+                "must not include userinfo",
+            ),
+            (
+                self.omnigent_config().replace(
+                    "https://omnigent.example.com",
+                    "https://omnigent.example.com/path?x=1",
+                ),
+                "query or fragment",
+            ),
+            (
+                self.omnigent_config().replace(
+                    "https://omnigent.example.com", "https://omnigent.example.com#frag"
+                ),
+                "query or fragment",
+            ),
+            (
+                self.omnigent_config().replace(
+                    "https://omnigent.example.com", "https://omnigent.example.com extra"
+                ),
+                "whitespace",
+            ),
+            (
+                self.omnigent_config().replace(
+                    'account = "sandbox@example.com"', 'account = "two words"'
+                ),
+                "whitespace",
+            ),
+            (
+                self.omnigent_config().replace(
+                    'account = "sandbox@example.com"', 'account = ""'
+                ),
+                "non-empty string",
+            ),
+            (
+                self.omnigent_config(extra='harnesses = ["pi"]\n'),
+                "unknown omnigent key",
+            ),
+            (
+                self.omnigent_config(
+                    extra='[environment]\nOMNIGENT_DATA_DIR = "/tmp/x"\n'
+                ),
+                "must not set OMNIGENT_DATA_DIR",
+            ),
+        ):
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(POLICY.PolicyError, message),
+            ):
+                POLICY.render_policy(self.config(text), None, catalog)
+        no_catalog = bundle_catalog()
+        no_catalog.pop("omnigent")
+        with self.assertRaisesRegex(
+            POLICY.PolicyError, "does not offer an Omnigent host"
+        ):
+            POLICY.render_policy(root, None, no_catalog)
+
+    def test_omnigent_reach_in_all_modes_and_restricted_fetch_hosts(self) -> None:
+        catalog = bundle_catalog()
+        # Public mode: public server, internal grant, CIDR grant, missing grant, open.
+        self.resolve_to(
+            {
+                "omnigent.example.com": "203.0.113.10",
+                "omnigent.internal.example": "100.64.0.5",
+            }
+        )
+        root = self.config(self.omnigent_config())
+        self.assertEqual(
+            POLICY.render_policy(root, None, catalog, coverage=True)["omnigent"][
+                "coverage"
+            ],
+            "public internet",
+        )
+        internal_text = self.omnigent_config().replace(
+            "https://omnigent.example.com", "https://omnigent.internal.example"
+        )
+        internal_root = self.config(
+            internal_text
+            + '\n[network]\ninternal_domains = ["omnigent.internal.example"]\n'
+        )
+        self.assertEqual(
+            POLICY.render_policy(internal_root, None, catalog, coverage=True)[
+                "omnigent"
+            ]["coverage"],
+            "granted",
+        )
+        missing = self.config(internal_text)
+        self.assertEqual(
+            POLICY.render_policy(missing, None, catalog, coverage=True)["omnigent"][
+                "coverage"
+            ],
+            "NOT GRANTED",
+        )
+        cidr = self.config(
+            internal_text + '\n[network]\ninternal_cidrs = ["100.64.0.0/24"]\n'
+        )
+        self.assertEqual(
+            POLICY.render_policy(cidr, None, catalog, coverage=True)["omnigent"][
+                "coverage"
+            ],
+            "granted by internal_cidrs",
+        )
+        self.assertEqual(
+            POLICY.render_policy(missing, "open", catalog, coverage=True)["omnigent"][
+                "coverage"
+            ],
+            "open network",
+        )
+        # [omnigent] never adds network reach of its own.
+        public_policy = POLICY.render_policy(root, None, catalog, coverage=True)
+        self.assertEqual(public_policy["grants_v4"], [])
+        self.assertEqual(public_policy["internal_cidrs"], [])
+
+        # Restricted mode requires both the server host and the host package's
+        # fetch hosts to be declared.
+        restricted_text = self.omnigent_config() + '\n[network]\nmode = "restricted"\n'
+        restricted_root = self.config(restricted_text)
+        with self.assertRaisesRegex(
+            POLICY.PolicyError,
+            "omnigent server host omnigent.example.com must be in",
+        ):
+            POLICY.render_policy(restricted_root, None, catalog, coverage=True)
+        restricted_root = self.config(
+            restricted_text + 'public_domains = ["omnigent.example.com"]\n'
+        )
+        with self.assertRaisesRegex(POLICY.PolicyError, "files.pythonhosted.org"):
+            POLICY.render_policy(restricted_root, None, catalog, coverage=True)
+        restricted_root = self.config(
+            restricted_text
+            + 'public_domains = ["omnigent.example.com", "registry.npmjs.org"]\n'
+        )
+        with self.assertRaisesRegex(POLICY.PolicyError, "files.pythonhosted.org"):
+            POLICY.render_policy(restricted_root, None, catalog, coverage=True)
+        restricted_root = self.config(
+            restricted_text
+            + 'public_domains = ["omnigent.example.com", "registry.npmjs.org", "files.pythonhosted.org"]\n'
+        )
+        restricted = POLICY.render_policy(restricted_root, None, catalog, coverage=True)
+        self.assertEqual(
+            restricted["omnigent"]["coverage"], "granted by public_domains"
+        )
+        internal_restricted = self.config(
+            internal_text
+            + '\n[network]\nmode = "restricted"\n'
+            + 'internal_domains = ["omnigent.internal.example"]\n'
+            + 'public_domains = ["registry.npmjs.org", "files.pythonhosted.org"]\n'
+        )
+        internal_policy = POLICY.render_policy(
+            internal_restricted, None, catalog, coverage=True
+        )
+        self.assertEqual(internal_policy["omnigent"]["coverage"], "granted")
+
+    def test_omnigent_plan_confirmation_and_start_refusal(self) -> None:
+        root, policy = self.omnigent_policy()
+        plan = self.run_launcher_policy(root, policy, "show_plan")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        for expected in (
+            "  Omnigent host:\n",
+            "    server: https://omnigent.example.com (public internet)\n",
+            "    account: sandbox@example.com (sandbox-only identity; never the operator's main account)\n",
+            "    harnesses: pi (from the selected agent bundles)\n",
+            "    runs as: agent, user service started after profile activation and startup scripts\n",
+            "    login: interactive, inside the guest: sandbox exec -- omnigent login --server https://omnigent.example.com\n",
+            "    sessions: Omnigent-launched agents get none of [github], [secrets], or [ssh]; log in each harness inside the VM\n",
+            "    destroy: revokes this guest's login grant before deleting the disk\n",
+            "the Omnigent host login, held in\nthe guest home for the VM's lifetime",
+        ):
+            self.assertIn(expected, plan.stdout)
+        no_omnigent_root = self.config("")
+        no_omnigent = POLICY.render_policy(no_omnigent_root, None, bundle_catalog())
+        absent = self.run_launcher_policy(no_omnigent_root, no_omnigent, "show_plan")
+        self.assertEqual(absent.returncode, 0, absent.stderr)
+        self.assertIn("  Omnigent host: none\n", absent.stdout)
+
+        # Confirmation phrases follow the WITH/AND pattern, with Omnigent last.
+        for changes, mode, expected in (
+            ({}, "public", "START PUBLIC WITH OMNIGENT"),
+            (
+                {"github": {"repository": "o/r", "permissions": {"contents": "read"}}},
+                "public",
+                "START PUBLIC WITH GITHUB AND OMNIGENT",
+            ),
+            (
+                {
+                    "github": {
+                        "repository": "o/r",
+                        "permissions": {"contents": "read"},
+                    },
+                    "secrets": [
+                        {
+                            "name": "llm",
+                            "env": "LLAMA_API_KEY",
+                            "description": "x",
+                            "domains": [],
+                            "coverage": {},
+                        }
+                    ],
+                },
+                "restricted",
+                "START RESTRICTED WITH GITHUB AND SECRETS AND OMNIGENT",
+            ),
+            ({}, "open", "OPEN NETWORK WITH OMNIGENT"),
+        ):
+            with self.subTest(mode=mode, expected=expected):
+                configured = json.loads(json.dumps(policy))
+                configured["mode"] = mode
+                for key, value in changes.items():
+                    configured[key] = value
+                result = self.run_launcher_policy(
+                    root,
+                    configured,
+                    "assume_yes=false; confirm_start",
+                    stdin=expected + "\n",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"Type {expected} to create this VM:", result.stdout)
+                self.assertIn(
+                    "Omnigent host: after you log in, this VM runs agent sessions for",
+                    result.stdout,
+                )
+                self.assertIn(f"as {self.OMNIGENT_ACCOUNT}.", result.stdout)
+                self.assertIn(
+                    "Log in only as a sandbox-only account. Never use your main account.",
+                    result.stdout,
+                )
+                self.assertIn(
+                    f"Approve the login from a private window signed in as {self.OMNIGENT_ACCOUNT}.",
+                    result.stdout,
+                )
+
+        # A public server that is not reachable is shown as NOT GRANTED, and
+        # start refuses rather than asking for confirmation.
+        unreachable = json.loads(json.dumps(policy))
+        unreachable["omnigent"]["coverage"] = "NOT GRANTED"
+        refused = self.run_launcher_policy(
+            root,
+            unreachable,
+            "check_host() { :; }; limactl() { return 0; }; start",
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(
+            "server: https://omnigent.example.com (NOT GRANTED)", refused.stdout
+        )
+        self.assertIn("is not reachable under network mode public", refused.stderr)
+        self.assertNotIn("Type START", refused.stdout)
+
+    def test_omnigent_identity_record_reuse_and_reset(self) -> None:
+        root = self.config(self.omnigent_config())
+        self.resolve_to("203.0.113.10")
+        policy = POLICY.render_policy(root, None, bundle_catalog(), coverage=True)
+        step = "ensure_omnigent_identity; printf '%s' \"$omnigent_host_id\""
+        first = self.run_launcher_policy(root, policy, step)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        host_id = first.stdout.strip()
+        self.assertRegex(host_id, r"^[0-9a-f]{32}$")
+        record_file = next((root / "state/coding-sandbox").glob("*.omnigent.json"))
+        self.assertEqual(
+            json.loads(record_file.read_text()),
+            {
+                "host_id": host_id,
+                "server_url": self.OMNIGENT_SERVER,
+                "account": self.OMNIGENT_ACCOUNT,
+            },
+        )
+        second = self.run_launcher_policy(root, policy, step)
+        self.assertEqual(second.stdout.strip(), host_id)
+
+        changed_account = json.loads(json.dumps(policy))
+        changed_account["omnigent"]["account"] = "other@example.com"
+        third = self.run_launcher_policy(root, changed_account, step)
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertNotEqual(third.stdout.strip(), host_id)
+        self.assertRegex(third.stdout.strip(), r"^[0-9a-f]{32}$")
+        self.assertEqual(
+            json.loads(record_file.read_text())["account"], "other@example.com"
+        )
+
+        changed_server = json.loads(json.dumps(changed_account))
+        changed_server["omnigent"]["server_url"] = "https://other.example.com"
+        fourth = self.run_launcher_policy(root, changed_server, step)
+        self.assertEqual(fourth.returncode, 0, fourth.stderr)
+        self.assertNotEqual(fourth.stdout.strip(), third.stdout.strip())
+        self.assertEqual(
+            json.loads(record_file.read_text())["server_url"],
+            "https://other.example.com",
+        )
+        # A destroyed VM's identity record survives.
+        record_file.rename(root / "state/coding-sandbox/kept.omnigent.json")
+        record_file.write_text("{bad json")
+        malformed = self.run_launcher_policy(root, policy, step)
+        self.assertEqual(malformed.returncode, 0, malformed.stderr)
+        self.assertRegex(malformed.stdout.strip(), r"^[0-9a-f]{32}$")
+
+    def test_omnigent_module_data_linger_and_seed_outputs(self) -> None:
+        # Build a valid restricted policy: the server and package fetch host
+        # are declared public domains.
+        self.resolve_to(
+            {
+                "registry.npmjs.org": "203.0.113.20",
+                "omnigent.example.com": "203.0.113.10",
+            }
+        )
+        restricted_root = self.config(
+            self.omnigent_config('\n[environment]\nBROWSER = "none"\n')
+            + '\n[network]\nmode = "restricted"\n'
+            + "drop_github_after_provision = true\n"
+            + 'public_domains = ["omnigent.example.com", "registry.npmjs.org", "files.pythonhosted.org"]\n'
+        )
+        policy = POLICY.render_policy(
+            restricted_root, None, bundle_catalog(), coverage=True
+        )
+        template = self.run_launcher_policy(restricted_root, policy, "show_template")
+        self.assertEqual(template.returncode, 0, template.stderr)
+        rendered = template.stdout
+        self.assertIn("sandbox-omnigent.json", rendered)
+        match = re.search(
+            r"cat >\"\$agent_home/\.local/share/coding-sandbox/profile/sandbox-omnigent\.json\" <<'SANDBOX_OMNIGENT'\n    ([^\n]*)\n    SANDBOX_OMNIGENT",
+            rendered,
+        )
+        self.assertIsNotNone(match)
+        module_data = json.loads(match.group(1))
+        self.assertEqual(module_data["server_url"], self.OMNIGENT_SERVER)
+        self.assertEqual(module_data["account"], self.OMNIGENT_ACCOUNT)
+        self.assertEqual(module_data["harnesses"], ["pi"])
+        self.assertRegex(module_data["host_id"], r"^[0-9a-f]{32}$")
+        self.assertRegex(module_data["host_name"], r"^coding-sandbox-")
+        self.assertEqual(module_data["environment"]["BROWSER"], "none")
+        self.assertEqual(
+            module_data["environment"]["HTTP_PROXY"], "http://127.0.0.1:3128"
+        )
+        self.assertEqual(module_data["environment"]["NO_PROXY"], "127.0.0.1,localhost")
+        self.assertIn("BROWSER", module_data["runner_env_passthrough"])
+        self.assertIn("HTTP_PROXY", module_data["runner_env_passthrough"])
+        self.assertIn("https_proxy", module_data["runner_env_passthrough"])
+        linger = rendered.index("loginctl enable-linger agent")
+        self.assertLess(
+            rendered.index('nix run "$profile#home-manager" -- switch'), linger
+        )
+        self.assertLess(rendered.index("startup-$startup_name.log"), linger)
+        self.assertLess(rendered.index('touch "$marker"'), linger)
+        self.assertLess(
+            rendered.index("touch /run/coding-sandbox-github-dropped"), linger
+        )
+        self.assertIn("systemctl --user start omnigent-host.service", rendered)
+
+        # No [omnigent]: no linger, and module data is null.
+        plain_root = self.config("")
+        plain_policy = POLICY.render_policy(plain_root, None, bundle_catalog())
+        plain = self.run_launcher_policy(plain_root, plain_policy, "show_template")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertNotIn("loginctl enable-linger agent", plain.stdout)
+        plain_match = re.search(
+            r"cat >\"\$agent_home/\.local/share/coding-sandbox/profile/sandbox-omnigent\.json\" <<'SANDBOX_OMNIGENT'\n    ([^\n]*)\n    SANDBOX_OMNIGENT",
+            plain.stdout,
+        )
+        self.assertIsNotNone(plain_match)
+        self.assertEqual(plain_match.group(1).strip(), "null")
+
+        # QEMU seeding builds the static Omnigent host output and exports its
+        # catalog path along the selected bundle paths.
+        log = restricted_root / "seed.log"
+        seed_step = (
+            'nix() { printf "nix:%s\\n" "$*" >>"$TEST_SEED_LOG"; return 0; }\n'
+            'nix-store() { printf "nix-store:%s\\n" "$*" >>"$TEST_SEED_LOG"; return 0; }\n'
+            "seed_guest_packages"
+        )
+        seeded = self.run_launcher_policy(
+            restricted_root, policy, seed_step, extra_env={"TEST_SEED_LOG": str(log)}
+        )
+        self.assertEqual(seeded.returncode, 0, seeded.stderr)
+        log_text = log.read_text()
+        self.assertIn(
+            "path:/nix/store/fixed-sandbox-profile#sandboxBundles.agent-pi", log_text
+        )
+        self.assertIn(
+            "path:/nix/store/fixed-sandbox-profile#sandboxOmnigentHost", log_text
+        )
+        self.assertIn("/nix/store/omnigent-host-0.27.0", log_text)
+
+    def test_omnigent_contract_diff_keeps_display_only_coverage_out(self) -> None:
+        root, policy = self.omnigent_policy()
+        step = 'record_policy; jq -cS "$policy_contract" <<<"$policy_json"'
+        recorded = self.run_launcher_policy(root, policy, step)
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        contract = json.loads(recorded.stdout)
+        self.assertEqual(
+            contract["omnigent"],
+            {
+                "server_url": self.OMNIGENT_SERVER,
+                "account": self.OMNIGENT_ACCOUNT,
+                "harnesses": ["pi"],
+            },
+        )
+        # Coverage and catalog package/fetch metadata are display-only.
+        moved = json.loads(json.dumps(policy))
+        moved["omnigent"]["coverage"] = "NOT GRANTED"
+        moved["omnigent"]["packages"][0]["path"] = "/nix/store/other"
+        moved["omnigent"]["fetch_domains"] = ["example.invalid"]
+        matched = self.run_launcher_policy(root, moved, "policy_matches_instance")
+        self.assertEqual(matched.returncode, 0, matched.stderr)
+        # A changed server or account is a policy change.
+        for field, value in (
+            ("server_url", "https://other.example.com"),
+            ("account", "other@example.com"),
+        ):
+            with self.subTest(field=field):
+                changed = json.loads(json.dumps(policy))
+                changed["omnigent"][field] = value
+                refused = self.run_launcher_policy(
+                    root, changed, "policy_matches_instance"
+                )
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn(f"~ omnigent.{field}:", refused.stderr)
+
+    def omnigent_destroy_harness(
+        self,
+        root: Path,
+        policy: dict,
+        step: str,
+        *,
+        status: str = "Running",
+        token_content: str | None = None,
+        token_present: bool = True,
+        stop_ok: bool = True,
+        probe_fail: bool = False,
+        cat_fail: bool = False,
+        curl_fail: bool = False,
+        extra_env: dict[str, str] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], Path]:
+        logs = root / "logs"
+        logs.mkdir(exist_ok=True)
+        token_file = root / "tokens.json"
+        if token_content is not None:
+            token_file.write_text(token_content)
+        elif token_present:
+            token_file.write_text("{}")
+        shell_step = f"""
+export TEST_LOG="{logs}"
+export TEST_TOKEN_FILE="{token_file}"
+export FAKE_STATUS="{status}"
+export FAKE_TOKEN_PRESENT="{str(token_present).lower()}"
+export FAKE_STOP_OK="{str(stop_ok).lower()}"
+export FAKE_PROBE_FAIL="{str(probe_fail).lower()}"
+export FAKE_CAT_FAIL="{str(cat_fail).lower()}"
+export FAKE_CURL_FAIL="{str(curl_fail).lower()}"
+check_host() {{ :; }}
+limactl() {{
+  printf 'limactl %s\\n' "$*" >>"$TEST_LOG/argv"
+  case "$1" in
+    list)
+      case "$*" in
+        *'{{{{.Name}}}}'*) printf '%s\\n' "$instance" ;;
+        *'{{{{.Status}}}}'*) printf '%s\\n' "$FAKE_STATUS" ;;
+        *) printf '%s\\n' "$instance $FAKE_STATUS" ;;
+      esac
+      ;;
+    shell)
+      local joined="$*"
+      case "$joined" in
+        *'test -e'*)
+          [[ "$FAKE_PROBE_FAIL" == true ]] && return 255
+          if [[ "$FAKE_TOKEN_PRESENT" == true ]]; then echo present; else echo absent; fi
+          ;;
+        *'cat /home/agent/.omnigent/auth_tokens.json'*)
+          [[ "$FAKE_CAT_FAIL" == true ]] && return 1
+          cat "$TEST_TOKEN_FILE"
+          ;;
+        *'systemctl --user stop omnigent-host.service'*)
+          [[ "$FAKE_STOP_OK" == true ]] || return 1
+          ;;
+        *) : ;;
+      esac
+      ;;
+    *) : ;;
+  esac
+}}
+curl() {{
+  printf 'curl %s\\n' "$*" >>"$TEST_LOG/argv"
+  cat >"$TEST_LOG/curl-config"
+  [[ "$FAKE_CURL_FAIL" == true ]] && return 22
+  printf '%s' '{{"revoked":true}}'
+}}
+{step}
+"""
+        result = self.run_launcher_policy(root, policy, shell_step, extra_env=extra_env)
+        return result, logs
+
+    def test_omnigent_destroy_revokes_running_and_reports_other_states(self) -> None:
+        root, policy = self.omnigent_policy()
+        refresh = "omni_REFRESH_TOKEN_SENTINEL_0123456789"
+        access = "acc_SENTINELtoken0123456789"
+        token_json = json.dumps(
+            {
+                self.OMNIGENT_SERVER: {
+                    "token": access,
+                    "refresh_token": refresh,
+                    "user_id": self.OMNIGENT_ACCOUNT,
+                    "expires_at": time.time() + 3600,
+                }
+            }
+        )
+        running, logs = self.omnigent_destroy_harness(
+            root,
+            policy,
+            "record_policy; assume_yes=true; destroy",
+            token_content=token_json,
+        )
+        self.assertEqual(running.returncode, 0, running.stderr + running.stdout)
+        self.assertIn(
+            f"requested revocation of the Omnigent login for {self.OMNIGENT_ACCOUNT} at {self.OMNIGENT_SERVER}",
+            running.stdout,
+        )
+        self.assertIn(
+            "already-issued access tokens can last until they expire", running.stdout
+        )
+        self.assertNotIn("WARNING", running.stderr)
+        argv = (logs / "argv").read_text()
+        config = (logs / "curl-config").read_text()
+        self.assertIn("refresh_token=", config)
+        self.assertIn(refresh, config)
+        self.assertNotIn(refresh, argv)
+        self.assertNotIn(access, argv)
+        self.assertNotIn(refresh, running.stdout + running.stderr)
+        self.assertNotIn(access, running.stdout + running.stderr)
+        self.assertLess(
+            argv.index("systemctl --user stop omnigent-host.service"),
+            argv.index("cat /home/agent/.omnigent/auth_tokens.json"),
+        )
+        self.assertLess(
+            argv.index("cat /home/agent/.omnigent/auth_tokens.json"),
+            argv.index("limactl delete --force"),
+        )
+
+        # Without a refresh token, the access token is presented as a bearer.
+        access_only_json = json.dumps(
+            {self.OMNIGENT_SERVER: {"token": access, "expires_at": time.time() + 3600}}
+        )
+        access_root = self.config(self.omnigent_config())
+        access_policy = json.loads(json.dumps(policy))
+        access_result, access_logs = self.omnigent_destroy_harness(
+            access_root,
+            access_policy,
+            "record_policy; assume_yes=true; destroy",
+            token_content=access_only_json,
+        )
+        self.assertEqual(access_result.returncode, 0, access_result.stderr)
+        self.assertIn(
+            f"Authorization: Bearer {access}",
+            (access_logs / "curl-config").read_text(),
+        )
+        self.assertNotIn(access, (access_logs / "argv").read_text())
+
+        # Stopped VM: do not boot or read it; warn and mark the teardown.
+        stopped_root = self.config(self.omnigent_config())
+        stopped, stopped_logs = self.omnigent_destroy_harness(
+            stopped_root,
+            policy,
+            "record_policy; assume_yes=true; destroy",
+            status="Stopped",
+            token_content=token_json,
+        )
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertIn("WARNING: could not revoke the Omnigent login", stopped.stderr)
+        self.assertIn("the VM is stopped", stopped.stderr)
+        self.assertIn(
+            f"Revoke host {stopped.stdout.split('Instance:')[-1].split()[0]}",
+            stopped.stderr,
+        )
+        self.assertIn("deleted, but the Omnigent login was NOT revoked", stopped.stdout)
+        self.assertNotIn("curl ", (stopped_logs / "argv").read_text())
+        self.assertNotIn("shell", (stopped_logs / "argv").read_text())
+
+        # Never logged in: the step is a no-op and the teardown is clean.
+        never_root = self.config(self.omnigent_config())
+        never, never_logs = self.omnigent_destroy_harness(
+            never_root,
+            policy,
+            "record_policy; assume_yes=true; destroy",
+            token_present=False,
+        )
+        self.assertEqual(never.returncode, 0, never.stderr)
+        self.assertNotIn("WARNING", never.stderr)
+        self.assertIn("deleted. Declared host paths", never.stdout)
+        self.assertNotIn("curl ", (never_logs / "argv").read_text())
+
+        # Malformed token file: warning, no request, teardown reports NOT revoked.
+        bad_root = self.config(self.omnigent_config())
+        malformed, malformed_logs = self.omnigent_destroy_harness(
+            bad_root,
+            policy,
+            "record_policy; assume_yes=true; destroy",
+            token_content="{not json",
+        )
+        self.assertEqual(malformed.returncode, 0, malformed.stderr)
+        self.assertIn("the stored login file is malformed", malformed.stderr)
+        self.assertIn(
+            "deleted, but the Omnigent login was NOT revoked", malformed.stdout
+        )
+        self.assertNotIn("curl ", (malformed_logs / "argv").read_text())
+
+        # A non-object value under the server's key is malformed too and must
+        # not abort the teardown before deletion.
+        for bad_entry in ("abc", [1], 5):
+            with self.subTest(entry=bad_entry):
+                bad_entry_root = self.config(self.omnigent_config())
+                malformed_entry, malformed_entry_logs = self.omnigent_destroy_harness(
+                    bad_entry_root,
+                    policy,
+                    "record_policy; assume_yes=true; destroy",
+                    token_content=json.dumps({self.OMNIGENT_SERVER: bad_entry}),
+                )
+                self.assertEqual(
+                    malformed_entry.returncode,
+                    0,
+                    malformed_entry.stderr,
+                )
+                self.assertIn(
+                    "the stored login file is malformed", malformed_entry.stderr
+                )
+                self.assertIn(
+                    "deleted, but the Omnigent login was NOT revoked",
+                    malformed_entry.stdout,
+                )
+                self.assertIn(
+                    "limactl delete --force",
+                    (malformed_entry_logs / "argv").read_text(),
+                )
+                self.assertNotIn("curl ", (malformed_entry_logs / "argv").read_text())
+
+        # Unreachable guest and a failed revoke request both keep deletion but
+        # never claim a clean teardown.
+        for extra, reason in (
+            ({"probe_fail": True}, "cannot inspect the guest login"),
+            ({"curl_fail": True}, "revoke request to the server failed"),
+            ({"stop_ok": False}, "could not stop the guest Omnigent host"),
+        ):
+            with self.subTest(reason=reason):
+                case_root = self.config(self.omnigent_config())
+                failed, failed_logs = self.omnigent_destroy_harness(
+                    case_root,
+                    policy,
+                    "record_policy; assume_yes=true; destroy",
+                    token_content=token_json,
+                    **extra,
+                )
+                self.assertEqual(failed.returncode, 0, failed.stderr)
+                self.assertIn(reason, failed.stderr)
+                self.assertIn(
+                    "deleted, but the Omnigent login was NOT revoked", failed.stdout
+                )
+                self.assertIn(
+                    "limactl delete --force", (failed_logs / "argv").read_text()
+                )
+
+    def test_omnigent_delete_uses_recorded_policy_and_warns_without_one(self) -> None:
+        policy_root, policy = self.omnigent_policy()
+        refresh = "omni_REFRESH_TOKEN_SENTINEL_0123456789"
+        token_json = json.dumps(
+            {
+                self.OMNIGENT_SERVER: {
+                    "token": "access-token",
+                    "refresh_token": refresh,
+                    "expires_at": time.time() + 3600,
+                    "user_id": self.OMNIGENT_ACCOUNT,
+                }
+            }
+        )
+        result, logs = self.omnigent_destroy_harness(
+            policy_root,
+            policy,
+            'record_policy; delete_instance --yes "$instance"',
+            token_content=token_json,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("requested revocation of the Omnigent login", result.stdout)
+        self.assertIn("deleted. No declared host path was changed.", result.stdout)
+        self.assertIn("limactl delete --force", (logs / "argv").read_text())
+        self.assertNotIn(refresh, (logs / "argv").read_text())
+
+        # Stopped orphan: warning and NOT revoked note.
+        stopped_root, _ = self.omnigent_policy()
+        stopped, _ = self.omnigent_destroy_harness(
+            stopped_root,
+            policy,
+            'record_policy; delete_instance --yes "$instance"',
+            status="Stopped",
+            token_content=token_json,
+        )
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertIn("the VM is stopped", stopped.stderr)
+        self.assertIn("deleted, but the Omnigent login was NOT revoked", stopped.stdout)
+
+        # No readable policy record: delete still happens and says NOT revoked.
+        missing_root, _ = self.omnigent_policy()
+        missing, missing_logs = self.omnigent_destroy_harness(
+            missing_root,
+            policy,
+            'delete_instance --yes "$instance"',
+            token_content=token_json,
+        )
+        self.assertEqual(missing.returncode, 0, missing.stderr)
+        self.assertIn("no readable policy record", missing.stderr)
+        self.assertIn("deleted, but the Omnigent login was NOT revoked", missing.stdout)
+        self.assertIn("limactl delete --force", (missing_logs / "argv").read_text())
+        self.assertNotIn("curl ", (missing_logs / "argv").read_text())
+
+        # A recorded policy without [omnigent] needs no revocation.
+        plain_root = self.config("")
+        plain_policy = POLICY.render_policy(plain_root, None, bundle_catalog())
+        plain, plain_logs = self.omnigent_destroy_harness(
+            plain_root,
+            plain_policy,
+            'record_policy; delete_instance --yes "$instance"',
+            token_present=False,
+        )
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertNotIn("WARNING", plain.stderr)
+        self.assertIn("deleted. No declared host path was changed.", plain.stdout)
+        self.assertNotIn("shell", (plain_logs / "argv").read_text())
+
+    def test_omnigent_identity_check_refuses_and_clears_wrong_account(self) -> None:
+        if IDENTITY_PATH is None:
+            self.skipTest("identity check script path not provided")
+        spec = importlib.util.spec_from_file_location(
+            "omnigent_identity_check", IDENTITY_PATH
+        )
+        assert spec and spec.loader
+        identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(identity)
+
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: None)
+        token_file = base / "auth_tokens.json"
+        fake = types.ModuleType("omnigent.cli_auth")
+        fake._token_file_path = lambda: token_file
+
+        def load_entry():
+            try:
+                data = json.loads(token_file.read_text())
+            except (OSError, json.JSONDecodeError):
+                return {}
+            return data if isinstance(data, dict) else {}
+
+        def token(server, **kwargs):
+            entry = load_entry().get(server.rstrip("/"), {})
+            value = entry.get("token") if isinstance(entry, dict) else None
+            if isinstance(value, str) and entry.get("expires_at", 0) > time.time():
+                return value
+            return None
+
+        def refresh(server, **kwargs):
+            return token(server)
+
+        def clear(server):
+            data = load_entry()
+            data.pop(server.rstrip("/"), None)
+            token_file.parent.mkdir(parents=True, exist_ok=True)
+            token_file.write_text(json.dumps(data))
+
+        fake.load_token = token
+        fake.refresh_stored_token = refresh
+        fake.clear_token = clear
+        omnigent_module = types.ModuleType("omnigent")
+        omnigent_module.cli_auth = fake
+        saved = (sys.modules.get("omnigent"), sys.modules.get("omnigent.cli_auth"))
+        sys.modules["omnigent"] = omnigent_module
+        sys.modules["omnigent.cli_auth"] = fake
+        self.addCleanup(
+            lambda: (
+                sys.modules.__setitem__("omnigent", saved[0])
+                if saved[0] is not None
+                else sys.modules.pop("omnigent", None),
+                sys.modules.__setitem__("omnigent.cli_auth", saved[1])
+                if saved[1] is not None
+                else sys.modules.pop("omnigent.cli_auth", None),
+            )
+        )
+        server = self.OMNIGENT_SERVER
+        sentinel = "wh-ACCESS-SENTINEL-0123456789"
+        refresh_sentinel = "wh-REFRESH-SENTINEL-0123456789"
+
+        class Response:
+            def __init__(self, status: int, payload: object, url: str) -> None:
+                self.status = status
+                self._payload = payload
+                self._url = url
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def geturl(self):
+                return self._url
+
+            def read(self):
+                return json.dumps(self._payload).encode()
+
+        request_log: list[tuple[str, str, dict[str, str], bytes]] = []
+        state = {"user_id": "main@example.com", "status": 200}
+
+        def http_open(request, timeout):
+            body = request.data or b""
+            headers = {k.lower(): v for k, v in request.header_items()}
+            request_log.append((request.get_method(), request.full_url, headers, body))
+            if request.full_url.endswith("/v1/me"):
+                if state["status"] == 401:
+                    raise urllib.error.HTTPError(
+                        request.full_url, 401, "Unauthorized", {}, None
+                    )
+                return Response(
+                    state["status"],
+                    {"user_id": state["user_id"], "is_admin": False},
+                    request.full_url,
+                )
+            if request.full_url.endswith("/oauth/revoke"):
+                return Response(200, {"revoked": True}, request.full_url)
+            raise AssertionError(request.full_url)
+
+        original_open = identity._http_open
+        self.addCleanup(setattr, identity, "_http_open", original_open)
+        identity._http_open = http_open
+
+        # No stored login: fail closed so the host cannot start unverified and
+        # later consume a wrong-account login; no server request.
+        capture = io.StringIO()
+        with contextlib.redirect_stderr(capture):
+            self.assertEqual(identity.main([server, self.OMNIGENT_ACCOUNT]), 1)
+        self.assertIn("no valid Omnigent login is stored", capture.getvalue())
+        self.assertEqual(request_log, [])
+
+        # A stored entry with no usable token (expired, no refresh) also fails
+        # closed without starting the host or calling /v1/me.
+        token_file.write_text(
+            json.dumps(
+                {
+                    server: {
+                        "token": sentinel,
+                        "expires_at": time.time() - 10,
+                    }
+                }
+            )
+        )
+        capture = io.StringIO()
+        with contextlib.redirect_stderr(capture):
+            self.assertEqual(identity.main([server, self.OMNIGENT_ACCOUNT]), 1)
+        self.assertIn("no valid Omnigent login is stored", capture.getvalue())
+        self.assertEqual(request_log, [])
+
+        # Matching account: connects and leaves the login intact.
+        token_file.write_text(
+            json.dumps(
+                {
+                    server: {
+                        "token": sentinel,
+                        "refresh_token": refresh_sentinel,
+                        "expires_at": time.time() + 3600,
+                    }
+                }
+            )
+        )
+        state["user_id"] = self.OMNIGENT_ACCOUNT
+        capture = io.StringIO()
+        with contextlib.redirect_stderr(capture):
+            self.assertEqual(identity.main([server, self.OMNIGENT_ACCOUNT]), 0)
+        self.assertNotIn(sentinel, capture.getvalue())
+        self.assertEqual(request_log[0][2]["authorization"], f"Bearer {sentinel}")
+
+        # Wrong account: refuse, request revocation of the stored grant, clear
+        # the local login, and never print the token.
+        request_log.clear()
+        state["user_id"] = "main@example.com"
+        capture = io.StringIO()
+        with contextlib.redirect_stderr(capture):
+            result = identity.main([server, self.OMNIGENT_ACCOUNT])
+        self.assertEqual(result, 1)
+        output = capture.getvalue()
+        self.assertIn("logged in as main@example.com, expected", output)
+        self.assertIn("refusing to connect", output)
+        self.assertNotIn(sentinel, output)
+        self.assertNotIn(refresh_sentinel, output)
+        self.assertEqual([entry[0] for entry in request_log], ["GET", "POST"])
+        self.assertEqual(
+            request_log[1][2]["content-type"], "application/x-www-form-urlencoded"
+        )
+        self.assertIn(
+            f"refresh_token={refresh_sentinel}",
+            request_log[1][3].decode(),
+        )
+        self.assertNotIn(server, json.loads(token_file.read_text()))
+
+        # A rejected token is refused without clearing it.
+        token_file.write_text(
+            json.dumps({server: {"token": sentinel, "expires_at": time.time() + 3600}})
+        )
+        request_log.clear()
+        state["status"] = 401
+        capture = io.StringIO()
+        with contextlib.redirect_stderr(capture):
+            result = identity.main([server, self.OMNIGENT_ACCOUNT])
+        self.assertEqual(result, 1)
+        self.assertIn("HTTP 401", capture.getvalue())
+        self.assertIn(server, json.loads(token_file.read_text()))
+        self.assertEqual([entry[0] for entry in request_log], ["GET"])
+
+        # A Databricks pointer is refused before any request.
+        token_file.write_text(
+            json.dumps(
+                {server: {"auth_type": "databricks", "workspace_host": "https://x"}}
+            )
+        )
+        request_log.clear()
+        capture = io.StringIO()
+        with contextlib.redirect_stderr(capture):
+            result = identity.main([server, self.OMNIGENT_ACCOUNT])
+        self.assertEqual(result, 1)
+        self.assertIn(
+            "Databricks-fronted Omnigent servers are not supported", capture.getvalue()
+        )
+        self.assertEqual(request_log, [])
 
 
 if __name__ == "__main__":

@@ -249,6 +249,250 @@ session_secret_summary() {
   jq -r '.secrets // [] | map("\(.name) (\(.env))") | join(", ")' <<<"$policy_json"
 }
 
+# --- Omnigent host ([omnigent]) ---------------------------------------------
+#
+# The guest runs Omnigent's host as a user service of `agent`; its login is
+# interactive and lives only in the guest home. The workstation keeps a stable
+# host ID per instance so a recreated VM reuses its server host entry.
+
+omnigent_declared() {
+  jq -e '.omnigent != null' <<<"$policy_json" >/dev/null
+}
+
+# The host identity record is created and re-read before rendering the guest
+# template. It is deliberately kept through destroy/delete: a recreated VM
+# with the same server and account reuses its host entry, while a changed
+# server or account gets a fresh UUID (the server refuses a host ID claimed
+# by another account with HTTP 409).
+ensure_omnigent_identity() {
+  omnigent_host_id=''
+  omnigent_declared || return 0
+  local server account existing_host_id='' existing_server='' existing_account='' temporary
+  server=$(jq -r '.omnigent.server_url' <<<"$policy_json")
+  account=$(jq -r '.omnigent.account' <<<"$policy_json")
+  if [[ -r "$omnigent_identity_record" ]] &&
+    jq -e 'type == "object"' "$omnigent_identity_record" >/dev/null 2>&1; then
+    existing_host_id=$(jq -r '.host_id // empty' "$omnigent_identity_record" 2>/dev/null || true)
+    existing_server=$(jq -r '.server_url // empty' "$omnigent_identity_record" 2>/dev/null || true)
+    existing_account=$(jq -r '.account // empty' "$omnigent_identity_record" 2>/dev/null || true)
+  fi
+  if [[ "$existing_host_id" =~ ^[0-9a-f]{32}$ &&
+    "$existing_server" == "$server" && "$existing_account" == "$account" ]]; then
+    omnigent_host_id="$existing_host_id"
+    return 0
+  fi
+  omnigent_host_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+  mkdir -p "$state_root"
+  temporary=$(mktemp "$state_root/.omnigent.XXXXXX")
+  jq -n --arg host_id "$omnigent_host_id" --arg server_url "$server" --arg account "$account" \
+    '{host_id: $host_id, server_url: $server_url, account: $account}' >"$temporary"
+  mv "$temporary" "$omnigent_identity_record"
+}
+
+# The JSON module data written beside sandbox-bundles.json in the guest
+# profile. It is non-secret policy plus the host identity and the unit's
+# effective environment (project literals, with the guest-local proxy in
+# restricted mode).
+omnigent_module_data_json() {
+  if ! omnigent_declared; then
+    printf 'null'
+    return 0
+  fi
+  local proxy_environment='{}'
+  if [[ "$network_mode" == restricted ]]; then
+    proxy_environment='{
+      "HTTP_PROXY": "http://127.0.0.1:3128",
+      "HTTPS_PROXY": "http://127.0.0.1:3128",
+      "ALL_PROXY": "http://127.0.0.1:3128",
+      "NO_PROXY": "127.0.0.1,localhost",
+      "http_proxy": "http://127.0.0.1:3128",
+      "https_proxy": "http://127.0.0.1:3128"
+    }'
+  fi
+  jq -cn --argjson policy "$policy_json" --arg host_id "$omnigent_host_id" \
+    --arg host_name "$instance" --argjson proxy "$proxy_environment" '
+    ($proxy + $policy.environment) as $environment
+    | {
+        server_url: $policy.omnigent.server_url,
+        account: $policy.omnigent.account,
+        harnesses: $policy.omnigent.harnesses,
+        host_id: $host_id,
+        host_name: $host_name,
+        environment: $environment,
+        runner_env_passthrough: (
+          (($environment | keys) + [
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+            "http_proxy", "https_proxy", "all_proxy", "no_proxy"
+          ]) | unique
+        )
+      }'
+}
+
+omnigent_server_url() {
+  jq -r '.omnigent.server_url' <<<"$policy_json"
+}
+
+omnigent_account() {
+  jq -r '.omnigent.account' <<<"$policy_json"
+}
+
+omnigent_harnesses_summary() {
+  jq -r '.omnigent.harnesses | join(", ")' <<<"$policy_json"
+}
+
+require_omnigent_reachable() {
+  omnigent_declared || return 0
+  local coverage
+  coverage=$(jq -r '.omnigent.coverage // empty' <<<"$policy_json")
+  if [[ -n "$coverage" && "$coverage" == "NOT GRANTED"* ]]; then
+    die "Omnigent server $(omnigent_server_url) is not reachable under network mode $network_mode ($coverage); grant its host in .sandbox.toml"
+  fi
+}
+
+# Prints the account/server for a revocation warning, or the host name alone
+# when a delete has no readable policy record to name them.
+omnigent_revoke_warning() {
+  local target_instance="$1" account="$2" server="$3" reason="$4"
+  revocation_failed=true
+  printf 'WARNING: could not revoke the Omnigent login for %s at\n%s: %s.\nThe grant stays valid for up to 30 days. Revoke host %s by hand in\nthat server'\''s settings.\n' \
+    "$account" "$server" "$reason" "$target_instance" >&2
+}
+
+# Requests revocation of a guest's stored Omnigent login grant. The token
+# file comes from the guest over Lima's privileged transport and is untrusted
+# data: only the recorded policy's server_url is contacted, only a token safe
+# for curl's config syntax is used, and the token travels through curl's stdin
+# config, never an argument or log. Sets revocation_failed for the caller.
+revoke_omnigent_login() {
+  local target_instance="$1" policy="$2" status="$3"
+  local server account token_json entry credential_kind credential reason response stop_ok='' inspect=''
+  revocation_failed=false
+  jq -e '.omnigent != null' <<<"$policy" >/dev/null 2>&1 || return 0
+  server=$(jq -r '.omnigent.server_url' <<<"$policy")
+  account=$(jq -r '.omnigent.account' <<<"$policy")
+  if [[ "$status" != Running ]]; then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the VM is stopped, so its login could not be read"
+    return 0
+  fi
+  # Stop the guest host first so it cannot rotate the stored token while it is
+  # read. A stopped/inactive unit is fine; a failure with a token present is
+  # reported below rather than silently attempting a race.
+  # shellcheck disable=SC2016
+  if limactl shell --workdir "$transport_workdir" "$target_instance" \
+    sudo sh -c 'uid=$(id -u agent) && runuser -u agent -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user stop omnigent-host.service' \
+    >/dev/null 2>&1; then
+    stop_ok=true
+  fi
+  if ! inspect=$(limactl shell --workdir "$transport_workdir" "$target_instance" \
+    sudo sh -c 'if test -e /home/agent/.omnigent/auth_tokens.json; then echo present; else echo absent; fi' \
+    2>/dev/null); then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "cannot inspect the guest login"
+    return 0
+  fi
+  if [[ "$inspect" == absent ]]; then
+    return 0
+  fi
+  if [[ "$stop_ok" != true ]]; then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "could not stop the guest Omnigent host"
+    return 0
+  fi
+  if ! token_json=$(limactl shell --workdir "$transport_workdir" "$target_instance" \
+    sudo cat /home/agent/.omnigent/auth_tokens.json 2>/dev/null); then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "cannot read the guest login"
+    return 0
+  fi
+  if ! entry=$(jq -ce --arg server "${server%/}" '
+      if type != "object" then error("not an object") else . end
+      | with_entries(.key |= sub("/+$"; ""))
+      | .[$server] // "absent"
+      | if . == "absent" then .
+        elif type != "object" then error("entry is not an object")
+        else . end
+    ' <<<"$token_json" 2>/dev/null); then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the stored login file is malformed"
+    return 0
+  fi
+  if [[ "$entry" == '"absent"' ]]; then
+    return 0
+  fi
+  if jq -e '.auth_type == "databricks"' <<<"$entry" >/dev/null 2>&1; then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the guest holds a Databricks login pointer, which cannot be revoked here"
+    return 0
+  fi
+  if ! credential_kind=$(jq -er '
+      if type != "object" then error("not an object")
+      elif (.refresh_token | type == "string" and length > 0) then "refresh"
+      elif (.token | type == "string" and length > 0) then "access"
+      else "none" end
+    ' <<<"$entry" 2>/dev/null); then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the stored login file is malformed"
+    return 0
+  fi
+  if [[ "$credential_kind" == none ]]; then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the stored login file has no revocable token"
+    return 0
+  fi
+  if ! credential=$(jq -er --arg kind "$credential_kind" \
+    'if type != "object" then error("not an object")
+       elif $kind == "refresh" then .refresh_token
+       else .token end' <<<"$entry" 2>/dev/null); then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the stored login file is malformed"
+    return 0
+  fi
+  if [[ ! "$credential" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" \
+      "the stored login token is malformed"
+    return 0
+  fi
+  if [[ "$credential_kind" == refresh ]]; then
+    if ! response=$(
+      {
+        printf 'url = "%s/oauth/revoke"\n' "$server"
+        printf '%s\n' \
+          'request = "POST"' \
+          'header = "Content-Type: application/x-www-form-urlencoded"' \
+          'header = "Accept: application/json"' \
+          "data-urlencode = \"refresh_token=$credential\"" \
+          'silent' 'show-error' 'fail-with-body'
+      } | curl --config -
+    ); then
+      reason="the revoke request to the server failed"
+    elif ! jq -e '.revoked == true' <<<"$response" >/dev/null 2>&1; then
+      reason="the server did not accept the revoke request"
+    fi
+  else
+    if ! response=$(
+      {
+        printf 'url = "%s/oauth/revoke"\n' "$server"
+        printf '%s\n' \
+          'request = "POST"' \
+          'header = "Accept: application/json"' \
+          "header = \"Authorization: Bearer $credential\"" \
+          'silent' 'show-error' 'fail-with-body'
+      } | curl --config -
+    ); then
+      reason="the revoke request to the server failed"
+    elif ! jq -e '.revoked == true' <<<"$response" >/dev/null 2>&1; then
+      reason="the server did not accept the revoke request"
+    fi
+  fi
+  if [[ -n "${reason:-}" ]]; then
+    omnigent_revoke_warning "$target_instance" "$account" "$server" "$reason"
+    return 0
+  fi
+  note "requested revocation of the Omnigent login for $account at $server"
+  note 'already-issued access tokens can last until they expire'
+}
+
 # --- SSH observation certificates ([ssh]) ------------------------------------
 #
 # Named read-only targets from coding-sandbox.nix's catalog, each a target
@@ -501,6 +745,7 @@ parse_target() {
   state_root="${XDG_STATE_HOME:-$HOME/.local/state}/coding-sandbox"
   policy_record="$state_root/$instance.policy.json"
   previous_policy_record="$state_root/$instance.policy.previous.json"
+  omnigent_identity_record="$state_root/$instance.omnigent.json"
   guest_profile_root="$state_root/$instance.guest-profile"
   guest_seed_dir="$state_root/$instance.seed"
   if [[ "$SANDBOX_VM_TYPE" == vz ]]; then
@@ -673,6 +918,7 @@ EOF
 
   show_github_grant
   show_session_secrets
+  show_omnigent_host
   show_ssh_grants
   show_callbacks
 
@@ -804,7 +1050,29 @@ EOF
     fi
   fi
 
-  if github_grant_declared || secrets_declared || ssh_grants_declared; then
+  if omnigent_declared; then
+    if github_grant_declared || secrets_declared || ssh_grants_declared; then
+      cat <<'EOF'
+
+No SSH agent, host credential file, or directory outside the declared mounts is
+available in the VM. The only credentials are the session grants above, held
+by each shell/exec process (SSH certificates in a session-private tmpfs
+directory, deleted when the session ends), and the Omnigent host login, held
+in the guest home for the VM's lifetime (not per session). Git mount worktrees
+are retained under the launcher-owned directory above after VM deletion so
+uncommitted guest work is never discarded.
+EOF
+    else
+      cat <<'EOF'
+
+No host credentials, SSH agent, or directories outside the declared mounts are
+available in the VM. The only credential is the Omnigent host login, held in
+the guest home for the VM's lifetime. Git mount worktrees are retained under
+the launcher-owned directory above after VM deletion so uncommitted guest work
+is never discarded.
+EOF
+    fi
+  elif github_grant_declared || secrets_declared || ssh_grants_declared; then
     cat <<'EOF'
 
 No SSH agent, host credential file, or directory outside the declared mounts is
@@ -855,6 +1123,44 @@ show_session_secrets() {
     ' <<<"$policy_json"
     status=$(session_secret_status "$name") || printf '      host: NOT READY: %s\n' "$status"
   done < <(jq -r '.secrets[].name' <<<"$policy_json")
+}
+
+show_omnigent_host() {
+  if ! omnigent_declared; then
+    printf '%s\n' '  Omnigent host: none'
+    return
+  fi
+  local server coverage package guest_build
+  server=$(omnigent_server_url)
+  coverage=$(jq -r '.omnigent.coverage // empty' <<<"$policy_json")
+  printf '%s\n' '  Omnigent host:'
+  if [[ -n "$coverage" ]]; then
+    printf '    server: %s (%s)\n' "$server" "$coverage"
+  else
+    printf '    server: %s\n' "$server"
+  fi
+  printf '    account: %s (sandbox-only identity; never the operator'"'"'s main account)\n' \
+    "$(omnigent_account)"
+  printf '    harnesses: %s (from the selected agent bundles)\n' \
+    "$(omnigent_harnesses_summary)"
+  if jq -e '(.omnigent.packages // []) | length > 0' <<<"$policy_json" >/dev/null; then
+    package=$(jq -r '.omnigent.packages[0] | "package: \(.name) \(.version) \(.path)"' <<<"$policy_json")
+    printf '    %s\n' "$package"
+  fi
+  if jq -e '(.omnigent.fetch_domains // []) | length > 0' <<<"$policy_json" >/dev/null; then
+    guest_build='builds in the guest'
+    if guest_seed_planned; then
+      guest_build='builds in the guest only if seeding fails'
+    fi
+    jq -r --arg guest_build "$guest_build" \
+      '.omnigent.fetch_domains | "    \($guest_build); fetches from: \(join(", "))"' \
+      <<<"$policy_json"
+  fi
+  printf '%s\n' \
+    '    runs as: agent, user service started after profile activation and startup scripts' \
+    "    login: interactive, inside the guest: sandbox exec -- omnigent login --server $server" \
+    '    sessions: Omnigent-launched agents get none of [github], [secrets], or [ssh]; log in each harness inside the VM' \
+    '    destroy: revokes this guest'"'"'s login grant before deleting the disk'
 }
 
 show_ssh_grants() {
@@ -1066,15 +1372,25 @@ YAML
 # A macOS host cannot build Linux paths, so its guest keeps building them.
 guest_seed_planned() {
   [[ "$SANDBOX_VM_TYPE" == qemu ]] &&
-    jq -e '(.profile.bundles // []) | length > 0' <<<"$policy_json" >/dev/null
+    jq -e '((.profile.bundles // []) | length > 0) or (.omnigent != null)' <<<"$policy_json" >/dev/null
 }
 
 seed_guest_packages() {
   local -a installables paths
   guest_seed_planned || return 0
-  mapfile -t installables < <(jq -r --arg profile "path:$SANDBOX_GUEST_PROFILE" \
-    '.profile.bundles[] | "\($profile)#sandboxBundles.\(.name)"' <<<"$policy_json")
-  mapfile -t paths < <(jq -r '.profile.bundles[].packages[].path' <<<"$policy_json")
+  mapfile -t installables < <(
+    jq -r --arg profile "path:$SANDBOX_GUEST_PROFILE" \
+      '.profile.bundles[] | "\($profile)#sandboxBundles.\(.name)"' <<<"$policy_json"
+    if omnigent_declared; then
+      printf '%s\n' "path:$SANDBOX_GUEST_PROFILE#sandboxOmnigentHost"
+    fi
+  )
+  mapfile -t paths < <(
+    jq -r '.profile.bundles[].packages[].path' <<<"$policy_json"
+    if omnigent_declared; then
+      jq -r '.omnigent.packages[].path' <<<"$policy_json"
+    fi
+  )
   rm -rf -- "$guest_seed_dir"
   mkdir -p -- "$guest_seed_dir"
   note "building the selected bundles on this host to seed the guest"
@@ -1195,10 +1511,11 @@ YAML
 }
 
 append_profile_provision() {
-  local use_proxy="$1" profile_state environment_exports
+  local use_proxy="$1" profile_state environment_exports omnigent_module_data
   append_ssh_client_provision
   profile_state=$(jq -c '{ profile, startup, environment }' <<<"$policy_json")
   environment_exports=$(jq -r '.environment | to_entries[] | "export \(.key)=\(.value | @sh)"' <<<"$policy_json")
+  omnigent_module_data=$(omnigent_module_data_json)
   {
     cat <<'YAML'
 - mode: system
@@ -1256,9 +1573,16 @@ YAML
     # else from the policy.
     jq -c '[.profile.bundles // [] | .[].name]' "$state_dir/profile.json" \
       >"$agent_home/.local/share/coding-sandbox/profile/sandbox-bundles.json"
+YAML
+    # shellcheck disable=SC2016
+    printf '    cat >"$agent_home/.local/share/coding-sandbox/profile/sandbox-omnigent.json" <<\x27SANDBOX_OMNIGENT\x27\n'
+    printf '    %s\n' "$omnigent_module_data"
+    cat <<'YAML'
+    SANDBOX_OMNIGENT
     chown agent:agent "$state_dir/profile.json" \
       "$agent_home/.local/share/coding-sandbox/profile/sandbox-profile.nix" \
-      "$agent_home/.local/share/coding-sandbox/profile/sandbox-bundles.json"
+      "$agent_home/.local/share/coding-sandbox/profile/sandbox-bundles.json" \
+      "$agent_home/.local/share/coding-sandbox/profile/sandbox-omnigent.json"
 
     verify_source() {
       local guest_path="$1" expected_digest="$2" actual_digest
@@ -1355,6 +1679,42 @@ YAML
     chown agent:agent "$marker"
 YAML
   } >>"$template"
+}
+
+# The Omnigent host unit is deliberately not enabled in default.target:
+# lingering starts the agent's user manager at boot, before this boot's
+# persistent-store mounts, firewall reload and GitHub drop have run. Instead
+# every boot ends with this script, which enables linger safely on first boot
+# and starts the identity-checked unit once all provisioning is complete.
+append_omnigent_start_provision() {
+  omnigent_declared || return 0
+  cat >>"$template" <<'YAML'
+- mode: system
+  script: |
+    #!/bin/bash
+    set -euxo pipefail
+    test -e /home/agent/.local/state/coding-sandbox/profile-ready
+    if ! loginctl show-user agent -p Linger --value 2>/dev/null | grep -Fxq yes; then
+      loginctl enable-linger agent
+    fi
+    uid=$(id -u agent)
+    for _ in $(seq 1 50); do
+      if test -S "/run/user/$uid/bus"; then
+        break
+      fi
+      systemctl start "user@$uid.service" || true
+      sleep 0.2
+    done
+    test -S "/run/user/$uid/bus"
+    runuser -u agent -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      systemctl --user daemon-reload
+    # A missing or unverified login makes ExecStartPre fail closed; the unit's
+    # Restart=on-failure retries every 10s after the user logs in.
+    runuser -u agent -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      systemctl --user start omnigent-host.service || true
+YAML
 }
 
 append_github_drop_provision() {
@@ -1692,6 +2052,7 @@ agent_uid_option() {
 }
 
 make_template() {
+  ensure_omnigent_identity
   # Interpolated into the provision scripts; never a substitution over the
   # rendered template, which also embeds project-owned policy data.
   agent_uid_flag=$(agent_uid_option)
@@ -1702,6 +2063,7 @@ make_template() {
     restricted) append_restricted_provision ;;
     open) append_open_provision ;;
   esac
+  append_omnigent_start_provision
 }
 
 show_template() {
@@ -1780,6 +2142,16 @@ EOF
     printf '\nSSH observation: every shell/exec session receives a one-hour certificate for\n%s (read-only status and bounded logs of published units).\nCode in the guest can copy it; the target accepts it only until it expires.\n' \
       "$(ssh_grant_summary)"
   fi
+  if omnigent_declared; then
+    if github_grant_declared || secrets_declared || ssh_grants_declared; then
+      confirmation+=' AND OMNIGENT'
+    else
+      confirmation+=' WITH OMNIGENT'
+    fi
+    printf '\nOmnigent host: after you log in, this VM runs agent sessions for\n%s as %s. Any code in the guest can read\nthat login and the per-session runner tokens, and act as %s on that\nserver, including starting sessions on every other host %s owns.\nLog in only as a sandbox-only account. Never use your main account.\nApprove the login from a private window signed in as %s.\n' \
+      "$(omnigent_server_url)" "$(omnigent_account)" "$(omnigent_account)" \
+      "$(omnigent_account)" "$(omnigent_account)"
+  fi
 
   show_previous_policy_changes
 
@@ -1797,7 +2169,8 @@ policy_contract='
   del(.strict_domains, .strict_v4, .strict_v6, .post_provision, .guest_pins)
   | if .profile.bundles then .profile.bundles |= map(del(.packages)) else . end
   | if .secrets then .secrets |= map({ name, env }) else . end
-  | if .ssh then .ssh |= map({ name, address, port, host_key, account, principal, capability }) else . end'
+  | if .ssh then .ssh |= map({ name, address, port, host_key, account, principal, capability }) else . end
+  | if .omnigent then .omnigent |= { server_url, account, harnesses } else . end'
 
 # policy_contract_diff OLD NEW: one line per changed leaf of the compared
 # contract, "+ path: value", "- path: value" or "~ path: old -> new". An
@@ -2017,6 +2390,7 @@ start() {
     policy_matches_instance
   fi
   show_plan
+  require_omnigent_reachable
   confirm_start
 
   if limactl list --format '{{.Name}}' | grep -Fxq "$instance"; then
@@ -2150,6 +2524,8 @@ instance_action() {
 
 destroy() {
   local instance_nix_store_mode="$nix_store_mode" recorded_policy
+  local revocation_policy="$policy_json" vm_status
+  revocation_failed=false
   check_host
   if ! limactl list --format '{{.Name}}' | grep -Fxq "$instance"; then
     die "$instance does not exist"
@@ -2162,6 +2538,7 @@ destroy() {
     recorded_policy=$(jq -cer '.policy' "$policy_record") ||
       die "cannot read recorded policy for $instance; use sandbox delete to remove this legacy VM"
     instance_nix_store_mode=$(jq -r '.storage.nix_store // "instance"' <<<"$recorded_policy")
+    revocation_policy="$recorded_policy"
   fi
   show_plan
   if ! "$assume_yes"; then
@@ -2169,7 +2546,9 @@ destroy() {
     read -r response
     [[ "$response" == destroy ]] || die 'not destroyed'
   fi
-  if [[ "$instance_nix_store_mode" == persistent ]] && [[ $(limactl list --format '{{.Status}}' "$instance") == Running ]]; then
+  vm_status=$(limactl list --format '{{.Status}}' "$instance")
+  revoke_omnigent_login "$instance" "$revocation_policy" "$vm_status"
+  if [[ "$instance_nix_store_mode" == persistent ]] && [[ "$vm_status" == Running ]]; then
     # `limactl delete --force` kills the VM immediately. Flush and stop a VM
     # with a persistent ext4 cache disk first so its Nix database and store do
     # not survive a torn write.
@@ -2189,7 +2568,13 @@ destroy() {
   fi
   rm -f "$guest_profile_root"
   rm -rf -- "$guest_seed_dir"
-  if [[ "$instance_nix_store_mode" == persistent ]]; then
+  if [[ "$revocation_failed" == true ]]; then
+    if [[ "$instance_nix_store_mode" == persistent ]]; then
+      note "deleted, but the Omnigent login was NOT revoked. Persistent Nix cache disk $nix_store_disk was retained."
+    else
+      note 'deleted, but the Omnigent login was NOT revoked'
+    fi
+  elif [[ "$instance_nix_store_mode" == persistent ]]; then
     note "deleted VM. Persistent Nix cache disk $nix_store_disk was retained."
   else
     note 'deleted. Declared host paths and generated Git worktrees were retained.'
@@ -2197,7 +2582,9 @@ destroy() {
 }
 
 delete_instance() {
-  local instance_to_delete='' response=''
+  local instance_to_delete='' response='' revocation_policy='' vm_status
+  local delete_state="${XDG_STATE_HOME:-$HOME/.local/state}/coding-sandbox"
+  revocation_failed=false
   assume_yes=false
 
   while (($#)); do
@@ -2233,10 +2620,25 @@ delete_instance() {
     read -r response
     [[ "$response" == "delete $instance_to_delete" ]] || die 'not deleted'
   fi
+  if [[ -r "$delete_state/$instance_to_delete.policy.json" ]] &&
+    revocation_policy=$(jq -cer '.policy' "$delete_state/$instance_to_delete.policy.json" 2>/dev/null); then
+    if jq -e '.omnigent != null' <<<"$revocation_policy" >/dev/null 2>&1; then
+      vm_status=$(limactl list --format '{{.Status}}' "$instance_to_delete")
+      revoke_omnigent_login "$instance_to_delete" "$revocation_policy" "$vm_status"
+    fi
+  else
+    revocation_failed=true
+    printf 'WARNING: could not revoke the Omnigent login for %s: no readable policy record.\nThe grant stays valid for up to 30 days. If this VM logged in to an Omnigent server, revoke host %s by hand in that server'\''s settings.\n' \
+      "$instance_to_delete" "$instance_to_delete" >&2
+  fi
   limactl delete --force "$instance_to_delete"
-  rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/coding-sandbox/$instance_to_delete.guest-profile"
-  rm -rf -- "${XDG_STATE_HOME:-$HOME/.local/state}/coding-sandbox/$instance_to_delete.seed"
-  note 'deleted. No declared host path was changed.'
+  rm -f "$delete_state/$instance_to_delete.guest-profile"
+  rm -rf -- "$delete_state/$instance_to_delete.seed"
+  if [[ "$revocation_failed" == true ]]; then
+    note 'deleted, but the Omnigent login was NOT revoked'
+  else
+    note 'deleted. No declared host path was changed.'
+  fi
 }
 
 main() {

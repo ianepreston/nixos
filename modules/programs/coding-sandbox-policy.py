@@ -20,6 +20,7 @@ import sys
 import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 PROTECTED_V4 = (
     ipaddress.ip_network("10.0.0.0/8"),
@@ -77,6 +78,10 @@ GITHUB_RESERVED_ENVIRONMENT = (
 # name; a project literal or a session secret of the same name would
 # redirect every granted target's identity.
 SSH_RESERVED_ENVIRONMENT = ("SANDBOX_SSH_DIR",)
+# An Omnigent host reads its server from config, but its CLI and runner also
+# honour these names; a project literal could redirect the host or a runner to
+# a different server or token store.
+OMNIGENT_RESERVED_ENVIRONMENT_PREFIX = "OMNIGENT_"
 SSH_TARGET_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 SSH_ACCOUNT_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 SSH_HOST_KEY_RE = re.compile(r"ssh-ed25519 ([A-Za-z0-9+/]+={0,2})\Z")
@@ -118,6 +123,46 @@ def normalize_domain(value: Any, field: str) -> str:
             f"{field} entry {value!r} must be one exact DNS name (no wildcard or suffix)"
         )
     return domain
+
+
+def normalize_server_url(value: Any) -> str:
+    """Normalize an Omnigent server URL and reject anything but https."""
+    if not isinstance(value, str) or not value:
+        fail("omnigent.server_url must be a non-empty string")
+    if any(character.isspace() or ord(character) < 0x20 for character in value):
+        fail("omnigent.server_url must not contain whitespace or control characters")
+    if "?" in value or "#" in value:
+        fail("omnigent.server_url must not include a query or fragment")
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError as error:
+        fail(f"invalid omnigent.server_url {value!r}: {error}")
+    if parts.scheme.lower() != "https":
+        fail("omnigent.server_url must use https")
+    if not parts.netloc or "@" in parts.netloc or parts.username or parts.password:
+        fail("omnigent.server_url must not include userinfo")
+    if not parts.hostname:
+        fail("omnigent.server_url must include a host")
+    host = parts.hostname.lower().rstrip(".")
+    if not DOMAIN_RE.fullmatch(host):
+        fail(f"omnigent.server_url host {parts.hostname!r} must be one exact DNS name")
+    if port is not None and not 1 <= port <= 65535:
+        fail("omnigent.server_url port must be in 1..65535")
+    path = parts.path.rstrip("/")
+    if path and any(character in path for character in "\\\"'<>`"):
+        fail("omnigent.server_url path contains an unsupported character")
+    netloc = host if port is None else f"{host}:{port}"
+    return f"https://{netloc}{path}"
+
+
+def normalize_account(value: Any) -> str:
+    """An Omnigent account id is compared exactly with GET /v1/me user_id."""
+    if not isinstance(value, str) or not value:
+        fail("omnigent.account must be a non-empty string")
+    if any(character.isspace() or ord(character) < 0x20 for character in value):
+        fail("omnigent.account must not contain whitespace or control characters")
+    return value
 
 
 def string_array(network: dict[str, Any], key: str) -> list[str]:
@@ -312,13 +357,17 @@ def profile_path(
 def load_catalog(path: str | None) -> dict[str, Any]:
     """Read the workstation's trusted bundle catalog (coding-sandbox.nix)."""
     if not path:
-        return {"pins": None, "bundles": {}}
+        return {"pins": None, "bundles": {}, "omnigent": None}
     try:
         with open(path, encoding="utf-8") as catalog_file:
             catalog = json.load(catalog_file)
     except (OSError, json.JSONDecodeError) as error:
         fail(f"cannot read bundle catalog {path}: {error}")
-    return {"pins": catalog.get("pins"), "bundles": catalog.get("bundles", {})}
+    return {
+        "pins": catalog.get("pins"),
+        "bundles": catalog.get("bundles", {}),
+        "omnigent": catalog.get("omnigent"),
+    }
 
 
 def parse_bundles(value: Any, catalog: dict[str, Any]) -> list[dict[str, Any]]:
@@ -487,6 +536,66 @@ def parse_github(value: Any) -> dict[str, Any] | None:
     return {
         "repository": repository,
         "permissions": dict(sorted(permissions.items())),
+    }
+
+
+def parse_omnigent(
+    value: Any,
+    profile: dict[str, Any],
+    catalog: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Parse the in-guest Omnigent host declaration.
+
+    The host advertises exactly the selected `agent-*` bundles, and the package
+    comes from this workstation's catalog, never from the project file.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        fail("omnigent must be a table")
+    unknown = set(value) - {"server_url", "account"}
+    if unknown:
+        fail(f"unknown omnigent key(s): {', '.join(sorted(unknown))}")
+    if "server_url" not in value:
+        fail("omnigent.server_url is required")
+    server_url = normalize_server_url(value.get("server_url"))
+    if "account" not in value:
+        fail("omnigent.account is required")
+    account = normalize_account(value.get("account"))
+    bundles = profile.get("bundles", [])
+    agent_bundles = [
+        bundle for bundle in bundles if bundle["name"].startswith("agent-")
+    ]
+    if not agent_bundles:
+        fail("omnigent requires at least one agent-* bundle in profile.bundles")
+    harnesses: list[str] = []
+    for bundle in agent_bundles:
+        harness = bundle["name"][len("agent-") :]
+        if not harness:
+            fail(f"bundle {bundle['name']!r} does not name a harness")
+        harnesses.append(harness)
+    metadata = catalog.get("omnigent")
+    if metadata is None:
+        fail("this host's catalog does not offer an Omnigent host")
+    if not isinstance(metadata, dict):
+        fail("omnigent catalog entry must be an object")
+    fetch_domains = metadata.get("fetch_domains", [])
+    if not isinstance(fetch_domains, list) or not all(
+        isinstance(domain, str) for domain in fetch_domains
+    ):
+        fail("omnigent catalog fetch_domains must be an array of domain strings")
+    packages = metadata.get("packages", [])
+    if not isinstance(packages, list):
+        fail("omnigent catalog packages must be an array")
+    return {
+        "server_url": server_url,
+        "account": account,
+        "harnesses": harnesses,
+        "fetch_domains": [
+            normalize_domain(domain, "omnigent catalog fetch_domains")
+            for domain in fetch_domains
+        ],
+        "packages": packages,
     }
 
 
@@ -727,6 +836,7 @@ def parse_config(
             "github": None,
             "secrets": None,
             "ssh": None,
+            "omnigent": None,
             "config_path": None,
             "config_root": project,
         }
@@ -749,6 +859,7 @@ def parse_config(
         "github",
         "secrets",
         "ssh",
+        "omnigent",
     }
     if unknown:
         fail(f"unknown top-level key(s): {', '.join(sorted(unknown))}")
@@ -812,6 +923,19 @@ def parse_config(
     mounts = parse_mounts(config.get("mounts"), config_path.parent)
     profile = parse_profile(config.get("profile"), config_path.parent, mounts, catalog)
     startup = parse_startup(config.get("startup"), config_path.parent, mounts)
+    omnigent = parse_omnigent(config.get("omnigent"), profile, catalog)
+    if omnigent is not None:
+        reserved = sorted(
+            name
+            for name in environment
+            if name.startswith(OMNIGENT_RESERVED_ENVIRONMENT_PREFIX)
+        )
+        if reserved:
+            fail(
+                "environment must not set "
+                + ", ".join(reserved)
+                + " when [omnigent] is declared"
+            )
     digest_input: dict[str, Any] = {"modules": profile["modules"], "startup": startup}
     if "bundles" in profile:
         # Name and source digest only: store paths follow the workstation's
@@ -820,6 +944,12 @@ def parse_config(
             {"name": bundle["name"], "digest": bundle["digest"]}
             for bundle in profile["bundles"]
         ]
+    if omnigent is not None:
+        digest_input["omnigent"] = {
+            "server_url": omnigent["server_url"],
+            "account": omnigent["account"],
+            "harnesses": omnigent["harnesses"],
+        }
     profile["digest"] = file_digest_data(digest_input)
     return {
         "version": 1,
@@ -833,6 +963,7 @@ def parse_config(
         "github": github,
         "secrets": secrets,
         "ssh": ssh,
+        "omnigent": omnigent,
         "config_path": config_path,
         "config_root": config_path.parent,
     }
@@ -917,9 +1048,10 @@ def render_policy(
             "network.public_domains is valid only when the effective network mode is restricted"
         )
     if mode == "restricted":
-        # A bundle the guest must build names the hosts its fetches use.
-        # Restricted mode never widens on its own, so the project declares
-        # them, and the plan fails before VM creation rather than mid-build.
+        # A bundle or package the guest must build names the hosts its
+        # fetches use. Restricted mode never widens on its own, so the project
+        # declares them, and the plan fails before VM creation rather than
+        # mid-build.
         allowed = {*BASE_RESTRICTED_DOMAINS, *public_domains}
         for bundle in config["profile"].get("bundles", []):
             missing = [
@@ -930,6 +1062,28 @@ def render_policy(
             if missing:
                 fail(
                     f"bundle {bundle['name']} builds in the guest and needs "
+                    + ", ".join(missing)
+                    + " in network.public_domains for restricted mode"
+                )
+        omnigent = config.get("omnigent")
+        if omnigent is not None:
+            server_host = urlsplit(omnigent["server_url"]).hostname
+            if (
+                server_host not in public_domains
+                and server_host not in internal_domains
+            ):
+                fail(
+                    f"omnigent server host {server_host} must be in "
+                    "network.public_domains or network.internal_domains for restricted mode"
+                )
+            missing = [
+                domain
+                for domain in omnigent.get("fetch_domains", [])
+                if domain not in allowed
+            ]
+            if missing:
+                fail(
+                    "omnigent-host builds in the guest and needs "
                     + ", ".join(missing)
                     + " in network.public_domains for restricted mode"
                 )
@@ -1067,17 +1221,17 @@ def render_policy(
     # Omit undeclared grants to preserve credential-free recorded policies.
     if config["github"] is not None:
         policy["github"] = config["github"]
+    coverage_public_domains = [
+        domain
+        for domain in public_domains
+        if not network.get("drop_github_after_provision", False)
+        or domain not in GITHUB_BOOTSTRAP_DOMAINS
+    ]
     # Likewise only when declared. Only each name and env are policy; the
     # catalog's description and domains, and the coverage computed from them,
     # are display-only and excluded from the compared contract. Coverage
     # costs DNS lookups, so it is computed only when asked for (plan/start).
     if config["secrets"] is not None:
-        coverage_public_domains = [
-            domain
-            for domain in public_domains
-            if not network.get("drop_github_after_provision", False)
-            or domain not in GITHUB_BOOTSTRAP_DOMAINS
-        ]
         policy["secrets"] = [
             {
                 **secret,
@@ -1117,6 +1271,27 @@ def render_policy(
             for grant in config["ssh"]
             if ipaddress.ip_address(grant["address"]).version == 6
         ]
+    # Likewise only when declared. The table is policy; the catalog's package
+    # path and fetch hosts, and the reach computed from them, are display-only
+    # and excluded from the compared contract.
+    if config["omnigent"] is not None:
+        omnigent = config["omnigent"]
+        omnigent_output: dict[str, Any] = {
+            "server_url": omnigent["server_url"],
+            "account": omnigent["account"],
+            "harnesses": omnigent["harnesses"],
+            "fetch_domains": omnigent["fetch_domains"],
+            "packages": omnigent["packages"],
+        }
+        if coverage:
+            omnigent_output["coverage"] = secret_domain_coverage(
+                urlsplit(omnigent["server_url"]).hostname,
+                mode,
+                internal_domains,
+                normalized_cidrs,
+                coverage_public_domains,
+            )
+        policy["omnigent"] = omnigent_output
     # The guest flake's locked revisions, recorded for display. Like the
     # strict-domain addresses, they are excluded from the compared contract.
     if catalog["pins"] is not None:
