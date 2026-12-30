@@ -9,7 +9,7 @@
 { pkgsUnstable, lib, ... }:
 let
   # renovate: datasource=github-releases depName=databricks/cli
-  version = "1.33.0";
+  version = "1.34.0";
   release =
     { arch, hash }:
     pkgsUnstable.fetchurl {
