@@ -251,10 +251,13 @@
 
       # Pre-render one app's blueprint dir at the contribution site: generate
       # the provider/application/policy YAML from the typed options, splice in
-      # any raw extra entries, then substitute `@serverDomain@` →
-      # `hostSpec.serverDomain`. Merging is a plain `cp -rL`; a merge-time sed
-      # pass would mangle unrelated YAML (#154). Extra entry files are spliced
-      # before generation so their comments and expressions stay untouched.
+      # any raw extra entries, substitute `@serverDomain@` →
+      # `hostSpec.serverDomain`, then validate the file authentik will read.
+      # Merging is a plain `cp -rL`; a merge-time sed pass would mangle
+      # unrelated YAML (#154). Extra entry files are spliced before generation
+      # so their comments and expressions stay untouched; validation runs
+      # after substitution so a malformed blueprint fails the build rather
+      # than authentik's runtime apply.
       renderedOidcBlueprintDir =
         appName: app:
         let
@@ -262,10 +265,11 @@
             builtins.toJSON (oidcBlueprintSpec appName app)
           );
           extraArgs = lib.concatMapStringsSep " " (p: "${p}") app.extraEntries;
+          python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
         in
         pkgs.runCommandLocal "${appName}-blueprints-rendered"
           {
-            nativeBuildInputs = [ pkgs.python3 ];
+            nativeBuildInputs = [ python ];
           }
           ''
             mkdir $out
@@ -274,6 +278,8 @@
             chmod -R u+w $out
             substituteInPlace $out/*.yaml \
               --replace-quiet '@serverDomain@' '${hostSpec.serverDomain}'
+            python3 ${./_authentik/validate-oidc-blueprint.py} ${appName} \
+              $out/${oidcBlueprintFileName appName}
           '';
 
       homepageSubmodule = lib.types.submodule (_: {

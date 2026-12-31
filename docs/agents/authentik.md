@@ -43,7 +43,9 @@ in `modules/apps/authentik.nix` beside the IDP.
   scope mappings or `state: absent` migration records: entries are spliced
   before the generated records in the same `<name>.yaml` blueprint so `!KeyOf`
   references and delete-before-create ordering hold, and a custom mapping's id
-  is referenced with `propertyMappings.keyOf`. `grantTypes` defaults to both
+  is referenced with `propertyMappings.keyOf`. A malformed rendered blueprint
+  (unparsable YAML, unknown tag, or bad entry id/`!KeyOf`) fails the build.
+  `grantTypes` defaults to both
   grants (`[ "authorization_code" "refresh_token" ]`), which is right for every
   app and should not be restated; narrow it only for an app that needs fewer
   grants.
