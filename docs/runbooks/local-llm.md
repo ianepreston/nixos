@@ -869,13 +869,24 @@ may shadow the declared key; log out of the provider to use the sops-managed
 one. Coding sandboxes get their own key through the `opencode`
 [session secret](../coding-sandbox.md#session-secrets).
 
-The servers poll the same key's quota: the **OpenCode Go** Grafana dashboard
-shows each usage window, the effective cost of each Go model as a share of the
-allowance, and capability against that cost. `OpenCodeGoWeeklyHigh` and
-`OpenCodeGoRateLimited` alert before a window runs out. The collector is
-`modules/apps/opencode-go-metrics.nix`. Its hand-kept capability data and how
-to refresh it are in
+The servers poll the same key's quota: the **OpenCode Go and Claude** Grafana
+dashboard shows each usage window, the effective cost of each Go model as a
+share of the allowance, and capability against that cost.
+`OpenCodeGoWeeklyHigh` and `OpenCodeGoRateLimited` alert before a window runs
+out. The collector is `modules/apps/opencode-go-metrics.nix`. Its hand-kept
+capability data and how to refresh it are in
 [`modules/apps/_opencode-go-metrics/README.md`](../../modules/apps/_opencode-go-metrics/README.md).
+
+The same dashboard shows Claude subscription usage: Claude Code's status line
+on terra (`modules/programs/_vibes/claude-statusline.sh`) writes its five-hour
+and seven-day windows to `/var/lib/claude-usage/claude-usage.prom`, the
+servers scrape them from terra's node_exporter, and `ClaudeUsageWeeklyHigh`
+alerts while the seven-day window is at or above 80% before its reset.
+Terra's half of the module is `modules/apps/claude-usage.nix`; while terra is
+asleep or unreachable the panels keep the last reported values (up to 7 days
+for the usage windows and 45 days for data age), and data age grows rather
+than firing an alert. It also grows while Claude Code reports the same
+percentages.
 
 On first activation of a Nix-managed `models.json`, Home Manager backs up any
 existing regular file with the configured `.hm-backup` extension. Confirm the

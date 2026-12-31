@@ -2,7 +2,12 @@
 # scrape fields. Host fixtures compare the entire monitoring configuration
 # with either or both app contributions disabled; fixed rule snapshots keep
 # alert values independent of the implementation under test.
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  hostSpecs,
+  ...
+}:
 let
   options = ../system/observability-options.nix;
   evaluate = modules: lib.evalModules { modules = [ options ] ++ modules; };
@@ -422,6 +427,13 @@ let
       authentikOff = disabled false true;
       bothOff = disabled true true;
       job = lib.findSingle (j: j.job_name == "gatus") null null enabled.scrape.scrape_configs;
+      claudeUsageJob = lib.findSingle (
+        j: j.job_name == "claude-usage"
+      ) null null enabled.scrape.scrape_configs;
+      claudeUsageAlert = lib.findSingle (r: r.alert == "ClaudeUsageWeeklyHigh") null null (
+        allRules enabled.metric
+      );
+      instanceDown = lib.findSingle (r: r.alert == "InstanceDown") null null (allRules enabled.metric);
       homelabAlerts = map (r: r.alert) (group "homelab" enabled.metric).rules;
     in
     {
@@ -447,6 +459,25 @@ let
             }
           ];
         };
+      claude-usage-job-values =
+        claudeUsageJob == {
+          job_name = "claude-usage";
+          static_configs = [
+            { targets = [ "${hostSpecs.terra.lanAddress}:9100" ]; }
+          ];
+        };
+      claude-usage-alert-values =
+        claudeUsageAlert == {
+          alert = "ClaudeUsageWeeklyHigh";
+          expr = ''(claude_usage_percent{window="seven_day"} >= 80) and on (job, instance, window) (claude_usage_resets_at_seconds > time())'';
+          labels.severity = "warning";
+          annotations = {
+            summary = "Claude weekly usage is {{ $value }}% used";
+            description = "The Claude seven-day window reported from {{ $labels.instance }} is at {{ $value }}% of its limit. This alert only fires while that window's reset time is in the future; the OpenCode Go and Claude dashboard shows both windows and their data age.";
+          };
+        };
+      instance-down-excludes-claude-usage =
+        instanceDown.expr == ''up{job!="nut",job!="claude-usage"} == 0'';
       # This drop matches only the HTTP certificate series; TLS expiry and
       # endpoint-success metrics pass through unchanged.
       moved-metric-values =

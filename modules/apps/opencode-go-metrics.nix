@@ -1,8 +1,8 @@
 # opencode-go-metrics - OpenCode Go quota and per-model cost into the textfile collector
 #
 # Publishes the Go plan's three usage windows and, for every model on the
-# plan, its prices and monthly dollar limit, so the OpenCode Go dashboard
-# (../system/_grafana-dashboards/opencode-go.json) can show quota left,
+# plan, its prices and monthly dollar limit, so the OpenCode Go and Claude
+# dashboard (../system/_grafana-dashboards/opencode-go.json) can show quota left,
 # what a million tokens of each model costs out of the shared allowance,
 # and where each model sits on capability against that cost (#1423). It is
 # the repo's usual timer-driven oneshot writing a `.prom` into
@@ -71,7 +71,7 @@
               labels.severity = "warning";
               annotations = {
                 summary = "OpenCode Go weekly quota is {{ $value }}% used";
-                description = "The OpenCode Go weekly window, as polled from {{ $labels.instance }}, is at {{ $value }}% of its limit (half the monthly allowance). It resets at Monday 00:00 UTC; the OpenCode Go dashboard's cost table shows which models still have headroom.";
+                description = "The OpenCode Go weekly window, as polled from {{ $labels.instance }}, is at {{ $value }}% of its limit (half the monthly allowance). It resets at Monday 00:00 UTC; the OpenCode Go and Claude dashboard's cost table shows which models still have headroom.";
               };
             }
             {

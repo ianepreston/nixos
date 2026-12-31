@@ -20,6 +20,7 @@
         bazarr
         bindery
         bookorbit
+        claude-usage-server
         decluttarr
         flaresolverr
         homeassistant

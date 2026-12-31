@@ -121,8 +121,11 @@ _: {
                 # `job="nut"` is excluded because the power group below
                 # owns that job's up-ness with far better runbooks;
                 # firing both would page twice for one fault (#643).
+                # `job="claude-usage"` scrapes terra, a workstation that
+                # sleeps; its absence is normal, and the dashboard's
+                # last_over_time panels keep showing growing data age.
                 alert = "InstanceDown";
-                expr = ''up{job!="nut"} == 0'';
+                expr = ''up{job!="nut",job!="claude-usage"} == 0'';
                 for = "5m";
                 labels.severity = "critical";
                 annotations = {

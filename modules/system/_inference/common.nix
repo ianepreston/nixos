@@ -3,7 +3,8 @@
 # evaluation export, the client allowlist and the checks on models and eval
 # targets have one implementation. Engine-specific pieces (sizing fields, model-name
 # rules, option descriptions) stay in each adapter and are passed in;
-# `prefix` is the adapter's option root, which assertion messages name.
+# `prefix` is the adapter's option root, which assertion messages name. The shared
+# `firewallFor` helper is also imported by claude-usage's LAN listener.
 { lib }:
 let
   modelNamesForAlias =

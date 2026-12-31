@@ -67,15 +67,7 @@ _: {
         inherit (pkgs) config;
       };
 
-      statusLine = pkgs.writeShellApplication {
-        name = "claude-statusline";
-        runtimeInputs = with pkgs; [
-          jq
-          git
-          coreutils
-        ];
-        text = builtins.readFile ./_vibes/claude-statusline.sh;
-      };
+      statusLine = import ./_vibes/statusline.nix { inherit pkgs; };
 
       settings = (pkgs.formats.json { }).generate "claude-settings.json" (
         {
