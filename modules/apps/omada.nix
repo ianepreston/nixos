@@ -158,7 +158,7 @@ _: {
 
       virtualisation.oci-containers.containers.omada = {
         # renovate: datasource=docker depName=mbentley/omada-controller
-        image = "docker.io/mbentley/omada-controller:6.4.0.53-openj9";
+        image = "docker.io/mbentley/omada-controller:6.4.0.57-openj9";
         volumes = [
           "/var/lib/containers/omada/data:/opt/tplink/EAPController/data"
           "/var/lib/containers/omada/logs:/opt/tplink/EAPController/logs"
