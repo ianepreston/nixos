@@ -241,15 +241,6 @@
           publicClient
           grantTypes
           emailVerified
-          authenticationFlow
-          authorizationFlow
-          invalidationFlow
-          signingKey
-          accessCodeValidity
-          accessTokenValidity
-          refreshTokenValidity
-          subMode
-          issuerMode
           openInNewTab
           metaIcon
           launchUrl
@@ -730,26 +721,6 @@
                       `propertyMappings` entry with `managed = "email"`.
                     '';
                   };
-                  authenticationFlow = lib.mkOption {
-                    type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*";
-                    default = "default-authentication-flow";
-                    description = "Authentik flow slug (`!Find`) for provider `authentication_flow`.";
-                  };
-                  authorizationFlow = lib.mkOption {
-                    type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*";
-                    default = "default-provider-authorization-implicit-consent";
-                    description = "Authentik flow slug (`!Find`) for provider `authorization_flow`.";
-                  };
-                  invalidationFlow = lib.mkOption {
-                    type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*";
-                    default = "default-provider-invalidation-flow";
-                    description = "Authentik flow slug (`!Find`) for provider `invalidation_flow`.";
-                  };
-                  signingKey = lib.mkOption {
-                    type = lib.types.str;
-                    default = "authentik Self-signed Certificate";
-                    description = "Authentik certificate keypair name (`!Find`) for provider `signing_key`.";
-                  };
                   redirectUris = lib.mkOption {
                     type = lib.types.nonEmptyListOf (
                       lib.types.submodule {
@@ -774,32 +745,6 @@
                       }
                     );
                     description = "OAuth2 provider redirect URIs, in order.";
-                  };
-                  accessCodeValidity = lib.mkOption {
-                    type = lib.types.strMatching "[a-z]+=[0-9]+";
-                    default = "minutes=1";
-                    description = "Provider `access_code_validity`.";
-
-                  };
-                  accessTokenValidity = lib.mkOption {
-                    type = lib.types.strMatching "[a-z]+=[0-9]+";
-                    default = "minutes=10";
-                    description = "Provider `access_token_validity`.";
-                  };
-                  refreshTokenValidity = lib.mkOption {
-                    type = lib.types.strMatching "[a-z]+=[0-9]+";
-                    default = "days=30";
-                    description = "Provider `refresh_token_validity`.";
-                  };
-                  subMode = lib.mkOption {
-                    type = lib.types.str;
-                    default = "hashed_user_id";
-                    description = "Provider `sub_mode`.";
-                  };
-                  issuerMode = lib.mkOption {
-                    type = lib.types.str;
-                    default = "per_provider";
-                    description = "Provider `issuer_mode`.";
                   };
                   authentikGroup = lib.mkOption {
                     type = lib.types.str;

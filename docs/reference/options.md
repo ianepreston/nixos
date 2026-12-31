@@ -1651,22 +1651,6 @@ the template; `extraEnvLines` still contributes its content.
 - **Default:** `{ }`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
-### `myAuthentik.oidcApps.<name>.accessCodeValidity`
-
-Provider `access_code_validity`.
-
-- **Type:** `string matching the pattern [a-z]+=[0-9]+`
-- **Default:** `"minutes=1"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
-### `myAuthentik.oidcApps.<name>.accessTokenValidity`
-
-Provider `access_token_validity`.
-
-- **Type:** `string matching the pattern [a-z]+=[0-9]+`
-- **Default:** `"minutes=10"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
 ### `myAuthentik.oidcApps.<name>.appRestartUnit`
 
 Systemd units to restart when the rendered per-app
@@ -1680,14 +1664,6 @@ requests restarts of Authentik's own units.
 - **Default:** `[ ]`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
-### `myAuthentik.oidcApps.<name>.authenticationFlow`
-
-Authentik flow slug (`!Find`) for provider `authentication_flow`.
-
-- **Type:** `string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
-- **Default:** `"default-authentication-flow"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
 ### `myAuthentik.oidcApps.<name>.authentikGroup`
 
 Authentik group for both the application's UI `group`
@@ -1697,14 +1673,6 @@ those groups.
 
 - **Type:** `string`
 - **Default:** `"Users"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
-### `myAuthentik.oidcApps.<name>.authorizationFlow`
-
-Authentik flow slug (`!Find`) for provider `authorization_flow`.
-
-- **Type:** `string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
-- **Default:** `"default-provider-authorization-implicit-consent"`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.authorizeUrl`
@@ -1899,22 +1867,6 @@ https://gethomepage.dev/widgets/ for per-type fields.
 - **Default:** `null`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
-### `myAuthentik.oidcApps.<name>.invalidationFlow`
-
-Authentik flow slug (`!Find`) for provider `invalidation_flow`.
-
-- **Type:** `string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*`
-- **Default:** `"default-provider-invalidation-flow"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
-### `myAuthentik.oidcApps.<name>.issuerMode`
-
-Provider `issuer_mode`.
-
-- **Type:** `string`
-- **Default:** `"per_provider"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
 ### `myAuthentik.oidcApps.<name>.issuerUrl`
 
 Read-only OIDC issuer URL for this app's provider,
@@ -2053,22 +2005,6 @@ substituted when the blueprint is rendered.
 - **Default:** none (required)
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
-### `myAuthentik.oidcApps.<name>.refreshTokenValidity`
-
-Provider `refresh_token_validity`.
-
-- **Type:** `string matching the pattern [a-z]+=[0-9]+`
-- **Default:** `"days=30"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
-### `myAuthentik.oidcApps.<name>.signingKey`
-
-Authentik certificate keypair name (`!Find`) for provider `signing_key`.
-
-- **Type:** `string`
-- **Default:** `"authentik Self-signed Certificate"`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
 ### `myAuthentik.oidcApps.<name>.slug`
 
 Provider name, application slug and provider URL path
@@ -2090,14 +2026,6 @@ this app's blueprint-applied gate exactly like
 
 - **Type:** `list of string`
 - **Default:** `[ ]`
-- **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
-
-### `myAuthentik.oidcApps.<name>.subMode`
-
-Provider `sub_mode`.
-
-- **Type:** `string`
-- **Default:** `"hashed_user_id"`
 - **Declared in:** [`modules/apps/authentik.nix`](../../modules/apps/authentik.nix)
 
 ### `myAuthentik.oidcApps.<name>.tokenUrl`

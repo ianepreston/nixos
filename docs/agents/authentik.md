@@ -33,8 +33,9 @@ in `modules/apps/authentik.nix` beside the IDP.
   to refuse anonymous use. Name it after the app's `myCaddy.apps` route. The
   entry generates its provider/application/policy blueprint from typed fields
   (`slug`, `displayName`, `authentikGroup`, `clientType`, `grantTypes`,
-  `propertyMappings`, `emailVerified`, `redirectUris`, flows, signing key and
-  validity fields); do not hand-write the provider YAML. `emailVerified = true`
+  `propertyMappings`, `emailVerified`, `redirectUris`); provider flows, signing
+  key and validity fields are fixed defaults in the renderer. Do not hand-write
+  the provider YAML. `emailVerified = true`
   emits the app's `scope-<name>-email` mapping asserting `email_verified: true`
   after `extraEntries` and immediately before the provider, and renders the
   single `managed = "email"` entry as `!KeyOf scope-<name>-email`; it is safe

@@ -83,9 +83,9 @@ def render(spec: dict, extras: list[str]) -> str:
         out.append(f"      client_secret: !Env {env_prefix}_OIDC_CLIENT_SECRET")
     out.extend(
         [
-            f"      authentication_flow: !Find [authentik_flows.flow, [slug, {scalar(spec['authenticationFlow'])}]]",
-            f"      authorization_flow: !Find [authentik_flows.flow, [slug, {scalar(spec['authorizationFlow'])}]]",
-            f"      invalidation_flow: !Find [authentik_flows.flow, [slug, {scalar(spec['invalidationFlow'])}]]",
+            "      authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]",
+            "      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]",
+            "      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]",
             "      property_mappings:",
         ]
     )
@@ -102,7 +102,7 @@ def render(spec: dict, extras: list[str]) -> str:
             out.append(f"        - !KeyOf {scalar(mapping['keyOf'])}")
     out.extend(
         [
-            f"      signing_key: !Find [authentik_crypto.certificatekeypair, [name, {scalar(spec['signingKey'])}]]",
+            "      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]",
         ]
     )
     out.append("      grant_types:")
@@ -114,11 +114,12 @@ def render(spec: dict, extras: list[str]) -> str:
         out.append(f"          url: {scalar(uri['url'])}")
     out.extend(
         [
-            f"      access_code_validity: {scalar(spec['accessCodeValidity'])}",
-            f"      access_token_validity: {scalar(spec['accessTokenValidity'])}",
-            f"      refresh_token_validity: {scalar(spec['refreshTokenValidity'])}",
-            f"      sub_mode: {scalar(spec['subMode'])}",
-            f"      issuer_mode: {scalar(spec['issuerMode'])}",
+            "      access_code_validity: minutes=1",
+            "      access_token_validity: minutes=10",
+            "      refresh_token_validity: days=30",
+            "      sub_mode: hashed_user_id",
+            # The published `issuerUrl` assumes `per_provider`.
+            "      issuer_mode: per_provider",
         ]
     )
 
