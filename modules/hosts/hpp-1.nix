@@ -47,6 +47,72 @@
         # ../system/github-runner.nix before raising it.
         myGithubRunner.instances = 3;
 
+        # Read-only SSH inspection for trusted agent sessions (#1583).
+        # `status` still works for every unit; logs and history are withheld
+        # for units whose logs carry credentials, client addresses or user
+        # content: SSH/proxy/auth, databases/messaging, observability,
+        # agent/native apps and app containers.
+        myAgentObserve = {
+          enable = true;
+          withheldUnits = [
+            "alertmanager.service"
+            "authentik-ldap.service"
+            "authentik-worker.service"
+            "authentik.service"
+            "bazarr.service"
+            "bookorbit-follower.service"
+            "caddy.service"
+            "flaresolverr.service"
+            "gatus.service"
+            "grafana.service"
+            "home-assistant.service"
+            "homepage-dashboard.service"
+            "jellyfin.service"
+            "komga.service"
+            "lidarr.service"
+            "lubelogger.service"
+            "matterjs-server.service"
+            "miniflux.service"
+            "mosquitto.service"
+            "mysql.service"
+            "omnigent.service"
+            "paperless-consumer.service"
+            "paperless-scheduler.service"
+            "paperless-task-queue.service"
+            "paperless-web.service"
+            "pinchflat.service"
+            "podman-actualbudget.service"
+            "podman-apprise.service"
+            "podman-bindery.service"
+            "podman-bookorbit.service"
+            "podman-decluttarr.service"
+            "podman-manyfold.service"
+            "podman-mylar3.service"
+            "podman-omada.service"
+            "podman-profilarr.service"
+            "podman-seerr.service"
+            "podman-shelfmark.service"
+            "podman-valheim.service"
+            "postgresql.service"
+            "prowlarr.service"
+            "radarr.service"
+            "sabnzbd.service"
+            "sonarr.service"
+            "sparkyfitness.service"
+            "sshd.service"
+            "tandoor-recipes.service"
+            "valheim-joincode-notify.service"
+            "valheim-joincode-watchdog.service"
+            "valheim-player-notify.service"
+            "vector.service"
+            "victorialogs.service"
+            "victoriametrics.service"
+            "vmalert-logs.service"
+            "vmalert-main.service"
+            "wealthfolio.service"
+          ];
+        };
+
         # `llm-terra`, terra's front door (modules/apps/llm-gateway.nix).
         # amos1 polls terra's metrics; `pollMetrics` stays at its default,
         # which polls only a host's own backend, so hpp-1 runs no LLM poller

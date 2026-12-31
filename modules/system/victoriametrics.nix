@@ -45,6 +45,7 @@ _: {
       textfileDir = config.myObservability.nodeExporterTextfileDirectory;
 
       vmPort = 8428;
+      retentionDays = 45;
       # Per-environment loopback port (#714).
       vmalertPort = if hostSpec.serverEnvironment == "prod" then 8880 else 8881;
       cadvisorPort = 8081;
@@ -1061,7 +1062,7 @@ _: {
           # what judging the weekly Valheim restart cadence needs, #458)
           # and costs ~350 MB — the store measured ~116 MB per 15 days on
           # amos1. Not backed up by design, see the header.
-          retentionPeriod = "45d";
+          retentionPeriod = "${toString retentionDays}d";
           prometheusConfig = {
             # 30s scrape gives Grafana enough samples for `rate()` over
             # short windows. With the default 1m, `rate(...[$__rate_interval])`
@@ -1355,6 +1356,7 @@ _: {
       myServiceEndpoints.victoriametrics = lib.mkIf config.services.victoriametrics.enable {
         url = "http://127.0.0.1:${toString vmPort}";
         unit = "victoriametrics.service";
+        inherit retentionDays;
       };
 
       # ========== Forward-auth UIs ==========

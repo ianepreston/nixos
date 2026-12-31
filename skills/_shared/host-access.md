@@ -44,6 +44,78 @@ specifically requires `timeout` on its PATH. Use a wall-clock deadline for
 the whole unattended probe, including any proxy or key provider.
 `ConnectTimeout` only covers connection establishment.
 
+### Read-only inspection with agent-observe
+
+On the workstations (`terra`, `luna`), prefer the `agent-observe` SSH aliases
+for read-only server inspection. `hpp-1-agent-observe` and
+`amos1-agent-observe` use a dedicated, passphraseless Ed25519 key from
+`nix-secrets` that is authorized only for the host's `agent-observe` account,
+so they need neither the administrator login (wheel with passwordless sudo,
+where read-only is only a request to the model) nor a FIDO2 PIN or touch.
+
+```sh
+ssh hpp-1-agent-observe failed
+ssh hpp-1-agent-observe 'status caddy.service'
+ssh hpp-1-agent-observe 'logs nixos-upgrade.service --since 12h --lines 50'
+ssh hpp-1-agent-observe 'history nixos-upgrade.service --since 24h --lines 100 --match error'
+ssh hpp-1-agent-observe metrics <<< 'up{job="node"}'
+ssh hpp-1-agent-observe system
+```
+
+The aliases come from each host's `myAgentObserve.manifest`, rendered by the
+`agent-observe-client` home-manager module (`modules/system/agent-observe.nix`).
+A host publishes a target only when it enables `myAgentObserve.enable`.
+
+What each verb returns:
+
+- `failed` — `systemctl list-units --state=failed --no-legend --no-pager`.
+- `status <unit>` — `systemctl show` for the fixed property list `Id`,
+  `Description`, `LoadState`, `ActiveState`, `SubState`, `Result`,
+  `NRestarts`, `ExecMainStatus`, `ActiveEnterTimestamp` and
+  `StateChangeTimestamp` (no command line or environment). Available for
+  every unit, including withheld ones.
+- `logs <unit> [--since <N>s|m|h|d] [--lines <N>]` — `journalctl
+  --output=short-iso`; default last 1h / 200 lines, `--since` at most 7d,
+  `--lines` at most 1000.
+- `history <unit> [--since ...] [--lines <N>] [--match <word>...]` — a
+  VictoriaLogs `/select/logsql/query` query built by the broker against the
+  host's fixed loopback endpoint: `_time:<since>s unit:="<unit>"` (exact
+  field match) plus an optional quoted literal phrase from the safe `--match`
+  words. Default last 1h / 200 lines, `--since` at most the configured
+  VictoriaLogs retention, `--lines` at most 1000. `--match` filters message
+  text; results are NDJSON like the LogsQL recipe below.
+- `metrics [--since <N>s|m|h|d] [--step <N>s|m|h|d]` — one PromQL query read
+  from stdin (at most 8192 bytes), passed to the host's VictoriaMetrics
+  `/api/v1/query_range`; default last 1h with 60s step, `--since` at most the
+  configured VictoriaMetrics retention. Feed it with a here-string or pipe;
+  the query never reaches the audit record.
+
+`logs` and `history` require a full unit name ending in an allowed suffix
+(`.service`, `.timer`, `.socket`, `.mount`, `.target`, `.path`,
+`.automount`); bare names, `.slice` and `.scope` are refused.
+- `system` — JSON with the `/run/current-system` store path, the generation
+  from `/nix/var/nix/profiles/system`, uptime in seconds from
+  `CLOCK_BOOTTIME`, and filesystem usage for `/`, `/nix`, `/var` and `/boot`
+  (paths sharing a device are reported once).
+
+`logs` and `history` refuse units in the host's `myAgentObserve.withheldUnits`
+(SSH, Caddy access logs, authentication, databases, observability, agent/LLM
+services, native apps and app containers whose logs can carry credentials,
+client addresses or user content). `status`, `failed`, `metrics` and `system`
+still work for those units. The account has no shell, TTY, forwarding, file
+access, container, Nix or database access: sshd runs the broker client as both
+its login shell and `ForceCommand`, and the broker runs only the fixed commands
+above. Every allowed or denied request leaves one metadata-only record
+(target, key fingerprint, verb, unit, result; never the query, literal or
+output):
+
+```sh
+ssh hpp-1 'journalctl -t agent-observe --since today'
+```
+
+Keep the administrator SSH recipes below for deployments, restarts, file reads
+and other operations outside this fixed read-only surface.
+
 ### Read-only SSH
 
 Use the intended SSH alias or destination and the same user, port and

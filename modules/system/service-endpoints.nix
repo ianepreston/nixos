@@ -254,6 +254,17 @@ _: {
                   description = "Systemd unit local consumers order after before reaching ${name}.";
                   example = "example.service";
                 };
+                retentionDays = lib.mkOption {
+                  type = lib.types.nullOr lib.types.ints.positive;
+                  default = null;
+                  description = ''
+                    Days of history the ${name} service keeps queryable for
+                    consumers that bound a time window; null for a stateless
+                    service. Producers set this beside the retention setting
+                    they enforce, so consumers do not copy the literal.
+                  '';
+                  example = 30;
+                };
               };
             }
           )

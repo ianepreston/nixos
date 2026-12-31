@@ -25,6 +25,7 @@ _: {
     let
       vlHost = "victorialogs.${hostSpec.serverDomain}";
       vlPort = 9428;
+      retentionDays = 30;
     in
     {
       # Persisted across reboots so the retention window means what it
@@ -44,12 +45,13 @@ _: {
         listenAddress = "127.0.0.1:${toString vlPort}";
         # 30d is comfortably within the host's free space at VL's
         # storage density.
-        extraOptions = [ "-retentionPeriod=30d" ];
+        extraOptions = [ "-retentionPeriod=${toString retentionDays}d" ];
       };
 
       myServiceEndpoints.victorialogs = lib.mkIf config.services.victorialogs.enable {
         url = "http://127.0.0.1:${toString vlPort}";
         unit = "victorialogs.service";
+        inherit retentionDays;
       };
 
       # Forward-auth via the embedded authentik outpost — VictoriaLogs'

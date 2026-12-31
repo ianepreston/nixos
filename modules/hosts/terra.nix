@@ -41,6 +41,8 @@
           # Authoring workstation: `sops` CLI operator identity (#504).
           sops-operator
           coding-sandbox
+          # Read-only server inspection aliases and their dedicated key (#1583).
+          agent-observe-client
           adb
           calibre
           freecad
