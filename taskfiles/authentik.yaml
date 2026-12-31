@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+# Semantic comparison of a host's merged Authentik blueprints between a base
+# revision and this checkout (blueprint refactors, architecture rule 8).
+#
+#   task authentik:compare-blueprints BASE=origin/main HOST=hpp-1
+#
+# Both variables are required. `git add -N` any new blueprint file in the
+# checkout first so the candidate evaluation sees it. Prints file names, the
+# first differing node path and a file count, never values; exits non-zero on
+# any difference with no allow-list.
+version: '3'
+set: [pipefail]
+shopt: [globstar]
+tasks:
+  compare-blueprints:
+    desc: Compare merged Authentik blueprints for HOST against BASE (semantic, no values printed)
+    requires:
+      vars: [BASE, HOST]
+    cmd: |
+      set -euo pipefail
+      base={{.BASE | shellQuote}}
+      host={{.HOST | shellQuote}}
+      repo=$(git -C {{.ROOT_DIR | shellQuote}} rev-parse --show-toplevel)
+      cd "$repo"
+      sha=$(git rev-parse --verify --end-of-options "$base^{commit}")
+      encoded=$(jq -nr --arg path "$repo" '$path | split("/") | map(@uri) | join("/")')
+      base_flake="git+file://$encoded?rev=$sha"
+      attr="nixosConfigurations.$host.config.services.authentik.settings.blueprints_dir"
+      base_dir=$(nix build --no-link --print-out-paths --no-update-lock-file "$base_flake#$attr")
+      candidate_dir=$(nix build --no-link --print-out-paths --no-update-lock-file ".#$attr")
+      exec nix run --no-update-lock-file .#authentik-compare-blueprints -- "$base_dir" "$candidate_dir"

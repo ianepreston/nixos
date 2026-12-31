@@ -49,7 +49,9 @@ revision side evaluated unpinned. Differences are informational unless
 asserted; evaluation failures and added/removed configurations always fail.
 `--flake REF` selects a different head; `BASE` resolves in its local repository,
 or in the script's checkout for a remote head. Merge/rebase worktrees are refused.
-Keep the head tree unchanged throughout the run.
+Keep the head tree unchanged throughout the run. Blueprint refactors have a
+semantic comparison: `task authentik:compare-blueprints BASE=origin/main HOST=<host>`
+(see [authentik.md](authentik.md)).
 
 Modes:
 
