@@ -5,6 +5,7 @@ set: [pipefail]
 shopt: [globstar]
 
 includes:
+  authentik: ./taskfiles/authentik.yaml
   bootstrap: ./taskfiles/bootstrap.yaml
   llm: ./taskfiles/llm.yaml
   maintenance: ./taskfiles/maintenance.yaml

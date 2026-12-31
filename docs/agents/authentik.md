@@ -109,6 +109,16 @@ in `modules/apps/authentik.nix` beside the IDP.
   at the contribution site. Rendering substitutes whole-file, comments
   included, so never spell the placeholder in blueprint prose — write
   "per-host domain placeholder" instead (#743).
+- **Blueprint refactors prove behaviour with
+  `task authentik:compare-blueprints BASE=<rev> HOST=<host>`.** It builds the
+  host's merged `blueprints_dir` from `BASE` and from the checkout, then
+  compares every `*.yaml` file recursively as composed nodes, ignoring
+  comments, quoting style and formatting while counting key order, duplicate
+  keys, list order, tags and scalar types. It prints file names, the first
+  differing node path and a compared-file count, never values (`users.yaml`
+  comes from private nix-secrets), and exits non-zero on any difference with
+  no allow-list. `git add -N` new blueprint files first so the checkout
+  evaluation sees them.
 - **Blueprint secrets** (`password`, `client_secret`, token `key`) use
   `!Env VAR_NAME`. The var must be in the *worker's* `EnvironmentFile` (the
   worker applies blueprints); authentik-nix wires one `environmentFile` to all
