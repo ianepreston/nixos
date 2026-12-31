@@ -20,14 +20,14 @@ from pathlib import Path
 
 
 def scalar(value: str) -> str:
-    """A YAML scalar, left plain when unambiguous."""
-    if value == "" or value.strip() != value:
-        return json.dumps(value)
-    if value[0] in "-?:,[]{}#&*!|>'\"%@`" or ": " in value or " #" in value:
-        return json.dumps(value)
-    if any(ord(ch) < 0x20 or ch == "\x7f" for ch in value):
-        return json.dumps(value)
-    return value
+    """A quoted YAML scalar that cannot change type in YAML 1.1.
+
+    Always use a JSON double-quoted string: plain scalars for keywords,
+    numerics or trailing colons would parse as bool/int/null or fail. Keep
+    non-BMP characters literal because json.dumps would emit surrogate pairs
+    that PyYAML decodes wrongly.
+    """
+    return json.dumps(value, ensure_ascii=False)
 
 
 def render(spec: dict, extras: list[str]) -> str:
