@@ -105,24 +105,20 @@ over the module as well. Checklist:
       `connection` instead of restating them. List every unit that opens a
       connection in `consumerService`; the app still owns its own ordering on
       `connection.readinessUnits` and its env template's `restartUnits`
-- [ ] For an OIDC app, `myAuthentik.oidcApps.<app>` under the route's name
-      with typed `slug`, `displayName`, `authentikGroup`, `clientType` /
-      `publicClient`, `propertyMappings`, `emailVerified` and
-      `redirectUris`; read the published `issuerUrl` / `discoveryUrl` /
-      `jwksUrl` / `logoutUrl` (and shared `authorizeUrl` / `tokenUrl` /
-      `userInfoUrl`) instead of constructing `/application/o/...` paths. Set
-      `emailVerified = true` when the app rejects or mis-links unverified
-      emails: it generates the app's `scope-<name>-email` mapping and requires
-      exactly one `propertyMappings` entry with `managed = "email"`. Add
-      `extraEntries` YAML sequences only for other custom scope mappings or
-      `state: absent` migration records, keeping their custom tags and
-      ordering intact. Optional homepage tile via the entry's `homepage`
-      attr, or `myHomepage.tiles` for a direct non-OIDC route; its optional
-      `widget` block is checked against the closed, typed key set of
-      `myHomepage.tiles.<name>.widget` (unknown or mistyped keys fail
-      evaluation), and any API key is a `{{HOMEPAGE_VAR_<NAME>}}` reference
-      backed by a `myRuntimeCredentials.readers.<NAME>` entry, never a literal
-      key. For forward-auth, verified `bypassAuthPaths` and any bearer policy
+- [ ] For an OIDC app, `myAuthentik.oidcApps.<app>` under the route's name;
+      the typed fields and their defaults are under
+      [`myAuthentik.oidcApps`](../../docs/reference/options.md#myauthentikoidcapps).
+      Read the entry's published endpoint fields instead of constructing
+      `/application/o/...` paths. Add `extraEntries` YAML sequences only for
+      custom scope mappings or `state: absent` migration records, keeping
+      their custom tags and ordering intact. Optional homepage tile via the
+      entry's `homepage` attr, or `myHomepage.tiles` for a direct non-OIDC
+      route; its optional `widget` block is checked against the closed, typed
+      key set of `myHomepage.tiles.<name>.widget` (unknown or mistyped keys
+      fail evaluation), and any API key is a `{{HOMEPAGE_VAR_<NAME>}}`
+      reference backed by a `myRuntimeCredentials.readers.<NAME>` entry, never
+      a literal key. For forward-auth, verified `bypassAuthPaths` and any
+      bearer policy
       ([authentik.md](../../docs/agents/authentik.md))
 - [ ] `myAppState.<app>` (preservation + backup; per-app restic excludes
       through its `backup` policy)
