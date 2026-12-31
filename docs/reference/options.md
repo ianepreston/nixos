@@ -30,6 +30,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Routing and dashboard](#routing-and-dashboard): `myCaddy`, `myHomepage`
 - [Observability](#observability): `myObservability`
 - [Coding-sandbox SSH observation](#coding-sandbox-ssh-observation): `mySandboxObserve`
+- [Agent SSH observation](#agent-ssh-observation): `myAgentObserve`
 - [Local LLM inference](#local-llm-inference): `myInference`, `myLlamaCpp`, `myBasalt`, `myLlmGateway`, `myLlmMetrics`
 - [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
@@ -282,6 +283,18 @@ control character.
 - **Type:** `null or string`
 - **Default:** `null`
 - **Example:** `"https://${config.myCaddy.apps.example.host}"`
+- **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
+
+### `myServiceEndpoints.<name>.retentionDays`
+
+Days of history the ‹name› service keeps queryable for
+consumers that bound a time window; null for a stateless
+service. Producers set this beside the retention setting
+they enforce, so consumers do not copy the literal.
+
+- **Type:** `null or (positive integer, meaning >0)`
+- **Default:** `null`
+- **Example:** `30`
 - **Declared in:** [`modules/system/service-endpoints.nix`](../../modules/system/service-endpoints.nix)
 
 ### `myServiceEndpoints.<name>.unit`
@@ -3102,6 +3115,59 @@ account, certificate principal and published units.
 - **Default:** derived from hostSpec and `myObservability.sandboxInspectableUnits`
 - **Read-only:** set by the declaring module
 - **Declared in:** [`modules/system/sandbox-observe.nix`](../../modules/system/sandbox-observe.nix)
+
+## Agent SSH observation
+
+The read-only SSH observation target trusted agent sessions use on the workstations (`modules/system/agent-observe.nix`), its withheld-unit deny-list, and the manifest the workstation `agent-observe-client` module reads to render its aliases.
+
+### `myAgentObserve.enable`
+
+Whether to enable the read-only agent SSH observation target. Off by default; when
+enabled the host creates the `agent-observe` account and broker and
+publishes a manifest for the workstation `agent-observe-client`
+module.
+
+- **Type:** `boolean`
+- **Default:** `false`
+- **Example:** `true`
+- **Declared in:** [`modules/system/agent-observe.nix`](../../modules/system/agent-observe.nix)
+
+### `myAgentObserve.manifest`
+
+The public, non-secret description of this host's agent SSH
+observation target, or null when disabled. The workstation
+`agent-observe-client` module reads it to render each
+`<hostName>-agent-observe` SSH alias and its key.
+
+- **Type:** `null or (attribute set)`
+- **Default:** derived from `hostSpec` and the host's SSH port, or null when `myAgentObserve.enable` is false
+- **Read-only:** set by the declaring module
+- **Declared in:** [`modules/system/agent-observe.nix`](../../modules/system/agent-observe.nix)
+
+### `myAgentObserve.withheldUnits`
+
+Exact systemd unit names whose `logs` and `history` reads the
+agent observation broker refuses. `status` remains available for
+them. Extend the default with units whose logs carry credentials,
+client addresses or user content.
+
+- **Type:** `list of string matching the pattern [A-Za-z0-9][A-Za-z0-9@:._-]{0,127}`
+- **Default:**
+
+  ```nix
+  [
+    "caddy.service"
+  ]
+  ```
+- **Example:**
+
+  ```nix
+  [
+    "caddy.service"
+    "authentik.service"
+  ]
+  ```
+- **Declared in:** [`modules/system/agent-observe.nix`](../../modules/system/agent-observe.nix)
 
 ## Local LLM inference
 

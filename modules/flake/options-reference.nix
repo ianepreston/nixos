@@ -149,6 +149,11 @@ let
       intro = "The read-only target a host publishes when its hostSpec sets `sandboxObserveHostKey`, read by the workstation `sandbox` launcher; see [SSH observation grants](../coding-sandbox.md#ssh-observation-grants). Apps choose which of their units it exposes with `myObservability.sandboxInspectableUnits`.";
     }
     {
+      title = "Agent SSH observation";
+      roots = [ "myAgentObserve" ];
+      intro = "The read-only SSH observation target trusted agent sessions use on the workstations (`modules/system/agent-observe.nix`), its withheld-unit deny-list, and the manifest the workstation `agent-observe-client` module reads to render its aliases.";
+    }
+    {
       title = "Local LLM inference";
       roots = [
         "myInference"

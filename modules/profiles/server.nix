@@ -7,6 +7,7 @@
     { hostSpec, pkgs, ... }:
     {
       imports = with inputs.self.modules.nixos; [
+        agent-observe
         app-state
         apprise
         auto-rebuild

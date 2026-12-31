@@ -16,6 +16,11 @@ dev_environment:
   command_prefix: nix develop -c
   apply_to_check: false
 validation_host: hpp-1
+inspect:
+  procedure: skills/_shared/host-access.md
+  hosts:
+    - hpp-1
+    - amos1
 repo: ianepreston/nixos
 publish:
   account: ianepreston
@@ -56,6 +61,9 @@ risk:
       - modules/flake/checks-secrets-publish.nix
       - modules/flake/checks-caddy-routes.nix
       - modules/flake/checks-authentik-*.nix
+      - modules/system/agent-observe.nix
+      - modules/system/_agent-observe/**
+      - modules/flake/checks-agent-observe.nix
     keywords:
       - openFirewall
       - allowedTCPPorts
