@@ -167,7 +167,14 @@ tasks:
     cmd: nix shell nixpkgs#home-manager -c home-manager -b bak switch --flake .#{{ index .MATCH 0 }}
   build_darwin:*:
     desc: Rebuild nix-darwin, pass :[flaketarget] for the target
-    cmd: sudo darwin-rebuild switch --flake .#{{ index .MATCH 0 }}
+    # Evaluate and build as the invoking user: root has no SSH key for the
+    # private ../nix-secrets flake input. Only the profile switch and
+    # activation need root; this mirrors `darwin-rebuild switch`.
+    cmd: |
+      set -euo pipefail
+      system=$(nix build --no-link --print-out-paths .#darwinConfigurations.{{ index .MATCH 0 | shellQuote }}.system)
+      sudo nix-env -p /nix/var/nix/profiles/system --set "$system"
+      sudo "$system/activate"
   valheim:joincode:
     desc: Print the current Valheim crossplay join code (crossplay hosts only; default HOST=amos1)
     # PlayFab issues a fresh 6-digit code on every server start, so this

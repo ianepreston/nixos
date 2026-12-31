@@ -27,9 +27,16 @@ local M = {
 
     local dap = require "dap"
 
-    dap.adapters.python = {
+    -- `debugpy-adapter` (neovim.nix) bundles its own python with debugpy; PYTHON
+    -- below is only the debuggee interpreter. Fall back to PYTHON for hosts
+    -- without the wrapper.
+    local adapter = vim.fn.exepath "debugpy-adapter"
+    dap.adapters.python = adapter ~= "" and {
       type = "executable",
-      command = PYTHON, -- runs: python3 -m debugpy.adapter
+      command = adapter,
+    } or {
+      type = "executable",
+      command = PYTHON,
       args = { "-m", "debugpy.adapter" },
     }
 

@@ -25,6 +25,13 @@ _: {
         "toml"
       ];
 
+      # nvim-dap launches the debug adapter with this wrapper instead of
+      # whichever `python3` is first on PATH, which rarely has debugpy. The
+      # debuggee still runs under the `pythonPath` in plugins/dap.lua.
+      debugpyAdapter = pkgs.writeShellScriptBin "debugpy-adapter" ''
+        exec ${pkgs.python313.withPackages (ps: [ ps.debugpy ])}/bin/python -m debugpy.adapter "$@"
+      '';
+
       tsPlugin = pkgs.vimPlugins.nvim-treesitter;
       tsTextobjectsSrc = pkgs.vimPlugins.nvim-treesitter-textobjects.src;
 
@@ -76,7 +83,7 @@ _: {
           prettier
           typescript-language-server
           eslint
-          python313Packages.debugpy
+          debugpyAdapter
           shellcheck
           taplo
           yaml-language-server
