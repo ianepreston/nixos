@@ -60,8 +60,7 @@ Each registration owns its provider/application/policy fields:
 - `grantTypes`, `propertyMappings` (`managed` stock scopes or `keyOf` ids of
   custom scopes from `extraEntries`), `emailVerified` (emit the app's
   `scope-<name>-email` mapping asserting `email_verified: true`, referenced in
-  place of the managed `email` entry), `redirectUris` (`matchingMode` + `url`),
-  the three flow slugs, `signingKey` and validity fields;
+  place of the managed `email` entry), `redirectUris` (`matchingMode` + `url`);
 - `extraEntries` — raw YAML entry files for other custom scope mappings or
   `state: absent` migration records, prepended before the generated entries in
   the same `<name>.yaml` blueprint so `!KeyOf` and delete-before-create order
