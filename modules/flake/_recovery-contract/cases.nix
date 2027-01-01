@@ -295,6 +295,40 @@ in
       paths.db = [ ];
     };
 
+    mariadb-with-container-state = {
+      module =
+        lib.recursiveUpdate
+          {
+            myContainerApp.hortusfox.stateDirs = [
+              "/var/lib/containers/hortusfox"
+              "/var/lib/containers/hortusfox/public/img"
+            ];
+            services.restic.backups.server.paths = [
+              "/var/backup/mysql"
+              "/var/lib/containers/hortusfox"
+            ];
+          }
+          (
+            entry 155 "hortusfox" {
+              kind = "mariadb";
+              database = "hortusfox";
+              stateRefs = [ (container "hortusfox") ];
+            }
+          );
+      paths.hortusfox = [ "/var/lib/containers/hortusfox" ];
+    };
+
+    mariadb-database-only-empty-state = {
+      module =
+        restic [ "/var/backup/mysql" ]
+        // entry 10 "db" {
+          kind = "mariadb";
+          database = "db";
+          stateRefs = [ ];
+        };
+      paths.db = [ ];
+    };
+
     sqlite-staging-from-quiesce = {
       module = {
         myAppState.sq.stateDir = "/srv/sq";
@@ -755,6 +789,33 @@ in
         stateRefs = [ ];
       };
       fail = [ (coversMsg "db" "/var/backup/postgresql" "/var/backup/postgresql") ];
+    };
+
+    mariadb-dump-exclusion-fails = {
+      module = {
+        services.restic.backups.server = {
+          paths = [ "/var/backup/mysql" ];
+          exclude = [ "/var/backup/mysql" ];
+        };
+      }
+      // entry 10 "db" {
+        kind = "mariadb";
+        database = "db";
+        stateRefs = [ ];
+      };
+      fail = [ (coversMsg "db" "/var/backup/mysql" "/var/backup/mysql") ];
+    };
+
+    mariadb-missing-database-fails = {
+      module =
+        restic [ "/var/backup/mysql" ]
+        // entry 10 "db" {
+          kind = "mariadb";
+          stateRefs = [ ];
+        };
+      fail = [
+        "myRecovery.apps.db: postgres and mariadb entries require `database` and only those entries may set it; sqlite entries require a matching mySqliteQuiesce.apps.db declaration."
+      ];
     };
 
     restore-path-outside-backup-fails = {

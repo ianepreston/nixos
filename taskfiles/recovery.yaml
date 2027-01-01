@@ -15,8 +15,9 @@
 # target name; it selects the configuration whose enabled app metadata and
 # default TARGET_USER are used.
 #
-# `recovery:app` restores one app in one of three shapes (volume,
-# postgres, sqlite) and then runs its HTTP health check where it has one.
+# `recovery:app` restores one app in one of four shapes (volume,
+# postgres, mariadb, sqlite) and then runs its HTTP health check where it
+# has one.
 # `recovery:all` runs every enabled app through it in manifest order — use
 # it for catastrophic rebuilds.
 #

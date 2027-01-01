@@ -31,10 +31,11 @@ packaging rules are in [app-packaging.md](agents/app-packaging.md).
   `config.myContainerNetwork.default.hostAlias`, which podman resolves to the
   bridge gateway, or at a producer's `myServiceEndpoints.<name>.containerUrl`;
   the bridge interface is in `networking.firewall.trustedInterfaces`. An app
-  that must trust its proxy's source address reads the bridge subnet from the
-  same contract rather than restating it:
+  that must trust its proxy's source address reads the bridge subnet or the
+  host-side gateway from the same contract rather than restating it:
   ```nix
   environment.APP_TRUSTED_PROXIES = config.myContainerNetwork.default.subnet;
+  environment.APP_PROXY_WHITELIST = config.myContainerNetwork.default.gateway;
   ```
   The contract publishes the default network Podman renders; it doesn't pin it
   (see [architecture.md](agents/architecture.md#cross-cutting-option-surfaces)).

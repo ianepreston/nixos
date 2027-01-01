@@ -2,7 +2,7 @@
 #
 # scripts/recovery.sh (behind `task recovery:*`) and its target side
 # scripts/_recovery/remote.sh own the restore mechanics: stopping units,
-# restic, postgres replay, SQLite replacement, and health polling. App
+# restic, postgres/mariadb replay, SQLite replacement, and health polling. App
 # modules own the facts those mechanics need, declared beside the service
 # so no second, hand-synchronized inventory can drift.
 #
@@ -29,9 +29,11 @@ _: {
       resticPaths = import ./_app-state/restic-paths.nix { inherit lib; };
       inherit (resticPaths) within;
       overlaps = a: b: within a b || within b a;
-      # restore_pg in scripts/_recovery/remote.sh always includes the
-      # services.postgresqlBackup dump directory.
+      # restore_pg and restore_mariadb in scripts/_recovery/remote.sh always
+      # include the services.postgresqlBackup / services.mysqlBackup dump
+      # directories.
       pgDumpDir = "/var/backup/postgresql";
+      mysqlDumpDir = "/var/backup/mysql";
       backupPaths = config.services.restic.backups.server.paths or [ ];
       # E: the lines restic reads from the exclude list, split as its
       # exclude-file reader splits them; only canonical ones are matched
@@ -119,12 +121,16 @@ _: {
       manifestPaths =
         name: app:
         derivedPaths app ++ app.paths ++ lib.optional (app.kind == "sqlite") sqliteApps.${name}.stagingDir;
-      restoreSet = name: app: lib.optional (app.kind == "postgres") pgDumpDir ++ manifestPaths name app;
+      restoreSet =
+        name: app:
+        lib.optional (app.kind == "postgres") pgDumpDir
+        ++ lib.optional (app.kind == "mariadb") mysqlDumpDir
+        ++ manifestPaths name app;
 
       # Restore invariant, checked per entry against its complete restore
       # set R (`restoreSet`: derived state paths with any restoreSubset, the
-      # explicit `paths`, the SQLite staging directory, the postgres dump
-      # directory) and the complete exclusion set E (every line of
+      # explicit `paths`, the SQLite staging directory, the postgres or
+      # mariadb dump directory) and the complete exclusion set E (every line of
       # `services.restic.backups.server.exclude`: policy excludes, the shared
       # container globs, anything hand-written, each element split into the
       # lines restic reads):
@@ -255,13 +261,12 @@ _: {
         }) badExcludeLines
         ++ lib.mapAttrsToList (name: app: {
           assertion =
-            (app.kind == "postgres") == (app.database != null)
+            let
+              databaseKind = app.kind == "postgres" || app.kind == "mariadb";
+            in
+            databaseKind == (app.database != null)
             && (app.kind != "sqlite" || builtins.hasAttr name sqliteApps);
-          message = ''
-            myRecovery.apps.${name}: postgres entries require `database` and
-            only postgres entries may set it; sqlite entries require a
-            matching mySqliteQuiesce.apps.${name} declaration.
-          '';
+          message = "myRecovery.apps.${name}: postgres and mariadb entries require `database` and only those entries may set it; sqlite entries require a matching mySqliteQuiesce.apps.${name} declaration.";
         }) apps
         ++ [
           {
@@ -312,6 +317,7 @@ _: {
                   type = lib.types.enum [
                     "volume"
                     "postgres"
+                    "mariadb"
                     "sqlite"
                   ];
                   description = "Existing recovery template this app uses.";
@@ -373,7 +379,7 @@ _: {
                 database = lib.mkOption {
                   type = lib.types.nullOr lib.types.str;
                   default = null;
-                  description = "Postgres database replayed by the postgres template.";
+                  description = "Database replayed by the postgres or mariadb template.";
                 };
                 sqliteOwner = lib.mkOption {
                   type = lib.types.str;

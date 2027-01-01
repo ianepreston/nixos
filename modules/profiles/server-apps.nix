@@ -23,6 +23,7 @@
         decluttarr
         flaresolverr
         homeassistant
+        hortusfox
         jellyfin
         komga
         lidarr

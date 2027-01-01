@@ -233,12 +233,14 @@ Decluttarr reuses the readers' `readScript`/`sourceUnit` directly instead,
 because it must block on a missing key and re-read keys on every container
 start, which the tolerant once-per-boot consumer oneshot does not do.
 
-`myContainerNetwork.default = { subnet; interface; hostAlias; }` is the
-read-only contract for the default podman bridge, declared beside the Podman
-renderer in `modules/system/oci-containers.nix`. Proxy-trust lists and database
-access rules read `subnet`, firewall trust reads `interface`, and a container's
-URL or connection string to a host service uses `hostAlias` (or the producer's
-`myServiceEndpoints.<name>.containerUrl` when one is published). The values are
+`myContainerNetwork.default = { subnet; interface; hostAlias; gateway; }` is
+the read-only contract for the default podman bridge, declared beside the
+Podman renderer in `modules/system/oci-containers.nix`. Proxy-trust lists and
+database access rules read `subnet`, firewall trust reads `interface`, a
+container's URL or connection string to a host service uses `hostAlias` (or
+the producer's `myServiceEndpoints.<name>.containerUrl` when one is published),
+and an exact source-address trust check (an app's `REMOTE_ADDR` whitelist)
+reads `gateway`. The values are
 the defaults the pinned nixpkgs Podman module renders, not a pin this flake
 sets: Podman's network settings stay `dns_enabled` only, and an assertion fails
 evaluation if `defaultNetwork.settings` overrides the subnet or interface

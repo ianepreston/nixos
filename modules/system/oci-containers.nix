@@ -96,6 +96,19 @@ _: {
               or connection string a container uses to reach a host service.
             '';
           };
+          gateway = lib.mkOption {
+            type = lib.types.str;
+            readOnly = true;
+            default = "10.88.0.1";
+            defaultText = lib.literalMD "the default `podman` network's host-side gateway address as rendered by the pinned nixpkgs Podman module";
+            description = ''
+              Host-side address of the default `podman` bridge. A container
+              sees a host connection to a published port (and host services
+              reached through `hostAlias`) as coming from this address, so use
+              it for an exact source-address trust check such as an app's
+              proxy-authentication whitelist instead of copying the literal.
+            '';
+          };
         };
 
         myContainerApp = lib.mkOption {
