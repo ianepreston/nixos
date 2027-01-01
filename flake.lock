@@ -525,17 +525,16 @@
     },
     "nix-secrets": {
       "locked": {
-        "lastModified": 1798774531,
+        "lastModified": 1798812646,
         "narHash": "sha256-DEWmrot1ove/HcfT95vdHMAlgpjlJizgThPI4590spw=",
-        "ref": "chore/1602-remove-bindery",
-        "rev": "8707d2b27d2323347504088b4a59a3b645a6732b",
+        "ref": "main",
+        "rev": "233cabb13ce8bf6f39a7730748f2adbe969e3495",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"
       },
       "original": {
-        "ref": "chore/1602-remove-bindery",
-        "rev": "8707d2b27d2323347504088b4a59a3b645a6732b",
+        "ref": "main",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/ianepreston/nix-secrets.git"
