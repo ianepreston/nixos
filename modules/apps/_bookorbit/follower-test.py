@@ -390,9 +390,7 @@ class FollowerTestCase(unittest.TestCase):
 
 
 class FilterTests(FollowerTestCase):
-    def test_filters_compilation_partial_canonical_fractional_and_language(
-        self,
-    ) -> None:
+    def test_filters_compilation_partial_canonical_and_language(self) -> None:
         good = make_book(
             101,
             "good",
@@ -407,7 +405,15 @@ class FilterTests(FollowerTestCase):
             make_series_row(
                 make_book(105, "dupe", "Canonical Dupe", canonical_id=99), 5
             ),
-            make_series_row(make_book(106, "frac", "Fractional"), 2.5),
+            make_series_row(
+                make_book(
+                    106,
+                    "frac",
+                    "Fractional",
+                    editions=[make_edition(isbn13="9780000000003")],
+                ),
+                "2.5",
+            ),
             make_series_row(
                 make_book(
                     107,
@@ -420,19 +426,30 @@ class FilterTests(FollowerTestCase):
             make_series_row(
                 make_book(108, "rowcomp", "Row Compilation"), 7, compilation=True
             ),
+            make_series_row(make_book(109, "negative", "Negative Position"), -1),
+            make_series_row(
+                make_book(110, "unparseable", "Unparseable Position"), "abc"
+            ),
         ]
         bookorbit, hardcover = self.standard_series_setup(rows)
         with self.assertLogs("bookorbit-follower", level="INFO") as logs:
             self.run_follower(bookorbit, hardcover)
         self.assertEqual(
-            [call["title"] for call in bookorbit.create_calls], ["Good Book"]
+            [call["title"] for call in bookorbit.create_calls],
+            ["Good Book", "Fractional"],
         )
+        by_title = {call["title"]: call for call in bookorbit.create_calls}
+        self.assertEqual(by_title["Good Book"]["seriesIndex"], 1)
+        self.assertEqual(by_title["Fractional"]["seriesName"], "Saga")
+        self.assertNotIn("seriesIndex", by_title["Fractional"])
         output = "\n".join(logs.output)
         self.assertIn("compilation", output)
         self.assertIn("partial book", output)
         self.assertIn("canonical duplicate", output)
-        self.assertIn("fractional series position", output)
         self.assertIn("non-English editions", output)
+        self.assertIn("negative series position", output)
+        self.assertIn("missing or invalid series position", output)
+        self.assertNotIn("fractional series position", output)
 
     def test_duplicate_position_keeps_most_popular_book(self) -> None:
         low = make_book(
@@ -450,6 +467,32 @@ class FilterTests(FollowerTestCase):
             ["High Popularity"],
         )
         self.assertIn("duplicate series position", "\n".join(logs.output))
+
+    def test_duplicate_fractional_position_keeps_most_popular_book(self) -> None:
+        low = make_book(
+            211,
+            "low-frac",
+            "Low Fractional",
+            users_count=5,
+            editions=[make_edition(isbn13="9780000000211")],
+        )
+        high = make_book(
+            212,
+            "high-frac",
+            "High Fractional",
+            users_count=50,
+            editions=[make_edition(isbn13="9780000000212")],
+        )
+        rows = [make_series_row(low, "2.5"), make_series_row(high, "2.5")]
+        bookorbit, hardcover = self.standard_series_setup(rows)
+        with self.assertLogs("bookorbit-follower", level="INFO") as logs:
+            self.run_follower(bookorbit, hardcover)
+        self.assertEqual(
+            [call["title"] for call in bookorbit.create_calls],
+            ["High Fractional"],
+        )
+        self.assertNotIn("seriesIndex", bookorbit.create_calls[0])
+        self.assertIn("duplicate series position 2.5", "\n".join(logs.output))
 
 
 class DateAndStateTests(FollowerTestCase):
@@ -489,6 +532,68 @@ class DateAndStateTests(FollowerTestCase):
         self.assertEqual(state["held"]["302:ebook"]["date_status"], "year_only")
         self.assertIsNone(state["held"]["302:ebook"]["release_date"])
         self.assertIn("Holding undated", "\n".join(logs.output))
+
+    def test_held_fractional_entry_is_json_serialisable_and_integer_state_loads(
+        self,
+    ) -> None:
+        fractional = make_book(
+            2051,
+            "fractional-held",
+            "Fractional Held",
+            editions=[
+                make_edition(
+                    release_date="2027-03-01",
+                    release_year=2027,
+                    isbn13="9780000002051",
+                )
+            ],
+        )
+        whole = make_book(
+            2052,
+            "whole-held",
+            "Whole Held",
+            editions=[
+                make_edition(
+                    release_date="2027-03-01",
+                    release_year=2027,
+                    isbn13="9780000002052",
+                )
+            ],
+        )
+        rows = [
+            make_series_row(fractional, "2.5"),
+            make_series_row(whole, 2),
+        ]
+        self.write_state(
+            {
+                "version": 1,
+                "held": {
+                    "2052:ebook": {
+                        "hardcover_book_id": 2052,
+                        "media_kind": "ebook",
+                        "title": "Whole Held",
+                        "series_index": 2,
+                        "bookorbit_series_indexes": {"10": [2]},
+                        "release_date": "2027-03-01",
+                        "date_status": "future",
+                        "follow_keys": ["ebook:series:500"],
+                        "held_since": "2026-12-01",
+                    }
+                },
+            }
+        )
+        bookorbit, hardcover = self.standard_series_setup(rows)
+        self.run_follower(bookorbit, hardcover)
+        self.assertEqual(bookorbit.create_calls, [])
+        state = self.read_state()
+        held = state["held"]
+        self.assertEqual(held["2051:ebook"]["series_index"], "2.5")
+        self.assertEqual(
+            held["2051:ebook"]["bookorbit_series_indexes"], {"10": ["2.5"]}
+        )
+        self.assertEqual(held["2052:ebook"]["series_index"], 2)
+        self.assertEqual(held["2052:ebook"]["bookorbit_series_indexes"], {"10": [2]})
+        self.assertEqual(held["2052:ebook"]["held_since"], "2026-12-01")
 
     def test_future_date_held_then_filed_on_release(self) -> None:
         future_book = make_book(
@@ -841,6 +946,49 @@ class OwnershipTests(FollowerTestCase):
         self.assertIn("already requested", output)
         self.assertIn("series position 3 already in BookOrbit", output)
 
+    def test_owned_fractional_position_blocks_request(self) -> None:
+        fractional = make_book(921, "frac-owned", "Fractional Owned")
+        rows = [make_series_row(fractional, "2.5")]
+        bookorbit, hardcover = self.standard_series_setup(
+            rows,
+            series_books={10: [make_series_card("2.5", media_kind="ebook")]},
+        )
+        with self.assertLogs("bookorbit-follower", level="INFO") as logs:
+            self.run_follower(bookorbit, hardcover)
+        self.assertEqual(bookorbit.create_calls, [])
+        self.assertIn(
+            "series position 2.5 already in BookOrbit",
+            "\n".join(logs.output),
+        )
+
+    def test_fractional_position_does_not_match_owned_integer_position(self) -> None:
+        fractional = make_book(922, "frac-unowned", "Fractional Unowned")
+        rows = [make_series_row(fractional, "2.5")]
+        bookorbit, hardcover = self.standard_series_setup(
+            rows,
+            series_books={10: [make_series_card(2, media_kind="ebook")]},
+        )
+        self.run_follower(bookorbit, hardcover)
+        self.assertEqual(
+            [call["title"] for call in bookorbit.create_calls],
+            ["Fractional Unowned"],
+        )
+        self.assertNotIn("seriesIndex", bookorbit.create_calls[0])
+
+    def test_integer_position_does_not_match_owned_fractional_position(self) -> None:
+        whole = make_book(923, "whole-unowned", "Whole Unowned")
+        rows = [make_series_row(whole, 2)]
+        bookorbit, hardcover = self.standard_series_setup(
+            rows,
+            series_books={10: [make_series_card("2.5", media_kind="ebook")]},
+        )
+        self.run_follower(bookorbit, hardcover)
+        self.assertEqual(
+            [call["title"] for call in bookorbit.create_calls],
+            ["Whole Unowned"],
+        )
+        self.assertEqual(bookorbit.create_calls[0]["seriesIndex"], 2)
+
     def test_availability_batches_at_fifty_items(self) -> None:
         rows = [
             make_series_row(
@@ -869,6 +1017,22 @@ class OwnershipTests(FollowerTestCase):
 
 
 class PayloadTests(FollowerTestCase):
+    def test_fractional_series_position_omits_series_index(self) -> None:
+        book = make_book(
+            1111,
+            "fractional-slug",
+            "Fractional Book",
+            series_position="2.5",
+            editions=[make_edition(isbn13="9780000001111")],
+        )
+        rows = [make_series_row(book, "2.5")]
+        bookorbit, hardcover = self.standard_series_setup(rows)
+        self.run_follower(bookorbit, hardcover)
+        self.assertEqual(len(bookorbit.create_calls), 1)
+        payload = bookorbit.create_calls[0]
+        self.assertEqual(payload["seriesName"], "Saga")
+        self.assertNotIn("seriesIndex", payload)
+
     def test_filing_payload_uses_exact_dto_fields_and_slug(self) -> None:
         book = make_book(
             1101,
@@ -988,6 +1152,50 @@ class ResolutionTests(FollowerTestCase):
         state = self.read_state()
         self.assertEqual(state["resolutions"]["1301"]["target"]["kind"], "series")
         self.assertEqual(state["resolutions"]["1302"]["target"]["kind"], "series")
+
+    def test_author_follow_files_fractional_series_position_without_index(
+        self,
+    ) -> None:
+        author_book = make_book(
+            1421,
+            "author-follow-frac",
+            "Author Follow Fractional",
+            series_id=None,
+            authors=((77, "Real Author"),),
+            featured=False,
+        )
+        author_work = make_book(
+            1422,
+            "author-work-frac",
+            "Fractional Novella",
+            series_id=500,
+            series_slug="saga",
+            series_name="Saga",
+            series_position="2.5",
+            authors=((77, "Real Author"),),
+            editions=[make_edition(isbn13="9780000001422", release_date="2026-12-28")],
+        )
+        hardcover = FakeHardcover(
+            by_slug={"author-follow-frac": author_book},
+            authors={77: [author_work]},
+        )
+        card = make_follow_book(
+            1421,
+            title="Author Follow Fractional",
+            hardcover_id="author-follow-frac",
+            series_id=None,
+            series_name=None,
+            authors=("Real Author",),
+        )
+        bookorbit = FakeBookOrbit(collection_books={1: [card], 2: []})
+        self.run_follower(bookorbit, hardcover)
+        self.assertEqual(
+            [call["title"] for call in bookorbit.create_calls],
+            ["Fractional Novella"],
+        )
+        payload = bookorbit.create_calls[0]
+        self.assertEqual(payload["seriesName"], "Saga")
+        self.assertNotIn("seriesIndex", payload)
 
     def test_author_follow_and_single_unresolvable_follow_continues(self) -> None:
         author_book = make_book(
@@ -1642,7 +1850,7 @@ class FixCycleTests(FollowerTestCase):
 
     def test_held_entries_rejected_this_pass_are_dropped_not_filed(self) -> None:
         compilation = make_book(1801, "held-comp", "Held Compilation", compilation=True)
-        fractional = make_book(1802, "held-frac", "Held Fractional")
+        negative = make_book(1802, "held-neg", "Held Negative")
         french = make_book(
             1803,
             "held-fr",
@@ -1663,14 +1871,14 @@ class FixCycleTests(FollowerTestCase):
         )
         rows = [
             make_series_row(compilation, 1),
-            make_series_row(fractional, 1.5),
+            make_series_row(negative, -1.5),
             make_series_row(french, 2),
             make_series_row(valid, 3),
         ]
         held = {}
         for key, title in (
             ("1801:ebook", "Held Compilation"),
-            ("1802:ebook", "Held Fractional"),
+            ("1802:ebook", "Held Negative"),
             ("1803:ebook", "Held French"),
             ("1804:ebook", "No Longer Listed"),
             ("1805:ebook", "Held Valid"),

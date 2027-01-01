@@ -4,10 +4,9 @@ The operator follows series and authors by adding books to two BookOrbit
 collections: ``Following`` for ebooks and ``Following (audio)`` for
 audiobooks. Each followed book resolves to its Hardcover series, or to its
 author when the book has no series. The daily pass lists the series' books or
-the author's works, filters non-English editions, compilations, partial books,
-canonical duplicates and fractional positions, holds announced or undated
-books in state, and files a request once an eligible work is released and not
-already owned or requested.
+the author's works, filters non-English editions, compilations, partial books
+and canonical duplicates, holds announced or undated books in state, and files
+a request once an eligible work is released and not already owned or requested.
 
 State is keyed by Hardcover book ID and media kind. Once a request is filed
 for a kind, that key is never filed again for that kind, whatever later
@@ -1164,7 +1163,7 @@ def select_edition(book: Mapping[str, Any], media_kind: str) -> dict[str, Any]:
     }
 
 
-def parse_position(value: Any) -> tuple[int | None, str]:
+def parse_position(value: Any) -> tuple[int | Decimal | None, str]:
     if value is None:
         return None, "none"
     try:
@@ -1173,11 +1172,20 @@ def parse_position(value: Any) -> tuple[int | None, str]:
         return None, "invalid"
     if not decimal.is_finite():
         return None, "invalid"
-    if decimal != decimal.to_integral_value():
-        return None, "fractional"
     if decimal < 0:
         return None, "negative"
-    return int(decimal), "ok"
+    if decimal == decimal.to_integral_value():
+        return int(decimal), "ok"
+    return decimal, "ok"
+
+
+def json_series_position(value: Any) -> Any:
+    """Return a JSON-serialisable series position, keeping fractions exact."""
+    if isinstance(value, Decimal):
+        if value == value.to_integral_value():
+            return int(value)
+        return format(value, "f")
+    return value
 
 
 def is_compilation_title(title: str) -> bool:
@@ -1461,7 +1469,7 @@ def build_candidate(
         return None, "compilation/omnibus title"
 
     series_name: str | None
-    series_index: int | None
+    series_index: int | Decimal | None
     if series_context is not None:
         if series_context.get("compilation") is True:
             return None, "compilation"
@@ -1470,8 +1478,6 @@ def build_candidate(
         ).strip()
         position_raw = series_context.get("position")
         position, position_status = parse_position(position_raw)
-        if position_status == "fractional":
-            return None, f"fractional series position {position_raw!r}"
         if position_status == "negative":
             return None, f"negative series position {position_raw!r}"
         if position_status != "ok":
@@ -1485,8 +1491,6 @@ def build_candidate(
             series_name = str(series.get("name") or "").strip() or None
             if position_raw is not None:
                 position, position_status = parse_position(position_raw)
-                if position_status == "fractional":
-                    return None, f"fractional series position {position_raw!r}"
                 if position_status == "negative":
                     return None, f"negative series position {position_raw!r}"
                 if position_status == "invalid":
@@ -1559,7 +1563,7 @@ def build_candidate(
 def dedupe_series_candidates(
     candidates: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    by_position: dict[int, dict[str, Any]] = {}
+    by_position: dict[int | Decimal, dict[str, Any]] = {}
     for candidate in candidates:
         position = candidate.get("series_index")
         if position is None:
@@ -1645,7 +1649,7 @@ def held_entry(
         "title": candidate.get("title"),
         "authors": list(candidate.get("authors") or []),
         "series_name": candidate.get("series_name"),
-        "series_index": candidate.get("series_index"),
+        "series_index": json_series_position(candidate.get("series_index")),
         "isbn13": candidate.get("isbn13"),
         "isbn10": candidate.get("isbn10"),
         "published_year": candidate.get("published_year"),
@@ -1653,7 +1657,7 @@ def held_entry(
         "date_status": status,
         "follow_keys": sorted(candidate.get("follow_keys") or []),
         "bookorbit_series_indexes": {
-            str(series_id): sorted(indexes)
+            str(series_id): [json_series_position(index) for index in sorted(indexes)]
             for series_id, indexes in sorted(
                 candidate["bookorbit_series_indexes"].items()
             )
@@ -1705,7 +1709,12 @@ def create_payload(candidate: Mapping[str, Any]) -> dict[str, Any]:
         payload["seriesName"] = truncate(series_name, MAX_SERIES)
     series_index = candidate.get("series_index")
     if series_index is not None:
-        payload["seriesIndex"] = int(series_index)
+        # BookOrbit's request DTO only accepts an integer seriesIndex. A
+        # fractional position travels with seriesName alone rather than being
+        # rounded to the wrong book number.
+        position = Decimal(str(series_index).strip())
+        if position.is_finite() and position == position.to_integral_value():
+            payload["seriesIndex"] = int(position)
     if isbn13:
         payload["isbn13"] = truncate(isbn13, 20)
     published_year = as_year(candidate.get("published_year"))
@@ -2170,7 +2179,7 @@ class Follower:
         candidate: Mapping[str, Any],
         items_cache: dict[int, list[dict[str, Any]]],
         position_cache: dict[tuple[int, str], set[Decimal]],
-    ) -> tuple[int, int] | None:
+    ) -> tuple[int, int | Decimal] | None:
         """Return the (BookOrbit series ID, position) that is already owned."""
         media_kind = str(candidate.get("media_kind") or "ebook")
         for series_id, indexes in sorted(candidate["bookorbit_series_indexes"].items()):
