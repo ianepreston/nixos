@@ -26,6 +26,38 @@ production or workstations. For a disko change on a live host, the operator
 runs `task bootstrap:reinstall` themselves, following the
 [documented reinstall workflow](../../docs/agents/testing-and-bootstrap.md).
 
+## Inspection workers (scouts)
+
+A scout granted host inspection through the manifest's `inspect` section
+reads this file as its procedure. It may query only a host that is listed in
+`inspect.hosts`, allowed by repo authorization and named in its packet;
+without all three, it runs no host command.
+
+The scout's limits:
+
+- **Production hosts use only the restricted account.** On `amos1` or any
+  other production host, use only the `<host>-agent-observe` alias from
+  **Read-only inspection with agent-observe**, never the administrator login,
+  even over an open master. Anything the broker refuses or does not cover, or
+  any case where the alias is unavailable, is a deferred query. The
+  administrator SSH recipes over an operator-opened master remain available
+  for `hpp-1`.
+- **Read-only only.** No `sudo`, writes, restarts, activation, forwarding or
+  secret reads, and no files or redirection created on the host.
+- **No interactive authentication.** Every query has a timeout and bounded
+  output, runs non-interactively, and starts no PIN or touch prompt. The
+  conductor asks the operator before dispatch when access needs one; if
+  access stays unavailable, the query is deferred and the scout continues
+  with repo evidence.
+- **Record the evidence.** For each host runtime claim, record the host, the
+  exact command, the UTC time it ran, the query window and the deployed
+  revision when available, saying when it differs from the researched SHA.
+  Read declared configuration from the repo or its evaluator; the host
+  supplies runtime state only. If a host is unreachable or unreadable, report
+  it as an unreadable source and list the deferred query.
+- **Keep excerpts small.** Host output reaches the scout's model provider and
+  must be checked before it enters a public issue.
+
 ## Host access preflight
 
 Identify the host, operation, and connection options each live step needs.

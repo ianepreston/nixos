@@ -9,6 +9,7 @@ phases:
   review: skills/review-change/SKILL.md
   validate: skills/validate-change/SKILL.md
   publish: skills/publish-change/SKILL.md
+  scope: skills/create-issue/SKILL.md
 check:
   command: task check
   timeout: 2700
