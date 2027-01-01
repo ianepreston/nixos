@@ -16,10 +16,10 @@
 #                         forward_auth
 #   * oidcApps          — apps that speak OIDC against authentik directly
 #
-# `oidcApps` also orders each app's `appRestartUnit` and
-# `startupProbeUnits` after a per-app `authentik-blueprint-ready-<app>`
-# gate (see the gate unit below). An app with neither must order itself
-# if it probes OIDC discovery at startup.
+# `oidcApps` also orders each app's `appRestartUnit` after a per-app
+# `authentik-blueprint-ready-<app>` gate (see the gate unit below). An app
+# with no `appRestartUnit` must order itself if it probes OIDC discovery at
+# startup.
 #
 # Forward-auth specifics: the embedded outpost has a single global
 # `providers` list. To avoid two blueprints clobbering it, this module
@@ -816,18 +816,6 @@
                       requests restarts of Authentik's own units.
                     '';
                   };
-                  startupProbeUnits = lib.mkOption {
-                    type = lib.types.listOf lib.types.str;
-                    default = [ ];
-                    description = ''
-                      Units that probe the OIDC discovery URL at startup but
-                      are not restarted by the per-app env file (e.g. bindery,
-                      which keeps its OIDC config in its own database and
-                      latches a failed discovery). They are ordered after
-                      this app's blueprint-applied gate exactly like
-                      `appRestartUnit`, without being restart targets.
-                    '';
-                  };
                   publicClient = lib.mkOption {
                     type = lib.types.bool;
                     default = false;
@@ -1399,17 +1387,12 @@
                 };
               }
             ) oidcApps)
-            # Order every OIDC app's startup-probing units after its gate.
-            # Apps with neither appRestartUnit nor startupProbeUnits get
-            # nothing (empty genAttrs). Being UI-configured says where the creds
-            # live, not when the app probes discovery: bindery probes at boot
-            # and latches the failure, so it lists its unit in
-            # startupProbeUnits. Check that behaviour before assuming a new
-            # DB/UI app is race-immune.
+            # Order every OIDC app's restart units after its gate. Apps with
+            # no appRestartUnit get nothing (empty genAttrs).
             (lib.mkMerge (
               lib.mapAttrsToList (
                 appName: app:
-                lib.genAttrs (map (lib.removeSuffix ".service") (app.appRestartUnit ++ app.startupProbeUnits)) (_: {
+                lib.genAttrs (map (lib.removeSuffix ".service") app.appRestartUnit) (_: {
                   after = [ "${blueprintGateName appName}.service" ];
                   wants = [ "${blueprintGateName appName}.service" ];
                 })
