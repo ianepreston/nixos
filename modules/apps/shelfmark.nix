@@ -162,7 +162,7 @@
 
       virtualisation.oci-containers.containers.shelfmark = {
         # renovate: datasource=docker depName=ghcr.io/calibrain/shelfmark
-        image = "ghcr.io/calibrain/shelfmark:v1.9.1";
+        image = "ghcr.io/calibrain/shelfmark:v1.9.2";
         volumes = [
           "/var/lib/containers/shelfmark/config:/config"
           "/mnt/content/books_intake:/books"
