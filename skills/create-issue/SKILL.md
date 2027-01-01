@@ -14,6 +14,18 @@ Do not open the editor first. Evidence, then triage, then template.
 **Read `skills/_shared/host-access.md` first.** It covers the fleet roles,
 authorization, bounded SSH probes, and recipes for reading host state.
 
+## Agent-kit scope runs
+
+When an agent-kit `scope` run names this file as `phases.scope`, the
+specifier works only from the frozen request and scout reports its packet
+gives. It does not gather evidence or file: it returns the title, labels and
+body in its report (title and body between the `BEGIN-SPEC` and `END-SPEC`
+markers, labels proposed in the report notes), following the template and
+rules in this file and citing the scout reports' locators. Deferred
+measurements stay listed as deferred. The conductor asks the user and files
+after approval. Direct use of this skill still follows the rest of this
+file: gather evidence, then triage and file.
+
 ## 1. Frame the observation
 
 From the user's ask (or from what this session just found), establish:
