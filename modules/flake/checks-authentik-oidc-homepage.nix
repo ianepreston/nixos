@@ -17,7 +17,6 @@
       expectedApps = [
         "actualbudget"
         "bambuddy"
-        "bindery"
         "bookorbit"
         "grafana"
         "homeassistant"

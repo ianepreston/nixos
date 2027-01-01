@@ -50,7 +50,7 @@
     # Use SSH for unattended root fetches with a system deploy key.
     # Authentication and secret workflows: docs/agents/secrets.md.
     nix-secrets = {
-      url = "git+ssh://git@github.com/ianepreston/nix-secrets.git?ref=main&shallow=1";
+      url = "git+ssh://git@github.com/ianepreston/nix-secrets.git?ref=chore/1602-remove-bindery&rev=8707d2b27d2323347504088b4a59a3b645a6732b&shallow=1";
       inputs = { };
     };
     # Native NixOS module for authentik (server, worker, outposts).

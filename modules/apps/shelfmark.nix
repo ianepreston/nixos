@@ -144,9 +144,9 @@
         homepage = {
           group = "Requests";
           icon = "shelfmark";
-          # Bindery is the default path; shelfmark is where you go when
-          # the indexers it searches don't have the book.
-          description = "Book and Audiobook search";
+          # BookOrbit requests is the default path; shelfmark is where you
+          # go when the indexers it searches don't have the book.
+          description = "Fallback: use only if BookOrbit requests aren't working";
         };
       };
 

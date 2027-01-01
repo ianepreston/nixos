@@ -18,7 +18,6 @@
         # an upstream bambuddy<->OrcaSlicer bind bug (#298). Re-add when fixed,
         # together with amos1's myBambuddy.virtualPrinter settings.
         bazarr
-        bindery
         bookorbit
         claude-usage-server
         decluttarr

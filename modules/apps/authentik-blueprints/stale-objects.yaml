@@ -31,6 +31,8 @@
 #
 #   audiobookshelf    retired audiobook and podcast server; its leftover
 #                     is an oauth2provider
+#   bindery           retired book request manager; oauth2provider and a
+#                     custom scope mapping
 #   grimmory          retired digital library (BookLore fork); oauth2provider
 #   kapowarr          retired dev-only comics manager
 #   kavita            retired reading server (manga, comics, books);
@@ -133,6 +135,21 @@ entries:
     state: absent
     identifiers:
       name: audiobookshelf
+
+  # bindery authenticated via myAuthentik.oidcApps and registered a custom
+  # groups scope mapping outside the stock scopes.
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: bindery
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers:
+      name: bindery
+  - model: authentik_providers_oauth2.scopemapping
+    state: absent
+    identifiers:
+      name: "Bindery groups"
 
   # grimmory, kavita, mealie and readmeabook also authenticated via
   # myAuthentik.oidcApps, so their leftovers are plain OAuth2Providers too.

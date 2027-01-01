@@ -4,7 +4,7 @@
 # Podman network override it would no longer describe.
 #
 # Each case extends tests-server, which imports the consumers observed here
-# (actualbudget, bindery, manyfold, postgresql, sonarr and the firewall
+# (actualbudget, manyfold, postgresql, sonarr and the firewall
 # trust), and compares their rendered values and the contract's assertion
 # messages with expectations written out independently of the contract.
 # Consumers outside the server profiles, such as spierscraper, are not
@@ -46,7 +46,6 @@
         {
           podmanNetworkSettings = cfg.virtualisation.podman.defaultNetwork.settings;
           actualTrustedProxies = containers.actualbudget.environment.ACTUAL_TRUSTED_PROXIES;
-          binderyTrustedProxy = containers.bindery.environment.BINDERY_TRUSTED_PROXY;
           pgHbaBridgeRule = lib.elem "host  all all 10.88.0.0/16   scram-sha-256" (
             lib.splitString "\n" cfg.services.postgresql.authentication
           );
@@ -59,7 +58,6 @@
       baseline = {
         podmanNetworkSettings.dns_enabled = true;
         actualTrustedProxies = "10.88.0.0/16,127.0.0.1/32";
-        binderyTrustedProxy = "10.88.0.0/16";
         pgHbaBridgeRule = true;
         bridgeTrusted = true;
         manyfoldDatabaseHost = "host.containers.internal";
