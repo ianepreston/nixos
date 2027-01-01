@@ -3,7 +3,7 @@
 #
 #   recovery.sh app --app NAME [--manifest-file F] COMMON
 #   recovery.sh all [--manifest-file F] COMMON
-#   recovery.sh template volume|pg|sqlite --app NAME --units S --paths S
+#   recovery.sh template volume|pg|mariadb|sqlite --app NAME --units S --paths S
 #               [--db D] [--swaps S] COMMON
 #   recovery.sh template health --app NAME --url U [--expect E]
 #               [--retries N] [--sleep N] COMMON
@@ -89,12 +89,12 @@ validate_jq='
 
   (if has($app) then .[$app] else error("unknown recovery app: \($app)") end)
   | if type == "object" then . else bad("entry must be an object") end
-  | if (.kind | IN("volume", "postgres", "sqlite")) then . else error("unknown recovery kind: \(.kind)") end
+  | if (.kind | IN("volume", "postgres", "mariadb", "sqlite")) then . else error("unknown recovery kind: \(.kind)") end
   | {
       kind,
       units: (.units | strings("units")),
       paths: (.paths | strings("paths")),
-      database: (if .kind == "postgres" then (.database | string("database")) else null end),
+      database: (if (.kind == "postgres" or .kind == "mariadb") then (.database | string("database")) else null end),
       swaps: (
         if .kind == "sqlite" then
           (.swaps | if type == "array" then . else bad("swaps must be a list") end
@@ -122,13 +122,13 @@ restore_preamble_jq='
   "REPO=\($repo | @sh)",
   "UNITS=(\(.units | @sh))",
   "PATHS=(\(.paths | @sh))",
-  (if .kind == "postgres" then "DB=\(.database | @sh)" else empty end),
+  (if (.kind == "postgres" or .kind == "mariadb") then "DB=\(.database | @sh)" else empty end),
   (if .kind == "sqlite" then
     "SWAP_STAGED=(\([.swaps[].staged] | @sh))",
     "SWAP_LIVE=(\([.swaps[].live] | @sh))",
     "SWAP_OWNER=(\([.swaps[].owner] | @sh))"
   else empty end),
-  {volume: "restore_volume", postgres: "restore_pg", sqlite: "restore_sqlite"}[.kind]
+  {volume: "restore_volume", postgres: "restore_pg", mariadb: "restore_mariadb", sqlite: "restore_sqlite"}[.kind]
 '
 
 # shellcheck disable=SC2016 # jq program, not shell
@@ -326,6 +326,7 @@ restore_entry() { # name entry
   case "$kind" in
     volume) label=volume-only ;;
     postgres) label="postgres + paths" ;;
+    mariadb) label="mariadb + paths" ;;
     sqlite) label=sqlite-quiesce ;;
   esac
   green "[+] Restoring $name on $host ($label) from $source_host's restic repo"
@@ -402,7 +403,7 @@ template_jq='
     order: 0,
     units: ($units | words),
     paths: ($paths | words),
-    database: (if $kind == "postgres" then $db else null end),
+    database: (if ($kind == "postgres" or $kind == "mariadb") then $db else null end),
     swaps: ($swaps | words | map(split(":") | {staged: .[0], live: .[1], owner: (.[2:] | join(":"))})),
     health: (if $kind == "health" then
       {url: $url, expect: $expect, retries: $retries, sleep: $sleep}
@@ -413,7 +414,7 @@ template_jq='
 run_template() { # kind
   local kind=$1 phase=restore entry
   case "$kind" in
-    volume | sqlite) ;;
+    volume | mariadb | sqlite) ;;
     pg) kind=postgres ;;
     health) phase=health ;;
     *) die "recovery.sh: unknown template $kind" ;;

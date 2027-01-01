@@ -7,7 +7,7 @@
 # with the unix_socket auth plugin only, which works for native services
 # but not for container apps that connect over TCP from the podman
 # bridge — they need password auth. So apps drive their own role/grant
-# script (see modules/apps/grimmory.nix for the canonical example).
+# script (see modules/apps/hortusfox.nix for the canonical example).
 #
 # Major version is pinned: upgrades are a manual operation
 # (mariadb-upgrade after switching the package) so we never get a
