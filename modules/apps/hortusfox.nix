@@ -196,7 +196,7 @@ _: {
 
       virtualisation.oci-containers.containers.hortusfox = {
         # renovate: datasource=docker depName=ghcr.io/danielbrendel/hortusfox-web
-        image = "ghcr.io/danielbrendel/hortusfox-web:v6.5";
+        image = "ghcr.io/danielbrendel/hortusfox-web:v6.6";
         volumes = [
           "${stateRoot}/public/img:/var/www/html/public/img"
           "${stateRoot}/public/attachments:/var/www/html/public/attachments"
