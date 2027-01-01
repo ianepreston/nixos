@@ -31,32 +31,22 @@ in `modules/apps/authentik.nix` beside the IDP.
   provisions the client (provider, credentials, env, readiness gate) and
   renders no route; the app's own login enforces access, so configure it
   to refuse anonymous use. Name it after the app's `myCaddy.apps` route. The
-  entry generates its provider/application/policy blueprint from typed fields
-  (`slug`, `displayName`, `authentikGroup`, `clientType`, `grantTypes`,
-  `propertyMappings`, `emailVerified`, `redirectUris`); provider flows, signing
-  key and validity fields are fixed defaults in the renderer. Do not hand-write
-  the provider YAML. `emailVerified = true`
-  emits the app's `scope-<name>-email` mapping asserting `email_verified: true`
-  after `extraEntries` and immediately before the provider, and renders the
-  single `managed = "email"` entry as `!KeyOf scope-<name>-email`; it is safe
-  only because users are admin-provisioned. Use `extraEntries` for other custom
+  entry generates its provider/application/policy blueprint from the typed
+  fields documented under
+  [`myAuthentik.oidcApps`](../reference/options.md#myauthentikoidcapps);
+  provider flows, signing key and validity fields are fixed defaults in the
+  renderer. Do not hand-write the provider YAML. Use `extraEntries` for custom
   scope mappings or `state: absent` migration records: entries are spliced
   before the generated records in the same `<name>.yaml` blueprint so `!KeyOf`
   references and delete-before-create ordering hold, and a custom mapping's id
   is referenced with `propertyMappings.keyOf`. A malformed rendered blueprint
   (unparsable YAML, unknown tag, or bad entry id/`!KeyOf`) fails the build.
-  `grantTypes` defaults to both
-  grants (`[ "authorization_code" "refresh_token" ]`), which is right for every
-  app and should not be restated; narrow it only for an app that needs fewer
-  grants.
-  Each entry also publishes read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`,
-  `logoutUrl`, `authorizeUrl`, `tokenUrl` and `userInfoUrl` derived from its
-  `slug` and the host's Authentik domain, with trailing slashes matching the
-  provider endpoints; consumers read those fields instead of constructing
-  `/application/o/...` paths. Its `launchUrl` follows the app's
-  `myCaddy.apps.<name>.host` (falling back to `<name>.<serverDomain>`) and
-  `metaIcon` defaults from `homepage.icon` or the attribute name, so neither
-  follows a `slug` override. A non-null
+  `grantTypes` defaults to both grants (`[ "authorization_code"
+  "refresh_token" ]`), which is right for every app and should not be restated;
+  narrow it only for an app that needs fewer grants. Each entry publishes
+  read-only endpoint fields derived from its `slug` and the host's Authentik
+  domain; consumers read those fields instead of constructing
+  `/application/o/...` paths. A non-null
   `homepage` requires a matching `myCaddy.apps.<name>` route: the tile's href
   is `https://` plus that route's `host`, including host overrides. Set
   `homepage = null` (the default) to opt out of the tile without requiring a

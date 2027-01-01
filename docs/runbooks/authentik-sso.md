@@ -12,17 +12,19 @@ peer auth (so no role password is needed). Caddy fronts it at
 
 Groups, users, applications, OAuth/proxy providers, and group bindings are all
 managed as Authentik **blueprints** (YAML, applied idempotently by the worker on
-a periodic Celery task and on startup). No terraform, no UI clicks. Two starter
-blueprints live under `modules/apps/authentik-blueprints/`:
+a periodic Celery task and on startup). No terraform, no UI clicks. Four
+starter blueprints live under `modules/apps/authentik-blueprints/`:
 
 - `groups.yaml` — homelab groups (Home, Infrastructure, Users).
-- `users.yaml` — the `ian` admin user (in `authentik Admins`, Home,
-  Infrastructure, Users) plus a few "Pattern A" onboarding users that have no
-  `password` attr yet and authenticate after running through the recovery flow.
-  `ian`'s password reads from `!Env IAN_PASSWORD`, which is rendered into the
-  systemd `EnvironmentFile` from sops.
 - `hardening.yaml` / `recovery.yaml` — bundled hardening and recovery flow
   tweaks.
+- `stale-objects.yaml` — `state: absent` records for objects left behind by
+  retired or renamed apps.
+
+User blueprints (the admin user and onboarding users) come from the private
+`nix-secrets` input through `myAuthentik.extraBlueprints`, not from this
+public flake; `ian`'s password reads from `!Env IAN_PASSWORD`, rendered into the
+systemd `EnvironmentFile` from sops.
 
 The module merges its blueprints with the upstream-bundled set into a single
 `blueprints_dir` via `pkgs.runCommandLocal` + `cp -rL`. **Do not use
@@ -36,39 +38,17 @@ original store paths) all fail with "Invalid blueprint path". Real files via
 
 Apps that speak OIDC natively register via the `myAuthentik.oidcApps` aggregator
 from `modules/apps/authentik.nix`. The aggregator generates the entry's
-provider/application/policy blueprint from the typed fields, generates the sops
-secret pair, and stacks one merged worker-side env file onto authentik so
-blueprint `!Env` placeholders resolve.
+provider/application/policy blueprint from the typed fields listed under
+[`myAuthentik.oidcApps`](../reference/options.md#myauthentikoidcapps),
+generates the sops secret pair, and stacks one merged worker-side env file onto
+authentik so blueprint `!Env` placeholders resolve. The generator references
+the client credentials with `!Env`, so they stay out of `/nix/store`.
 
-Miniflux, Komga, and Actual Budget use the aggregator's generated client-ID and
-client-secret env vars. Tandoor and Paperless-ngx instead set
-`clientCredsInAppEnv = false` and supply OIDC credentials in JSON settings
-through `extraEnvLines`; they still consume the rendered per-app env file.
-Tandoor remains a native env-file OIDC example. Apps that configure OIDC in
-their own DB/UI (BookOrbit, Bindery, Seerr) also set
-`clientCredsInAppEnv = false`, with no OIDC env file consumed by the app.
-BookOrbit has a separate env template for its non-OIDC secrets.
-
-Blueprint secrets must reference `!Env <APP>_OIDC_CLIENT_ID` /
-`<APP>_OIDC_CLIENT_SECRET` (uppercased app name with hyphens → underscores) so
-they never land in `/nix/store`.
-
-Each registration owns its provider/application/policy fields:
-
-- `slug` (defaults to the attribute name), `displayName`, `authentikGroup`,
-  `clientType` and `publicClient`;
-- `grantTypes`, `propertyMappings` (`managed` stock scopes or `keyOf` ids of
-  custom scopes from `extraEntries`), `emailVerified` (emit the app's
-  `scope-<name>-email` mapping asserting `email_verified: true`, referenced in
-  place of the managed `email` entry), `redirectUris` (`matchingMode` + `url`);
-- `extraEntries` — raw YAML entry files for other custom scope mappings or
-  `state: absent` migration records, prepended before the generated entries in
-  the same `<name>.yaml` blueprint so `!KeyOf` and delete-before-create order
-  work;
-- read-only `issuerUrl`, `discoveryUrl`, `jwksUrl`, `logoutUrl`,
-  `authorizeUrl`, `tokenUrl` and `userInfoUrl`, derived from `slug` and the
-  host's Authentik domain with the provider's trailing slashes. Consumers read
-  those fields, never a hand-built `/application/o/...` path.
+Apps that read OIDC credentials from inline JSON settings (via `extraEnvLines`)
+or configure OIDC in their own DB/UI set `clientCredsInAppEnv = false`; the
+per-app env file then omits the client credentials, and an app configuring OIDC
+in its DB/UI consumes no OIDC env file at all. Such an app still gets a
+separate env template for its non-OIDC secrets where it needs one.
 
 Abridged aggregator wiring from
 [`modules/apps/tandoor.nix`](../../modules/apps/tandoor.nix). The module also
@@ -97,69 +77,6 @@ myAuthentik.oidcApps.tandoor = {
     description = "Recipe manager";
   };
 };
-```
-
-The generated `tandoor.yaml` blueprint has the repeated records:
-
-```yaml
-version: 1
-metadata:
-  name: tandoor
-entries:
-  - model: authentik_providers_oauth2.oauth2provider
-    id: prov-tandoor
-    identifiers: { name: tandoor }
-    attrs:
-      client_type: confidential
-      client_id: !Env TANDOOR_OIDC_CLIENT_ID
-      client_secret: !Env TANDOOR_OIDC_CLIENT_SECRET
-      authentication_flow:
-        !Find [authentik_flows.flow, [slug, default-authentication-flow]]
-      authorization_flow:
-        !Find [
-          authentik_flows.flow,
-          [slug, default-provider-authorization-implicit-consent],
-        ]
-      invalidation_flow:
-        !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-      property_mappings:
-        - !Find [
-            authentik_providers_oauth2.scopemapping,
-            [managed, "goauthentik.io/providers/oauth2/scope-openid"],
-          ]
-        - !Find [
-            authentik_providers_oauth2.scopemapping,
-            [managed, "goauthentik.io/providers/oauth2/scope-email"],
-          ]
-        - !Find [
-            authentik_providers_oauth2.scopemapping,
-            [managed, "goauthentik.io/providers/oauth2/scope-profile"],
-          ]
-      signing_key:
-        !Find [
-          authentik_crypto.certificatekeypair,
-          [name, "authentik Self-signed Certificate"],
-        ]
-      grant_types: [authorization_code, refresh_token]
-      redirect_uris:
-        - matching_mode: strict
-          url: https://tandoor.@serverDomain@/accounts/oidc/authentik/login/callback/
-      # ... validity, sub_mode, issuer_mode
-  - model: authentik_core.application
-    id: app-tandoor
-    identifiers: { slug: tandoor }
-    attrs:
-      name: Tandoor
-      provider: !KeyOf prov-tandoor
-      group: Users
-      # ... launch URL, icon, policy_engine_mode
-  - model: authentik_policies.policybinding
-    identifiers:
-      target: !KeyOf app-tandoor
-      order: 0
-    attrs:
-      group: !Find [authentik_core.group, [name, Users]]
-      enabled: true
 ```
 
 **`grantTypes` defaults to both grants.** `[authorization_code, refresh_token]`
@@ -243,6 +160,7 @@ the generated one.
 ## YAML lint exclusion
 
 Authentik's custom YAML tags (`!Env`, `!Find`, `!KeyOf`) aren't accepted by
-pyyaml's safe loader, so `modules/apps/authentik-blueprints/` is excluded from
-the `check-yaml` pre-commit hook in `modules/flake/git-hooks.nix`. Add new
-blueprint paths under that prefix or extend the excludes list.
+pyyaml's safe loader, so the `check-yaml` pre-commit hook in
+`modules/flake/git-hooks.nix` excludes any `modules/<tier>/*-blueprints*/`
+directory (`^modules/(apps|system)/[^/]*-blueprints[^/]*/`), covering every
+app's blueprint directory without per-path additions.
