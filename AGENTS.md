@@ -20,7 +20,6 @@ task, so anything needed only for specific work goes in a topic guide below.
 | Operator procedures; where docs go; `my*` option types/defaults        | [docs/README.md](docs/README.md) (runbooks, generated option reference)      |
 | LLM model selection, evals, `../nix-eval-fixtures`                      | [local-llm runbook](docs/runbooks/local-llm.md#evaluating-a-model) (tasks), [_llama-cpp README](modules/system/_llama-cpp/README.md) (contract), [_basalt README](modules/system/_basalt/README.md) (terra) |
 | Evaluating an `llm-candidate` issue end to end                          | the `llm-eval` skill ([skills/llm-eval/SKILL.md](skills/llm-eval/SKILL.md))  |
-| Supervising a bounded issue queue with child agents                     | the `software-factory` skill ([skills/software-factory/SKILL.md](skills/software-factory/SKILL.md)) |
 
 Canonical repository workflows live under `skills/` (agent-neutral). The
 discovery adapters are thin: `.claude/skills/<name>/SKILL.md` carries a verbatim
@@ -55,9 +54,6 @@ is unavailable, read the relevant `SKILL.md` directly.
 - **review-change** — when asked to review a PR, branch or diff in this repo
   against its acceptance criteria, or when a workflow calls for its review
   step: `skills/review-change/SKILL.md`.
-- **software-factory** — when asked to supervise a bounded GitHub issue queue
-  or manage several issues through agent delegation:
-  `skills/software-factory/SKILL.md`.
 - **validate-change** — when asked to validate or test-deploy a change on the
   dev host, or when a workflow calls for its live validation (never
   production rollout): `skills/validate-change/SKILL.md`.
@@ -129,9 +125,11 @@ reference it and must not restate or loosen it.
   implement an issue (`resolve-issue`) or add an app (`add-app`) authorizes
   deploying that task's change to `hpp-1` (dev) and running non-destructive
   validation there via `task deploy:hpp-1` / `scripts/activate-nixos.sh`, with
-  no per-switch confirmation. A user's grant for a `software-factory` batch is
-  the same class. A child agent has only the authority its supervisor passes
+  no per-switch confirmation. A user's grant for an agent-kit `factory` batch
+  is the same class. A child agent has only the authority its supervisor passes
   down from the user. Nothing here covers any other host.
+- `factory` may merge a PR only when the operator approves that merge
+  individually.
 - Production (`amos1`, any prod-classified host), workstations (`luna`,
   `terra`, …) and other live hosts are activated only when the user names that
   host and action. Never treat a workstation as a build-and-activate scratch

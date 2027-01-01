@@ -136,8 +136,7 @@ Every finding carries `reachable-in-normal-use` (a normal operator or user
 action, input or configuration triggers it) or `theoretical` (it needs a
 contrived sequence, environment or capability). Only
 `reachable-in-normal-use` findings can block; `theoretical` ones are
-non-blocking notes. A caller may add labels of its own (the factory's delta
-review adds `new-class`).
+non-blocking notes. A caller may add labels of its own.
 
 ## Review sources
 

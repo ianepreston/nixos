@@ -36,6 +36,26 @@ readiness:
     select the checks.x86_64-linux.<name> the diff affects. Build each selected
     check with `nix build .#checks.x86_64-linux.<name> --no-link`, or run
     `task check:linux` when the affected set is unclear.
+claims:
+  build:
+    commands:
+      - "task check"
+      - "task check *"
+      - "task check:linux*"
+      - "task build*"
+      - "task docs:options*"
+      - "task hashes*"
+      - "task validate:*"
+      - "task --exit-code validate:*"
+      - "task compare:configs*"
+      - "*scripts/flake-checks.sh*"
+      - "nix build*"
+      - "nix flake check*"
+      - "nix eval*nixosConfigurations.*"
+      - "nix eval*darwinConfigurations.*"
+      - "nix eval*checks.*"
+    exclude:
+      - "*scripts/flake-checks.sh * --list*"
 risk:
   ignore:
     - docs/reference/options.md
