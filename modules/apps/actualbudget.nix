@@ -52,7 +52,7 @@ _: {
 
       virtualisation.oci-containers.containers.actualbudget = {
         # renovate: datasource=docker depName=actualbudget/actual-server
-        image = "docker.io/actualbudget/actual-server:26.12.0";
+        image = "docker.io/actualbudget/actual-server:27.1.0";
         volumes = [
           "/var/lib/containers/actualbudget:/data"
         ];
