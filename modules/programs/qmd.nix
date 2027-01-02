@@ -45,10 +45,22 @@
 
       # `update` rescans the collections; `embed` vectorises only chunks whose
       # content hash has no vector yet, so a repeat run is cheap.
+      # Serialise overlapping runs with a blocking lock: QMD's own locks do
+      # not cover separate processes, and concurrent SQLite writes fail with
+      # "database is locked" while a concurrent embed is skipped rather than
+      # awaited. Waiting (not `-n`) keeps the guarantee that a caller returns
+      # with a fresh index.
       qmd-refresh = pkgs.writeShellApplication {
         name = "qmd-refresh";
-        runtimeInputs = [ qmd ];
+        runtimeInputs = [
+          qmd
+          pkgs.util-linux
+        ];
         text = ''
+          lock_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/qmd"
+          mkdir -p "$lock_dir"
+          exec 9>"$lock_dir/refresh.lock"
+          flock 9
           qmd update
           qmd embed
         '';
