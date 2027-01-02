@@ -142,7 +142,10 @@ Taskfile registry entry or an aggregate list. An app that is preserved and
 backed up but has no `myRecovery.apps` entry is restorable only by hand.
 `task maintenance:pg-collation-fix` reads the same manifest. A `kind =
 "postgres"` entry's `units` are the writers it stops before reindexing the
-entry's `database`, so list every unit that writes to it.
+entry's `database`, so list every unit that writes to it. An entry with no
+local writer units declares `units = [ ]`; the script stops and starts no
+local units for it. Remote `tofu` clients are writers the script cannot stop,
+so do not run `tofu` during a repair.
 
 Restore paths derive from the state owner. `stateRefs` has no default, so
 every entry names what it restores:

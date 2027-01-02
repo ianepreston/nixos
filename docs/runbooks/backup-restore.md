@@ -230,6 +230,30 @@ sudo systemctl start miniflux.service
 Authentik fits the same shape (everything in the `authentik` postgres db, no
 host state worth restoring) — same recipe with the names swapped.
 
+### OpenTofu state database (`tofu_<project>`)
+
+Each project in `myTofuState.projects` has a database-only Postgres entry
+named `tofu_<project>` (hyphens become underscores, e.g.
+`tofu_lakehouse_storage`). Restore it like miniflux, scoping the awk filter
+and replay to that database:
+
+```bash
+sudo -u postgres dropdb --if-exists tofu_authentik
+sudo -u postgres createdb -O tofu_authentik tofu_authentik
+zcat /var/backup/postgresql/all.sql.gz | awk '
+  /^\\connect / { db = $2; gsub(/"/, "", db); in_target = (db == "tofu_authentik"); next }
+  /^CREATE DATABASE / { in_target = 0; next }
+  in_target { print }
+' | sudo -u postgres psql -v ON_ERROR_STOP=1 tofu_authentik
+```
+
+Nobody may run `tofu` against the project while restoring: it would mutate
+or lock the state database while it is being replaced. The client-side
+state encryption key is held by the operator with a copy in Bitwarden,
+deliberately outside any sops file a host can decrypt; losing it makes the
+encrypted state unreadable. NixOS re-applies the role password from sops on
+the next boot via `tofu-<project>-db-password.service`.
+
 ### Native service with on-disk state + SQLite (jellyfin, \*arr, komga, …)
 
 Jellyfin keeps everything under `/var/lib/jellyfin` — XML config, plugins,

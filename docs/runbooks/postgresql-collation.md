@@ -29,7 +29,9 @@ This lists each mismatched database with its recorded and actual versions and
 the units that write to it. `UNDECLARED` marks a database that no
 `myRecovery.apps` entry declares. That is usually one a retired app left
 behind. It gets repaired like the rest, but consider dropping it separately.
-`template0` records no version and is never touched.
+A declared entry with no local writer units shows `no local writer units`; it
+still gets repaired with nothing stopped. `template0` records no version and
+is never touched.
 
 ## Fix
 
@@ -51,10 +53,14 @@ The script (`scripts/pg-collation-fix.sh`) handles one database at a time:
    VERSION`, then checks from a fresh connection that the versions match.
 4. It starts the units again.
 
-Databases with no writers go first. Apps then run in reverse recovery
-`order`, so providers that other apps need at startup, such as the IdP,
-restart last. Each app is down for seconds; the whole cluster takes a few
-minutes. While the IdP is down, SSO logins fail.
+Databases no app declares go first, since they have no units to stop. Declared
+entries then run in reverse recovery `order`, so providers that other apps
+need at startup, such as the IdP, restart last. A declared database with no
+local writer units (such as an OpenTofu state database, which only
+workstations write to) stops and starts no local units. Remote `tofu` clients
+are writers the script cannot stop, so do not run `tofu` during a repair. Each
+app is down for seconds; the whole cluster takes a few minutes. While the IdP
+is down, SSO logins fail.
 
 Never run `REFRESH COLLATION VERSION` without the reindex. It clears the
 warning and leaves the misordered indexes in place.

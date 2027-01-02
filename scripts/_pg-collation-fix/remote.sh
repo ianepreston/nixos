@@ -70,7 +70,13 @@ SQL
     )
     case "$db" in
       postgres | template1) owner="(system)" ;;
-      *) owner=${UNITS[$db]:-"UNDECLARED: no myRecovery.apps entry (left by a retired app?)"} ;;
+      *)
+        if [ -n "${UNITS[$db]+x}" ]; then
+          owner=${UNITS[$db]:-"no local writer units"}
+        else
+          owner="UNDECLARED: no myRecovery.apps entry (left by a retired app?)"
+        fi
+        ;;
     esac
     printf '    %-16s %s  %s\n' "$db" "$versions" "$owner"
   done

@@ -56,7 +56,7 @@ assignments=$(jq -r '
   [to_entries[] | select(.value.kind == "postgres")]
   | sort_by(-.value.order)
   | map({db: .value.database, units: .value.units}) as $apps
-  | if all($apps[]; (.db | ok_db) and (.units | length > 0) and all(.units[]; ok_unit))
+  | if all($apps[]; (.db | ok_db) and (.units | type == "array") and all(.units[]; ok_unit))
     then .
     else error("manifest has a postgres entry with an invalid database or unit name")
     end
