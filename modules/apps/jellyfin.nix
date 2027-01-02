@@ -190,6 +190,9 @@
         widget = {
           type = "jellyfin";
           url = "http://localhost:${toString jellyfinPort}";
+          # Jellyfin 12 serves only the unprefixed API with Authorization
+          # header auth; homepage's widget defaults to the v1 /emby routes.
+          version = 2;
           key = "{{HOMEPAGE_VAR_JELLYFIN_API_KEY}}";
           enableBlocks = true;
           enableNowPlaying = true;

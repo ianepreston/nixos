@@ -109,6 +109,16 @@ _: {
                               `localhost` reaches a local listener.
                             '';
                           };
+                          version = lib.mkOption {
+                            type = lib.types.nullOr lib.types.int;
+                            default = null;
+                            example = 2;
+                            description = ''
+                              Widget API version passed as `version` in the
+                              rendered services.yaml; `null` omits it and
+                              keeps the widget type's default.
+                            '';
+                          };
                           key = lib.mkOption {
                             type = lib.types.nullOr lib.types.str;
                             default = null;
