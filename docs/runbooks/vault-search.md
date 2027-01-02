@@ -47,8 +47,10 @@ qmd-refresh
 
 This runs `qmd update` (rescans the collections, picking up notes that
 Obsidian Sync brought in) and then `qmd embed` (adds vectors only for new or
-changed chunks). Nothing runs on a timer. Refresh before searching when
-recent notes matter. A no-change run takes about 0.25 s. The first full
+changed chunks). Overlapping `qmd-refresh` runs wait for each other on a
+blocking lock, so every caller returns only after a full refresh. Nothing runs
+on a timer. Refresh before searching when recent notes matter. A no-change run
+takes about 0.25 s. The first full
 embed of the vault (1071 chunks) took about 22 s on the RTX 5080.
 
 ## Querying
