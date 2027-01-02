@@ -179,6 +179,7 @@ let
       roots = [
         "myBambuddy"
         "myOmnigent"
+        "myTofuState"
         "myValheim"
       ];
       intro = "Options an individual app exposes for host wiring.";

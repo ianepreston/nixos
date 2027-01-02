@@ -49,6 +49,10 @@
                     subnet = "10.88.0.0/16";
                   };
                 };
+                networking.firewall = lib.mkOption {
+                  type = lib.types.attrsOf lib.types.raw;
+                  default = { };
+                };
                 services.postgresql = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; };
                 sops.secrets = lib.mkOption {
                   type = lib.types.attrsOf (
@@ -104,6 +108,33 @@
       cfg = evaluate fixtureApps;
       units = cfg.systemd.services;
       conn = n: cfg.myPostgresApp.${n}.connection;
+      baseAuth =
+        "local all all                peer\n"
+        + "host  all all 127.0.0.1/32   scram-sha-256\n"
+        + "host  all all ::1/128        scram-sha-256\n"
+        + "host  all all 10.88.0.0/16   scram-sha-256\n";
+      accept = source: "iptables -A nixos-fw -p tcp -s ${source} --dport 5432 -j nixos-fw-accept\n";
+      drop = source: "iptables -D nixos-fw -p tcp -s ${source} --dport 5432 -j nixos-fw-accept || true\n";
+      oneSource = evaluate {
+        remote.remoteSources = [ "192.168.10.0/24" ];
+      };
+      hostPrefixSource = evaluate {
+        remote.remoteSources = [ "192.168.10.20/32" ];
+      };
+      sharedSource = evaluate {
+        alpha.remoteSources = [ "192.168.10.0/24" ];
+        beta.remoteSources = [ "192.168.10.0/24" ];
+      };
+      sopsOverride = evaluate {
+        overridden = {
+          sopsFile = "/fixture/shared.yaml";
+          secondaryRoles.overridden_app = {
+            secretName = "overridden/app_db_password";
+            mode = "rotate-if-exists";
+          };
+        };
+        plain = { };
+      };
       unitFields = u: {
         inherit (u)
           after
@@ -295,6 +326,62 @@
               }).myPostgresApp.peer.connection.database
             ).success;
         };
+        authentication-no-remote = {
+          want = baseAuth;
+          got = cfg.services.postgresql.authentication;
+        };
+        firewall-no-remote = {
+          want = { };
+          got = cfg.networking.firewall;
+        };
+        remote-one-hba = {
+          want = baseAuth + "host  remote remote 192.168.10.0/24 scram-sha-256\n";
+          got = oneSource.services.postgresql.authentication;
+        };
+        remote-one-firewall = {
+          want = {
+            extraCommands = accept "192.168.10.0/24";
+            extraStopCommands = drop "192.168.10.0/24";
+          };
+          got = oneSource.networking.firewall;
+        };
+        remote-host-prefix-hba = {
+          want = baseAuth + "host  remote remote 192.168.10.20/32 scram-sha-256\n";
+          got = hostPrefixSource.services.postgresql.authentication;
+        };
+        remote-host-prefix-firewall = {
+          want = {
+            extraCommands = accept "192.168.10.20/32";
+            extraStopCommands = drop "192.168.10.20/32";
+          };
+          got = hostPrefixSource.networking.firewall;
+        };
+        remote-shared-hba = {
+          want =
+            baseAuth
+            + "host  alpha alpha 192.168.10.0/24 scram-sha-256\n"
+            + "host  beta beta 192.168.10.0/24 scram-sha-256\n";
+          got = sharedSource.services.postgresql.authentication;
+        };
+        remote-shared-firewall = {
+          want = {
+            extraCommands = accept "192.168.10.0/24";
+            extraStopCommands = drop "192.168.10.0/24";
+          };
+          got = sharedSource.networking.firewall;
+        };
+        sops-file-override = {
+          want = {
+            owner = "/fixture/shared.yaml";
+            secondary = "/fixture/shared.yaml";
+            default = "/fixture/secrets.yaml";
+          };
+          got = {
+            owner = sopsOverride.sops.secrets."overridden/db_password".sopsFile;
+            secondary = sopsOverride.sops.secrets."overridden/app_db_password".sopsFile;
+            default = sopsOverride.sops.secrets."plain/db_password".sopsFile;
+          };
+        };
       };
 
       # Validation cases: the complete set of messages each must produce.
@@ -355,6 +442,12 @@
           apps.app.schemas.public.owner = "postgres";
           fail = [
             "${at "app"}.schemas.public.owner: `postgres` is not this entry's owner role `app`; a schema may only be handed to the app's own role."
+          ];
+        };
+        remote-source-needs-prefix = {
+          apps.remote.remoteSources = [ "192.168.10.20" ];
+          fail = [
+            "${at "remote"}.remoteSources: `192.168.10.20` has no CIDR prefix; PostgreSQL rejects a bare address in pg_hba.conf. Write a single host as `192.168.10.20/32` or a network with a /1-/32 prefix."
           ];
         };
         secondary-collisions = {

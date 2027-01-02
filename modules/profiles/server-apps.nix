@@ -36,6 +36,7 @@
         # (hpp-1 as dev, amos1 as prod); see modules/apps/omnigent.nix.
         omnigent
         opencode-go-metrics
+        opentofu-state
         paperless-ngx
         pinchflat
         profilarr

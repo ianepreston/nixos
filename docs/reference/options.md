@@ -34,7 +34,7 @@ it is in [server app conventions](../server-apps.md) and the
 - [Local LLM inference](#local-llm-inference): `myInference`, `myLlamaCpp`, `myBasalt`, `myLlmGateway`, `myLlmMetrics`
 - [CI runners](#ci-runners): `myGithubRunner`
 - [Messaging](#messaging): `myMosquitto`
-- [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myValheim`
+- [App-owned options](#app-owned-options): `myBambuddy`, `myOmnigent`, `myTofuState`, `myValheim`
 - [Coding agents (home-manager)](#coding-agents-home-manager): `myPi`, `myOpenCode`, `myVibes`, `myAgentMcp`
 
 ## Container plumbing
@@ -1010,6 +1010,30 @@ bundled with the server package also needs
   ```
 - **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
 
+### `myPostgresApp.<name>.remoteSources`
+
+IPv4 CIDRs (dotted-quad with an explicit `/prefix`,
+prefix 1-32; write a single host as `/32`, no bare
+addresses) allowed to connect to this entry's database
+and role over TCP. Each source renders a
+`host <db> <role> <source> scram-sha-256` line in
+`pg_hba.conf` and one source-restricted firewall
+accept on the server port, shared across entries
+naming the same source. The database and role are
+always the entry's `dbName`; a source can never grant
+another app's database.
+
+- **Type:** `list of string`
+- **Default:** `[ ]`
+- **Example:**
+
+  ```nix
+  [
+    "192.0.2.0/24"
+  ]
+  ```
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
 ### `myPostgresApp.<name>.roleAttributes.createRole`
 
 Grant `CREATEROLE` to the owner role, for apps that
@@ -1023,11 +1047,14 @@ create their own limited roles at startup.
 
 Schemas in the app's database whose owner
 `<name>-db-grants.service` sets
-(`ALTER SCHEMA … OWNER TO`), e.g. `public`, which
-PostgreSQL 15+ leaves with the bootstrap superuser
-when the database owner changes. Names are
-lower-case letters, digits and `_`, not starting with
-a digit, at most 63 bytes.
+(`ALTER SCHEMA … OWNER TO`). PostgreSQL 15+ owns
+`public` by `pg_database_owner`, whose implicit
+member is the database owner, so the owner role can
+create objects there (such as
+`public.global_states_id_seq`) without this. Declare
+a schema only for older clusters or manual ownership
+cases. Names are lower-case letters, digits and `_`,
+not starting with a digit, at most 63 bytes.
 
 - **Type:** `attribute set of (submodule)`
 - **Default:** `{ }`
@@ -1105,6 +1132,17 @@ template as `config.sops.placeholder.${secretName}`.
 
 - **Type:** `null or string`
 - **Default:** `"<name>/db_password"` with `auth = "password"`, `null` with `"peer"`
+- **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
+
+### `myPostgresApp.<name>.sopsFile`
+
+sops file holding this entry's secrets (the owner
+password and any secondary-role passwords). Defaults
+to the host's own sops file; override for a shared
+file read by several hosts.
+
+- **Type:** `absolute path`
+- **Default:** `hostSpec.sopsFile`
 - **Declared in:** [`modules/system/postgresql.nix`](../../modules/system/postgresql.nix)
 
 ### `myRuntimeCredentials.consumers`
@@ -4322,6 +4360,27 @@ modules/apps/omnigent.nix for what turning it on does.
 - **Default:** `false`
 - **Example:** `true`
 - **Declared in:** [`modules/apps/omnigent.nix`](../../modules/apps/omnigent.nix)
+
+### `myTofuState.projects`
+
+OpenTofu projects that get a state database and owner role
+`tofu_<project>` on the shared PostgreSQL instance, a
+database- and role-scoped `pg_hba` line plus firewall accept for
+the LAN subnet, and a recovery entry. Order defines
+catastrophic-restore order (`310 + index`). Names must match
+`[A-Za-z0-9_-]+` and be unique.
+
+- **Type:** `list of string`
+- **Default:**
+
+  ```nix
+  [
+    "authentik"
+    "k8s"
+    "lakehouse-storage"
+  ]
+  ```
+- **Declared in:** [`modules/apps/opentofu-state.nix`](../../modules/apps/opentofu-state.nix)
 
 ### `myValheim.availablePlugins`
 

@@ -19,6 +19,10 @@
 #       - `roleAttributes`, `schemas`, `secondaryRoles`:
 #         `<name>-db-grants.service` applies them and rotates each
 #         secondary role's password on its own secret's rotation.
+#       - `remoteSources`: IPv4 CIDRs admitted to the entry's database and
+#         role over TCP. Each source gets a `host <db> <role> <source>
+#         scram-sha-256` line in `pg_hba.conf` and a matching source-
+#         restricted firewall accept on the server port.
 #     It publishes `connection`, the read-only fields a consumer needs to
 #     reach the database, so apps don't restate hosts, ports or names.
 #
@@ -48,6 +52,17 @@ _: {
       apps = config.myPostgresApp;
       passwordApps = lib.filterAttrs (_: app: app.auth == "password") apps;
       psql = "${config.services.postgresql.package}/bin/psql";
+      sourceRules = import ./_firewall/source-rules.nix { inherit lib; };
+
+      # One hba line per entry and declared source, in attribute then list
+      # order; firewall accepts are per unique source so two databases sharing
+      # a CIDR do not add duplicate rules.
+      remoteHbaLines = lib.concatLists (
+        lib.mapAttrsToList (
+          _: app: map (source: "host  ${app.dbName} ${app.dbName} ${source} scram-sha-256") app.remoteSources
+        ) apps
+      );
+      remoteFirewallSources = lib.unique (lib.concatMap (app: app.remoteSources) (lib.attrValues apps));
 
       # The server's socket directory: the nixpkgs module's
       # RuntimeDirectory, where `unix_socket_directories` is left.
@@ -156,7 +171,12 @@ _: {
           role:
           fail (!canonicalName role)
             "${at}.secondaryRoles: `${role}` is not a canonical role name (lower-case letters, digits and `_`, not starting with a digit, at most 63 bytes); it is interpolated into the rotation SQL."
-        ) (lib.attrNames app.secondaryRoles);
+        ) (lib.attrNames app.secondaryRoles)
+        ++ lib.concatMap (
+          source:
+          fail (!lib.hasInfix "/" source)
+            "${at}.remoteSources: `${source}` has no CIDR prefix; PostgreSQL rejects a bare address in pg_hba.conf. Write a single host as `${source}/32` or a network with a /1-/32 prefix."
+        ) app.remoteSources;
 
       # Shell fragments carry a shellcheck directive for linting as
       # standalone files; the rendered unit script has its own header.
@@ -288,6 +308,23 @@ _: {
                     use them.
                   '';
                 };
+                remoteSources = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  example = [ "192.0.2.0/24" ];
+                  description = ''
+                    IPv4 CIDRs (dotted-quad with an explicit `/prefix`,
+                    prefix 1-32; write a single host as `/32`, no bare
+                    addresses) allowed to connect to this entry's database
+                    and role over TCP. Each source renders a
+                    `host <db> <role> <source> scram-sha-256` line in
+                    `pg_hba.conf` and one source-restricted firewall
+                    accept on the server port, shared across entries
+                    naming the same source. The database and role are
+                    always the entry's `dbName`; a source can never grant
+                    another app's database.
+                  '';
+                };
                 consumerService = lib.mkOption {
                   type = lib.types.listOf lib.types.str;
                   default = [ ];
@@ -320,6 +357,17 @@ _: {
                     only one rotation oneshot, so a collision fails
                     evaluation. Consumers put the password into a sops
                     template as `config.sops.placeholder.''${secretName}`.
+                  '';
+                };
+                sopsFile = lib.mkOption {
+                  type = lib.types.path;
+                  default = hostSpec.sopsFile;
+                  defaultText = lib.literalMD "`hostSpec.sopsFile`";
+                  description = ''
+                    sops file holding this entry's secrets (the owner
+                    password and any secondary-role passwords). Defaults
+                    to the host's own sops file; override for a shared
+                    file read by several hosts.
                   '';
                 };
                 extensions = lib.mkOption {
@@ -367,11 +415,14 @@ _: {
                   description = ''
                     Schemas in the app's database whose owner
                     `<name>-db-grants.service` sets
-                    (`ALTER SCHEMA … OWNER TO`), e.g. `public`, which
-                    PostgreSQL 15+ leaves with the bootstrap superuser
-                    when the database owner changes. Names are
-                    lower-case letters, digits and `_`, not starting with
-                    a digit, at most 63 bytes.
+                    (`ALTER SCHEMA … OWNER TO`). PostgreSQL 15+ owns
+                    `public` by `pg_database_owner`, whose implicit
+                    member is the database owner, so the owner role can
+                    create objects there (such as
+                    `public.global_states_id_seq`) without this. Declare
+                    a schema only for older clusters or manual ownership
+                    cases. Names are lower-case letters, digits and `_`,
+                    not starting with a digit, at most 63 bytes.
                   '';
                   type = lib.types.attrsOf (
                     lib.types.submodule {
@@ -499,22 +550,37 @@ _: {
             enableTCPIP = true;
 
             # Peer auth for native services on the Unix socket; scram for TCP.
-            # Container apps connect from the default podman bridge.
-            authentication = lib.mkOverride 10 ''
-              local all all                peer
-              host  all all 127.0.0.1/32   scram-sha-256
-              host  all all ::1/128        scram-sha-256
-              host  all all ${config.myContainerNetwork.default.subnet}   scram-sha-256
-            '';
+            # Container apps connect from the default podman bridge; entries
+            # declare remote IPv4 sources below as database- and role-scoped
+            # host lines.
+            authentication = lib.mkOverride 10 (
+              ''
+                local all all                peer
+                host  all all 127.0.0.1/32   scram-sha-256
+                host  all all ::1/128        scram-sha-256
+                host  all all ${config.myContainerNetwork.default.subnet}   scram-sha-256
+              ''
+              + lib.concatMapStrings (line: "${line}\n") remoteHbaLines
+            );
           };
         }
+
+        (lib.mkIf (remoteFirewallSources != [ ]) {
+          networking.firewall = sourceRules.render (
+            map (source: {
+              protocol = "tcp";
+              inherit source;
+              destinationPorts = [ config.services.postgresql.settings.port ];
+            }) remoteFirewallSources
+          );
+        })
 
         (lib.mkIf (apps != { }) {
           sops.secrets =
             lib.mapAttrs' (
               name: app:
               lib.nameValuePair app.secretName {
-                inherit (hostSpec) sopsFile;
+                inherit (app) sopsFile;
                 owner = "postgres";
                 restartUnits = [ (unitName name "password") ];
               }
@@ -525,7 +591,7 @@ _: {
                 lib.mapAttrs' (
                   _: secondary:
                   lib.nameValuePair secondary.secretName {
-                    inherit (hostSpec) sopsFile;
+                    inherit (app) sopsFile;
                     owner = "postgres";
                     restartUnits = [ (unitName name "grants") ];
                   }
