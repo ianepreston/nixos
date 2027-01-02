@@ -34,6 +34,7 @@
 #   bindery           retired book request manager; oauth2provider and a
 #                     custom scope mapping
 #   grimmory          retired digital library (BookLore fork); oauth2provider
+#   hortusfox         retired plant management app
 #   kapowarr          retired dev-only comics manager
 #   kavita            retired reading server (manga, comics, books);
 #                     oauth2provider
@@ -59,6 +60,15 @@ entries:
   # delete were ever to fail. Application.provider is on_delete=SET_NULL
   # and policy bindings cascade off the application, so removing the pair
   # takes the binding with it.
+  - model: authentik_core.application
+    state: absent
+    identifiers:
+      slug: hortusfox
+  - model: authentik_providers_proxy.proxyprovider
+    state: absent
+    identifiers:
+      name: hortusfox
+
   - model: authentik_core.application
     state: absent
     identifiers:
