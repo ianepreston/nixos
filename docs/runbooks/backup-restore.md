@@ -144,11 +144,10 @@ clears a stale lock, which is what the dispatchers do automatically.
 ## Per-app restore
 
 The catastrophic rebuild restores everything. To recover just one app without
-touching the rest of the host, scope both the restic include and the database
-replay. The apps below illustrate the restore shapes (container + postgres,
-native + postgres, native + sqlite); MariaDB uses the same pattern with the
-`mariadb` recovery kind and `/var/backup/mysql/<db>.gz`. Paperless-ngx, the
-highest-value restore, has its own section after them.
+touching the rest of the host, scope both the restic include and the postgres
+replay. The three apps in this repo each illustrate a different shape — pick the
+one that matches what you're restoring. Paperless-ngx, the highest-value
+restore, has its own section after them.
 
 The postgres examples below replay the _current_ on-disk dump at
 `/var/backup/postgresql/all.sql.gz` (refreshed nightly at 02:00). To restore

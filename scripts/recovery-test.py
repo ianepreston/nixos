@@ -172,10 +172,6 @@ class RecoveryDriverTest(unittest.TestCase):
             "psql",
             'rec psql "$@"\nwhile IFS= read -r l; do rec psql-stdin "$l"; done\n',
         )
-        self.stub(
-            "mariadb",
-            'rec mariadb "$@"\nwhile IFS= read -r l; do rec mariadb-stdin "$l"; done\n',
-        )
         self.stub("getent", 'rec getent "$@"\nexit "${GETENT_RC:-0}"\n')
         # One code per line in $CURL_CODES, consumed in order; then 200.
         self.stub(
@@ -358,43 +354,6 @@ class RecoveryDriverTest(unittest.TestCase):
                 self.assertLess(order.index("restic"), order.index("dropdb"))
                 self.assertEqual(self.calls[-1], ["systemctl", "start", "app.service"])
 
-    def test_mariadb_shape_replays_its_dump(self):
-        for paths in ([], ["/var/lib/a b"]):
-            with self.subTest(paths=paths):
-                manifest = {
-                    "maria": self.entry("mariadb", database="hortusfox", paths=paths)
-                }
-                self.assertEqual(
-                    self.run_driver(manifest, "app", "--app", "maria", "--host", "h"),
-                    0,
-                    self.output,
-                )
-                self.assertEqual(
-                    self.restore_call()[-2 - 2 * len(paths) :],
-                    ["--include", "/var/backup/mysql"]
-                    + [x for p in paths for x in ("--include", p)],
-                )
-                replay = [c for c in self.calls if c[0] == "mariadb"]
-                self.assertEqual(
-                    replay,
-                    [
-                        [
-                            "mariadb",
-                            "-e",
-                            "DROP DATABASE IF EXISTS `hortusfox`; CREATE DATABASE `hortusfox`;",
-                        ],
-                        ["mariadb", "hortusfox"],
-                    ],
-                )
-                self.assertIn(["sudo", "-u", "mysql"], self.calls)
-                self.assertIn(
-                    ["mariadb-stdin", "CREATE ROLE app_db;"],
-                    self.calls,
-                )
-                order = self.commands()
-                self.assertLess(order.index("restic"), order.index("mariadb"))
-                self.assertEqual(self.calls[-1], ["systemctl", "start", "app.service"])
-
     def test_sqlite_shape_resolves_glob_and_owner(self):
         live_dir = self.root / "live dir"
         (live_dir / "profile 1").mkdir(parents=True)
@@ -484,11 +443,6 @@ class RecoveryDriverTest(unittest.TestCase):
             "units must be a list": ({"app": {**good, "units": "a b"}}, "app", 5),
             "paths must be a list": ({"app": {**good, "paths": ["ok", 3]}}, "app", 5),
             "database must be": ({"app": self.entry("postgres")}, "app", 5),
-            "recovery app app: database must be a string": (
-                {"app": self.entry("mariadb")},
-                "app",
-                5,
-            ),
             "swaps must be a list": (
                 {"app": self.entry("sqlite", swaps=None)},
                 "app",
@@ -559,11 +513,7 @@ class RecoveryDriverTest(unittest.TestCase):
             "retries": 3,
             "sleep": 1,
         }
-        for kind, extra in (
-            ("volume", {}),
-            ("postgres", {"database": "app_db"}),
-            ("mariadb", {"database": "app_db"}),
-        ):
+        for kind, extra in (("volume", {}), ("postgres", {"database": "app_db"})):
             with self.subTest(kind=kind):
                 manifest = {"app": self.entry(kind, health=health, **extra)}
                 code = self.run_driver(
@@ -995,7 +945,6 @@ class RecoveryDriverTest(unittest.TestCase):
         for kind, fields in (
             ("volume", {}),
             ("postgres", {"database": "app_db"}),
-            ("mariadb", {"database": "app_db"}),
             ("sqlite", {"swaps": []}),
         ):
             with self.subTest(kind=kind):

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Target side of scripts/recovery.sh (#1025). The driver prepends `NONCE=...`
 # and appends variable assignments, ONE command line (`restore_volume`,
-# `restore_pg`, `restore_mariadb`, `restore_sqlite` or `health`) and `recovery_done`, then sends
+# `restore_pg`, `restore_sqlite` or `health`) and `recovery_done`, then sends
 # the result on ssh's stdin to a fixed remote command that stages it in a
 # temp file and runs `bash <file> </dev/null` (through sudo for restores).
 # Nothing this program starts can read its source or the marker command. On
@@ -28,10 +28,8 @@
 #   REPO                      restic repository, <REPO_MOUNT>/restic/<SOURCE_HOST>
 #   UNITS=(...)               systemd units stopped before and started after
 #   PATHS=(...)               restic --include paths (pg: in addition to
-#                             /var/backup/postgresql; mariadb: in addition to
-#                             /var/backup/mysql)
-#   DB                        restore_pg / restore_mariadb: database replayed
-#                             from the dump
+#                             /var/backup/postgresql)
+#   DB                        restore_pg: database replayed from pg_dumpall
 #   SWAP_STAGED/SWAP_LIVE/SWAP_OWNER=(...)
 #                             restore_sqlite: parallel arrays, one entry per
 #                             staged-to-live swap; owner `@env@` becomes the
@@ -137,20 +135,6 @@ restore_pg() {
     /^CREATE DATABASE / { in_target = 0; next }
     in_target { print }
   ' | sudo -u postgres psql -v ON_ERROR_STOP=1 "$DB"
-
-  start_units
-}
-
-restore_mariadb() {
-  check_repo
-  stop_units
-  echo "[+] Restoring /var/backup/mysql ${PATHS[*]}"
-  restic_restore /var/backup/mysql "${PATHS[@]}"
-
-  echo "[+] Replaying $DB database from mariadb dump"
-  local db_sql=${DB//\`/\`\`}
-  sudo -u mysql mariadb -e "DROP DATABASE IF EXISTS \`$db_sql\`; CREATE DATABASE \`$db_sql\`;"
-  zcat "/var/backup/mysql/$DB.gz" | sudo -u mysql mariadb "$DB"
 
   start_units
 }

@@ -167,19 +167,6 @@ Emit `TZ = config.time.timeZone` in the container environment.
 - **Default:** `true`
 - **Declared in:** [`modules/system/oci-containers.nix`](../../modules/system/oci-containers.nix)
 
-### `myContainerNetwork.default.gateway`
-
-Host-side address of the default `podman` bridge. A container
-sees a host connection to a published port (and host services
-reached through `hostAlias`) as coming from this address, so use
-it for an exact source-address trust check such as an app's
-proxy-authentication whitelist instead of copying the literal.
-
-- **Type:** `string`
-- **Default:** the default `podman` network's host-side gateway address as rendered by the pinned nixpkgs Podman module
-- **Read-only:** set by the declaring module
-- **Declared in:** [`modules/system/oci-containers.nix`](../../modules/system/oci-containers.nix)
-
 ### `myContainerNetwork.default.hostAlias`
 
 Name podman writes into every container's `/etc/hosts` for the
@@ -585,7 +572,7 @@ passes these values to the existing restore templates.
 
 ### `myRecovery.apps.<name>.database`
 
-Database replayed by the postgres or mariadb template.
+Postgres database replayed by the postgres template.
 
 - **Type:** `null or string`
 - **Default:** `null`
@@ -635,7 +622,7 @@ _No description._
 
 Existing recovery template this app uses.
 
-- **Type:** `one of "volume", "postgres", "mariadb", "sqlite"`
+- **Type:** `one of "volume", "postgres", "sqlite"`
 - **Default:** none (required)
 - **Declared in:** [`modules/system/recovery.nix`](../../modules/system/recovery.nix)
 

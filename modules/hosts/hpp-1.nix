@@ -86,7 +86,6 @@
             "podman-bindery.service"
             "podman-bookorbit.service"
             "podman-decluttarr.service"
-            "podman-hortusfox.service"
             "podman-manyfold.service"
             "podman-mylar3.service"
             "podman-omada.service"
