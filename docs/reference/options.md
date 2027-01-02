@@ -2524,6 +2524,17 @@ widget data; resolved on this host, so
 - **Example:** `"http://localhost:8989"`
 - **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
 
+### `myHomepage.tiles.<name>.widget.version`
+
+Widget API version passed as `version` in the
+rendered services.yaml; `null` omits it and
+keeps the widget type's default.
+
+- **Type:** `null or signed integer`
+- **Default:** `null`
+- **Example:** `2`
+- **Declared in:** [`modules/system/homepage.nix`](../../modules/system/homepage.nix)
+
 ## Observability
 
 Alert rules, scrape jobs and relabel policy, monitored units and exporter drop directories that apps contribute to the platform.
